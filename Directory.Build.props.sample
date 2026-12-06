@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <YMM4DirPath Condition="'$(YMM4DirPath)' == ''">D:\host-refs\YMM4Lite-4.58.0.0\</YMM4DirPath>
+  </PropertyGroup>
+</Project>

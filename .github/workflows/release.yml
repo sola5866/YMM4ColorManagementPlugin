@@ -1,0 +1,175 @@
+name: Build and release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test, and package
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      YMM4_VERSION: '4.58.0.0'
+      YMM4_SHA256: 88cd71150463233e58a20ddffb5af815449fc7b52839a7cc6c9813551fd031ca
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the product version
+        run: |
+          $properties = [xml](Get-Content -LiteralPath 'src/Directory.Build.props' -Raw)
+          $version = $properties.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          $fileVersion = $properties.SelectSingleNode('/Project/PropertyGroup/FileVersion').InnerText
+          if ([string]::IsNullOrWhiteSpace($version) -or [string]::IsNullOrWhiteSpace($fileVersion)) {
+            throw 'Version and FileVersion must be set in src/Directory.Build.props.'
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Tag '$env:GITHUB_REF_NAME' must match the product version 'v$version'."
+          }
+
+          "PLUGIN_VERSION=$version" >> $env:GITHUB_ENV
+          "PLUGIN_FILE_VERSION=$fileVersion" >> $env:GITHUB_ENV
+
+      - name: Set up .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download and verify YMM4 Lite
+        run: |
+          $version = $env:YMM4_VERSION
+          $fileName = "YukkuriMovieMaker_v${version}_Lite.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $fileName
+          $url = "https://github.com/manju-summoner/YukkuriMovieMaker4/releases/download/v$version/$fileName"
+          curl.exe --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if ($hash -ne $env:YMM4_SHA256) {
+            throw "YMM4 Lite ZIP SHA-256 mismatch. Expected $env:YMM4_SHA256, got $hash."
+          }
+
+          $destination = Join-Path $env:RUNNER_TEMP 'ymm4-lite'
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination
+          $assemblies = @(Get-ChildItem -LiteralPath $destination -Recurse -File -Filter 'YukkuriMovieMaker.dll')
+          if ($assemblies.Count -ne 1 -or $assemblies[0].VersionInfo.FileVersion -ne $version) {
+            throw "Expected one YukkuriMovieMaker.dll of version $version in the verified ZIP."
+          }
+
+          $ymm4Directory = $assemblies[0].DirectoryName
+          if (!(Test-Path -LiteralPath (Join-Path $ymm4Directory 'YukkuriMovieMaker.Plugin.dll') -PathType Leaf)) {
+            throw 'YukkuriMovieMaker.Plugin.dll is missing from the YMM4 Lite reference directory.'
+          }
+          "YMM4_DIR=$ymm4Directory" >> $env:GITHUB_ENV
+
+      - name: Build and run the Release checks
+        run: ./tools/verification/Test-Release.ps1 -Ymm4Directory $env:YMM4_DIR
+
+      - name: Package and verify the .ymme
+        run: |
+          ./tools/packaging/create-ymme.ps1
+          $package = 'dist/YMM4ColorManagementPlugin.ymme'
+          ./tools/packaging/create-ymme.ps1 -PackagePath $package -VerifyOnly -RequireCurrentLayout
+
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $package).Path)
+          try {
+            $assembly = 'YMM4ColorManagementPlugin.Integration.dll'
+            $assemblyPath = Join-Path $env:RUNNER_TEMP $assembly
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($assembly), $assemblyPath, $true)
+            $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($assemblyPath)
+            if ($metadata.ProductVersion -cne $env:PLUGIN_VERSION -or $metadata.FileVersion -cne $env:PLUGIN_FILE_VERSION) {
+              throw "Unexpected version in ${assembly}: product $($metadata.ProductVersion), file $($metadata.FileVersion)."
+            }
+
+            $reader = [IO.StreamReader]::new($archive.GetEntry('README.md').Open())
+            try {
+              $versionLine = [regex]::Escape("バージョン $env:PLUGIN_VERSION")
+              if ($reader.ReadToEnd() -cnotmatch "(?m)^${versionLine}\r?$") {
+                throw "Installer README must list version $env:PLUGIN_VERSION."
+              }
+            } finally {
+              $reader.Dispose()
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+      - name: Store the verified .ymme
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ymm4-color-management-${{ github.run_attempt }}
+          path: dist/YMM4ColorManagementPlugin.ymme
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Create or verify the draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: draft-release-${{ github.ref }}
+    steps:
+      - name: Download the verified .ymme
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: release
+
+      - name: Attach the .ymme to a draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $fileName = 'YMM4ColorManagementPlugin.ymme'
+          $asset = Join-Path 'release' $fileName
+          if (!(Test-Path -LiteralPath $asset -PathType Leaf)) {
+            throw 'The verified .ymme is missing.'
+          }
+
+          $releaseResponse = gh release view $tag --json isDraft,assets 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            if (($releaseResponse -join "`n").Trim() -ne 'release not found') {
+              throw "Could not check release ${tag}: $releaseResponse"
+            }
+            gh release create $tag $asset --draft --verify-tag --generate-notes
+            exit $LASTEXITCODE
+          }
+
+          $release = $releaseResponse | ConvertFrom-Json
+          if (!$release.isDraft) {
+            throw "Release $tag is already published."
+          }
+          if ($fileName -cnotin $release.assets.name) {
+            gh release upload $tag $asset
+            exit $LASTEXITCODE
+          }
+
+          $existingAsset = Join-Path $env:RUNNER_TEMP 'draft-release.ymme'
+          gh release download $tag --pattern $fileName --output $existingAsset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $existingAsset).Hash -ne (Get-FileHash -LiteralPath $asset).Hash) {
+            throw "Draft release $tag already contains a different $fileName."
+          }
+          Write-Host "Draft release $tag already contains the verified .ymme."

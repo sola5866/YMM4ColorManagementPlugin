@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <RootNamespace>YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorManagement.Adapter</RootNamespace>
+    <DefineConstants>$(DefineConstants);YMM4_CST_ADAPTER_WIRE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Effects.IntegrationTests" />
+    <Reference Include="YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform">
+      <HintPath>$(EmbeddedAdapterComponentReference)</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <ProjectReference Include="../../../../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../../../../ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
+    <ProjectReference Include="../../../../Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <Compile Include="../../Settings/Serialization/CstSettingsDocument.cs" Link="VideoEffects/Cst/Projection/CstSettingsDocument.cs" />
+    <Compile Include="../../Settings/Serialization/CstManualToneValidation.cs" Link="VideoEffects/Cst/Projection/CstManualToneValidation.cs" />
+    <Compile Include="../../Settings/Serialization/CstSettingChoices.cs" Link="VideoEffects/Cst/ColorSettings/CstSettingChoices.cs" />
+    <Compile Include="../../Settings/Color/CstColorDefinitions.cs" Link="VideoEffects/Cst/ColorSettings/CstColorDefinitions.cs" />
+    <Compile Include="../../Settings/CstEditableProperties.cs" Link="VideoEffects/Cst/ColorSettings/CstEditableProperties.cs" />
+    <Compile Include="../../PropertyEditors/Observations/CstDisplayValues.cs" Link="VideoEffects/Cst/Observations/CstDisplayValues.cs" />
+    <Compile Include="../../PropertyEditors/Observations/CstObservedDisplay.cs" Link="VideoEffects/Cst/Observations/CstObservedDisplay.cs" />
+    <Compile Include="../../Planning/CstToneLutPlan.cs" Link="VideoEffects/Cst/Processing/CstToneLutPlan.cs" />
+    <Compile Include="../../Connection/CstPlanningFacts.cs" Link="Cst/Projection/CstPlanningFacts.cs" />
+    <Reference Include="YukkuriMovieMaker"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="YukkuriMovieMaker.Plugin"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(YMM4DirPath)Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Direct2D1"><HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Mathematics"><HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGen.Runtime"><HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

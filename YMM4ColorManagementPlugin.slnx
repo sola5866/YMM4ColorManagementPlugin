@@ -1,0 +1,27 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/YMM4ColorManagementPlugin/ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/ColorPipeline/YMM4ColorManagementPlugin.ColorPipeline.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/FileSource/FFmpeg/YMM4ColorManagementPlugin.FileSource.FFmpeg.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/FileSource/WIC/YMM4ColorManagementPlugin.FileSource.WIC.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/YMM4ColorManagementPlugin.FileWriter.FFmpeg.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/Integration/YMM4ColorManagementPlugin.Integration.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/Preview/YMM4ColorManagementPlugin.Preview.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.csproj" />
+  </Folder>
+  <Folder Name="/tools/" />
+  <Folder Name="/tools/build/" />
+  <Folder Name="/tools/build/shaders/">
+    <Project Path="tools/build/shaders/SourceShaderGenerator/SourceShaderGenerator.csproj" />
+  </Folder>
+  <Folder Name="/tools/build/tone-luts/">
+    <Project Path="tools/build/tone-luts/ToneLutPacker/ToneLutPacker.csproj" />
+  </Folder>
+</Solution>

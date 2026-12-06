@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>YMM4ColorManagementPlugin.Integration</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.Integration</RootNamespace>
+    <DefineConstants>$(DefineConstants);YMM4_CST_ADAPTER_WIRE</DefineConstants>
+    <UseColorManagementPluginApi>true</UseColorManagementPluginApi>
+    <EmbedPluginDependencies>true</EmbedPluginDependencies>
+    <EmbedPluginHarmony>true</EmbedPluginHarmony>
+    <DefineConstants>$(DefineConstants);INTEGRATION_PREVIEW</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Effects.IntegrationTests" />
+    <Reference Include="Vortice.Direct3D11"><HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.DXGI"><HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath><Private>false</Private></Reference>
+    <PackageReference Include="Lib.Harmony" Version="3.0.0-rc.9" GeneratePathProperty="true" />
+    <ProjectReference Include="../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
+    <ProjectReference Include="../ColorPipeline/YMM4ColorManagementPlugin.ColorPipeline.csproj" />
+    <ProjectReference Include="../Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <Reference Include="YukkuriMovieMaker"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.dll</HintPath></Reference>
+    <Reference Include="YukkuriMovieMaker.Plugin"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(YMM4DirPath)Newtonsoft.Json.dll</HintPath></Reference>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Tests" />
+    <Reference Include="Vortice.Direct2D1"><HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath></Reference>
+    <Reference Include="Vortice.D3DCompiler"><HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath></Reference>
+    <Reference Include="Vortice.Mathematics"><HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath></Reference>
+    <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath></Reference>
+    <Reference Include="SharpGen.Runtime"><HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath></Reference>
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath></Reference>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Pipeline.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+</Project>

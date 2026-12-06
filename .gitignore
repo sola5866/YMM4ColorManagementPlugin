@@ -1,0 +1,25 @@
+# ローカル設定（YMM4 の参照先指定）
+/Directory.Build.props
+
+# ビルド・検証・配布物の出力
+/artifacts/
+/dist/
+[Bb]in/
+[Oo]bj/
+*_wpftmp.csproj
+
+# Visual Studio / VS Code のユーザー固有・キャッシュファイル
+.vs/
+.vscode/
+*.user
+*.suo
+*.rsuser
+*.userosscache
+
+# ビルドログ
+*.log
+*.binlog
+
+# Python 補助スクリプトのキャッシュ
+__pycache__/
+*.pyc

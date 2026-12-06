@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <EmbedPluginDependencies>true</EmbedPluginDependencies>
+    <EmbedPluginHarmony>true</EmbedPluginHarmony>
+    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
+    <AssemblyName>YMM4ColorManagementPlugin.Preview</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.Preview</RootNamespace>
+    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.Preview.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
+    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.Preview.Connection.PreviewAdapterProvider</EmbeddedAdapterProviderType>
+    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.Preview.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
+    <DefineConstants>$(DefineConstants);UNIFIED_PREVIEW</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="3.0.0-rc.9" GeneratePathProperty="true" />
+    <Compile Include="ColorManagementPreviewPlugin.cs;ColorManagement/**/*.cs;Connection/**/*.cs;DisplayState/**/*.cs;FrameInputs/*.cs;Planning/**/*.cs;Presentation/*.cs;Rendering/*.cs;Settings/*.cs;Diagnostics/*.cs;Ymm4Connections/InternalHooks/PlayerDraw/*.cs" />
+    <Compile Include="../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/%(Filename)%(Extension)" />
+    <Compile Include="../ColorModel/Mathematics/ColorMathTypes.cs;../ColorModel/Mathematics/Bt2390ToneMapping.cs;../ColorModel/Mathematics/Bt2390ToneMappingParameters.cs" Link="Planning/ToneMapping/Mathematics/%(Filename)%(Extension)" />
+    <Page Include="ColorManagement/Settings/PreviewSettingsView.xaml" />
+    <!-- リソースの論理名は ColorManagedPreviewResources の読み出し名とカルチャに合わせる。 -->
+    <EmbeddedResource Include="ColorManagement/Localization/ColorManagedPreviewResources.resx" LogicalName="YMM4ColorManagementPlugin.Preview.ColorManagement.Localization.ColorManagedPreviewResources.resources" />
+    <EmbeddedResource Include="ColorManagement/Localization/ColorManagedPreviewResources.ja-JP.resx" LogicalName="YMM4ColorManagementPlugin.Preview.ColorManagement.Localization.ColorManagedPreviewResources.ja-JP.resources" />
+    <Reference Include="Newtonsoft.Json"><HintPath>$(YMM4DirPath)Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="YukkuriMovieMaker"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="YukkuriMovieMaker.Plugin"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Direct2D1"><HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Direct3D11"><HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.DXGI"><HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Mathematics"><HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGen.Runtime"><HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <InternalsVisibleTo Include="StandalonePreviewProbe" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+  </ItemGroup>
+  <Import Project="../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+</Project>

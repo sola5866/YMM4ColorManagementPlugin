@@ -1,0 +1,15 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "fujifilm-f-log2",
+    "displayName": "F-Log2",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "scene-relative",
+    "sceneUnitNits": 100,
+    "decode": "x < 0.100686685370811 ? (x - 0.092864) / 8.799461 : (pow(10, (x - 0.384316) / 0.245281) - 0.064829) / 5.555556",
+    "encode": "x < 0.000889 ? 8.799461 * x + 0.092864 : 0.245281 * log10(5.555556 * x + 0.064829) + 0.384316",
+    "parameters": [],
+    "domain": { "minimum": 0, "maximum": 1 },
+    "extensionPolicy": "expression-defined"
+}

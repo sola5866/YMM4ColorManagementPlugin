@@ -1,0 +1,8 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "pq",
+    "displayName": "PQ (ST 2084)",
+    "curve": "pq",
+    "parameters": []
+}

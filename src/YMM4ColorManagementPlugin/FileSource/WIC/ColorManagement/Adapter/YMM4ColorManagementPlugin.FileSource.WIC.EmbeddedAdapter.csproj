@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <RootNamespace>YMM4ColorManagementPlugin.FileSource.WIC.ColorManagement.Adapter</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="YMM4ColorManagementPlugin.FileSource.WIC"><HintPath>$(EmbeddedAdapterComponentReference)</HintPath><Private>false</Private></Reference>
+    <ProjectReference Include="../../../../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../../../../ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
+    <ProjectReference Include="../../../../Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <Reference Include="YukkuriMovieMaker.Plugin"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

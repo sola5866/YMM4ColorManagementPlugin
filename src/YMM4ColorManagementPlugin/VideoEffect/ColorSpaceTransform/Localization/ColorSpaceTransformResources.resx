@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="ClipToOutputGamut" xml:space="preserve"><value>RGB clip</value></data>
+  <data name="ClipToOutputPeak" xml:space="preserve"><value>RGB clip</value></data>
+  <data name="Ymm4HlgToneMapping" xml:space="preserve"><value>YMM4 compatible (HLG)</value></data>
+  <data name="Ymm4PqToneMapping" xml:space="preserve"><value>YMM4 compatible (PQ)</value></data>
+  <data name="RgbClipInvalidPeak" xml:space="preserve"><value>Set clipping luminance to a nonnegative finite value.</value></data>
+  <data name="ClippingLuminanceName" xml:space="preserve"><value>Clipping luminance (nit)</value></data>
+  <data name="ColorSpaceTransformEffectName" xml:space="preserve"><value>Color Space Transform</value></data>
+  <data name="DefaultSelection" xml:space="preserve"><value>Default</value></data>
+  <data name="UnnamedIccProfile" xml:space="preserve"><value>ICC profile (unnamed)</value></data>
+  <data name="InheritedValueUnavailable" xml:space="preserve"><value>Unavailable or undetermined</value></data>
+  <data name="EnableToneMappingDescription" xml:space="preserve"><value>Apply the selected tone mapping. Settings are retained while disabled.</value></data>
+  <data name="EnableToneMappingName" xml:space="preserve"><value>Enable tone mapping</value></data>
+  <data name="GammaRangeToolTip" xml:space="preserve"><value>Specify a value between 1.0 and 4.0.</value></data>
+  <data name="GamutMappingDescription" xml:space="preserve"><value>Soft compression preserves luminance while adjusting colors near the gamut boundary. RGB clipping limits out-of-gamut components and can change luminance.</value></data>
+  <data name="GamutMappingName" xml:space="preserve"><value>Method</value></data>
+  <data name="InputGammaDescription" xml:space="preserve"><value>Used only when Gamma is selected as the input transfer.</value></data>
+  <data name="InputGammaName" xml:space="preserve"><value>Gamma</value></data>
+  <data name="InputGamutDescription" xml:space="preserve"><value>Reinterpret the input-basis RGB values using this gamut. Source input settings remain unchanged.</value></data>
+  <data name="InputGamutName" xml:space="preserve"><value>Gamut</value></data>
+  <data name="InputPeakDescription" xml:space="preserve"><value>Zero uses the current processing settings or transfer default. This is separate from the tone mapping input peak.</value></data>
+  <data name="InputPeakName" xml:space="preserve"><value>Legacy input peak</value></data>
+  <data name="InputTransferDescription" xml:space="preserve"><value>Reinterpret the input-basis RGB values using this transfer function. Changing the interpretation changes the appearance.</value></data>
+  <data name="InputTransferName" xml:space="preserve"><value>Transfer function</value></data>
+  <data name="MappingNone" xml:space="preserve"><value>None</value></data>
+  <data name="NotFoundFormat" xml:space="preserve"><value>{0} (not found)</value></data>
+  <data name="OutputGammaDescription" xml:space="preserve"><value>Used only when Gamma is selected as the output transfer.</value></data>
+  <data name="OutputGammaName" xml:space="preserve"><value>Gamma</value></data>
+  <data name="OutputGamutDescription" xml:space="preserve"><value>Primaries used by subsequent effects and by tone mapping. With mapping disabled, changing the selection preserves appearance.</value></data>
+  <data name="OutputGamutName" xml:space="preserve"><value>Gamut</value></data>
+  <data name="OutputPeakDescription" xml:space="preserve"><value>Zero uses project settings or the transfer default. This is separate from the tone mapping target peak.</value></data>
+  <data name="OutputPeakName" xml:space="preserve"><value>Output peak (nit)</value></data>
+  <data name="OutputTransferDescription" xml:space="preserve"><value>Transfer function used for subsequent effect values. Selecting it alone does not clip luminance.</value></data>
+  <data name="OutputTransferName" xml:space="preserve"><value>Transfer function</value></data>
+  <data name="ToneMappingDescription" xml:space="preserve"><value>Processes linear RGB in the output primaries. None bypasses tone mapping.</value></data>
+  <data name="ToneAutomaticName" xml:space="preserve"><value>Automatic settings</value></data>
+  <data name="ToneMappingName" xml:space="preserve"><value>Method</value></data>
+  <data name="UseInputContextDescription" xml:space="preserve"><value>When enabled, use the preceding image’s primaries, transfer function and reference white. Disable to specify the input color space for this effect.</value></data>
+  <data name="UseInputContextName" xml:space="preserve"><value>Inherit input</value></data>
+  <data name="UseTimelineSettingsDescription" xml:space="preserve"><value>Use the project processing space for the output. Selections made while disabled are retained.</value></data>
+  <data name="UseTimelineSettingsName" xml:space="preserve"><value>Use project settings</value></data>
+  <data name="ToneInputPeakName" xml:space="preserve"><value>Input peak luminance (nit)</value></data>
+  <data name="ToneInputPeakDescription" xml:space="preserve"><value>Input peak luminance used as the compression reference. This does not change measured source peak values.</value></data>
+  <data name="ToneOutputPeakName" xml:space="preserve"><value>Target peak luminance (nit)</value></data>
+  <data name="ToneOutputPeakDescription" xml:space="preserve"><value>Target peak for Möbius. Zero produces black.</value></data>
+  <data name="ToneKneeName" xml:space="preserve"><value>Knee</value></data>
+  <data name="ToneKneeDescription" xml:space="preserve"><value>Luminance at which compression begins after exposure adjustment</value></data>
+  <data name="ToneScaleName" xml:space="preserve"><value>Exposure</value></data>
+  <data name="ToneScaleDescription" xml:space="preserve"><value>Exposure before compression. 0 is unchanged, +1 EV doubles luminance, and −1 EV halves it. Range: −16 to +16 EV.</value></data>
+  <data name="ToneChannelMixName" xml:space="preserve"><value>Highlight saturation</value></data>
+  <data name="ToneChannelMixDescription" xml:space="preserve"><value>At 100%, compression preserves RGB ratios. At 0%, each RGB channel is compressed independently. Intermediate values blend the two methods.</value></data>
+  <data name="ToneInvalidValues" xml:space="preserve"><value>Input peak must be positive and finite; output peak and knee must be nonnegative and finite. Exposure range: −16 to +16 EV. Highlight saturation range: 0 to 100%.</value></data>
+  <data name="ToneUnrepresentable" xml:space="preserve"><value>This peak and exposure combination exceeds rendering precision. Review the peak interval or exposure.</value></data>
+  <data name="TonePreviewContinues" xml:space="preserve"><value>The change has not been applied. Preview continues with the last valid tone settings. {0}</value></data>
+  <data name="ToneSettingsRejected" xml:space="preserve"><value>The tone settings cannot be applied. {0} Restore valid values to update the preview.</value></data>
+  <data name="InputSection" xml:space="preserve"><value>Input color space</value></data>
+  <data name="OutputSection" xml:space="preserve"><value>Output color space</value></data>
+  <data name="ToneSection" xml:space="preserve"><value>Tone mapping</value></data>
+  <data name="ProcessingBasisChoice" xml:space="preserve"><value>Current processing space (legacy)</value></data>
+  <data name="SourceBasisChoice" xml:space="preserve"><value>Effective source interpretation</value></data>
+  <data name="InputBasisName" xml:space="preserve"><value>Reinterpretation basis</value></data>
+  <data name="InputBasisDescription" xml:space="preserve"><value>New effects use the actual source input transform. Switching from legacy mode may change appearance.</value></data>
+  <data name="InputInformationName" xml:space="preserve"><value>Input color information</value></data>
+  <data name="MixedInputInformation" xml:space="preserve"><value>The applied images use different input colors.</value></data>
+  <data name="MixedInheritedValue" xml:space="preserve"><value>Mixed</value></data>
+  <data name="UnavailableInputInformation" xml:space="preserve"><value>Input color information is unavailable. Manual input interpretation is unavailable.</value></data>
+  <data name="MixedSourceFacts" xml:space="preserve"><value>Multiple sources or unavailable</value></data>
+  <data name="InputInformationFormat" xml:space="preserve"><value>Source facts: {0}&#xA;Applied input: {1}&#xA;Current basis: {2}&#xA;White {3:G6} nit / peak {4:G6} nit / HLG gamma {5}&#xA;{6} / source MaxCLL: {7}</value>
+    <comment>{0} は素材の記録情報、{1} は適用中の入力、{2} は現在の根拠です。{3} と {4} は基準白とピークの輝度（nit）です。{5} は HLG ガンマ、{6} は入力上書きの状態、{7} は素材の MaxCLL です。</comment></data>
+  <data name="InputModified" xml:space="preserve"><value>Modified</value></data>
+  <data name="InputUnmodified" xml:space="preserve"><value>Unmodified input</value></data>
+  <data name="UseProjectInputWhiteName" xml:space="preserve"><value>White luminance</value></data>
+  <data name="InputWhiteName" xml:space="preserve"><value>Reference white (nit)</value></data>
+  <data name="UseStandardHlgName" xml:space="preserve"><value>Standard HLG</value></data>
+  <data name="InputHlgPeakName" xml:space="preserve"><value>Peak luminance (nit)</value></data>
+  <data name="InputHlgGammaName" xml:space="preserve"><value>System gamma</value></data>
+  <data name="UseSourceTonePeakName" xml:space="preserve"><value>Use source peak metadata</value></data>
+  <data name="UseSourceTonePeakDescription" xml:space="preserve"><value>Uses source MaxCLL. Turn off to specify a custom input peak. Does not change PQ decoding scale.</value></data>
+  <data name="InputLuminanceHint" xml:space="preserve"><value>White and HLG conditions apply inside CST reinterpretation. They do not scale PQ luminance or impose clipping.</value></data>
+  <data name="PqPeakAutomaticFormat" xml:space="preserve"><value>Source MaxCLL: {0} nit</value></data>
+  <data name="InputPeakUnavailableValue" xml:space="preserve"><value>Not specified</value></data>
+  <data name="MappingAutomatic" xml:space="preserve"><value>Automatic (Möbius)</value></data>
+  <data name="MappingManual" xml:space="preserve"><value>Manual (Möbius)</value></data>
+  <data name="InputPqPeakName" xml:space="preserve"><value>Peak luminance (nit)</value></data>
+  <data name="OutputPqPeakName" xml:space="preserve"><value>Peak luminance (nit)</value></data>
+  <data name="UseProjectPqPeakName" xml:space="preserve"><value>Use project HDR peak</value></data>
+  <data name="AutomaticPeakUnavailable" xml:space="preserve"><value>A peak required for automatic tone mapping is unavailable. Preview skips tone mapping until a valid peak is available. Video output requires valid peaks. Check Input color space, Output color space, and Tone mapping.</value></data>
+  <data name="GamutSection" xml:space="preserve"><value>Gamut mapping</value></data>
+  <data name="GamutSoftCompression" xml:space="preserve"><value>Luminance-preserving soft compression</value></data>
+  <data name="GamutCompressionStartName" xml:space="preserve"><value>Compression start</value></data>
+  <data name="GamutCompressionStartDescription" xml:space="preserve"><value>Percentage of the distance from neutral to the gamut boundary at the same luminance. Lower values compress a wider range of colors.</value></data>
+  <data name="PeakSourceName" xml:space="preserve"><value>Peak source</value></data>
+  <data name="SourceMaxCll" xml:space="preserve"><value>Source MaxCLL</value></data>
+  <data name="ManualValue" xml:space="preserve"><value>Manual</value></data>
+  <data name="ProjectValue" xml:space="preserve"><value>Project</value></data>
+  <data name="ValueUnavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="ReferenceWhiteName" xml:space="preserve"><value>Reference white (nit)</value></data>
+  <data name="ReferencePeakName" xml:space="preserve"><value>Peak luminance (nit)</value></data>
+  <data name="HlgGammaModeName" xml:space="preserve"><value>System gamma</value></data>
+  <data name="ProcessingReferenceNitsName" xml:space="preserve"><value>Reference luminance (nit)</value></data>
+  <data name="AutomaticValue" xml:space="preserve"><value>Automatic</value></data>
+  <data name="InheritedValue" xml:space="preserve"><value>Inherited</value></data>
+  <data name="WhiteLuminanceModeName" xml:space="preserve"><value>Reference white setting</value></data>
+  <data name="AutomaticInputWhite" xml:space="preserve"><value>Automatic (match input)</value></data>
+  <data name="AutomaticOutputWhite" xml:space="preserve"><value>Automatic (match project)</value></data>
+  <data name="MultipleValues" xml:space="preserve"><value>Multiple values</value></data>
+  <data name="OutputTargetName" xml:space="preserve"><value>Output color space</value></data>
+  <data name="OutputToProject" xml:space="preserve"><value>Match project output</value></data>
+  <data name="OutputToTimeline" xml:space="preserve"><value>Match timeline</value></data>
+  <data name="OutputExplicit" xml:space="preserve"><value>Custom</value></data>
+  <data name="AutomaticTimelineWhite" xml:space="preserve"><value>Automatic (match timeline)</value></data>
+  <data name="UseInputWhite" xml:space="preserve"><value>Inherit reference white</value></data>
+  <data name="UseTimelineWhite" xml:space="preserve"><value>Inherit reference white</value></data>
+  <data name="UseProjectWhite" xml:space="preserve"><value>Inherit reference white</value></data>
+  <data name="CalculateHlgGamma" xml:space="preserve"><value>Automatic HLG system gamma</value></data>
+  <data name="HlgInputInherited" xml:space="preserve"><value>Use default values</value></data>
+  <data name="HlgTimelineInherited" xml:space="preserve"><value>Inherit from timeline</value></data>
+  <data name="HlgInherited" xml:space="preserve"><value>Inheriting parent settings</value></data>
+  <data name="SelectionIncludesInherited" xml:space="preserve"><value>Cannot edit while the selection includes inherited settings</value></data>
+  <data name="UseProjectPeak" xml:space="preserve"><value>Use project peak</value></data>
+  <data name="UseTimelinePeak" xml:space="preserve"><value>Use timeline peak</value></data>
+  <data name="UseInputPeakReference" xml:space="preserve"><value>Use the input peak reference</value></data>
+  <data name="InputPeakReferenceHelp" xml:space="preserve"><value>Uses the preceding image’s peak reference. This can be source MaxCLL or the value set by a preceding effect. Without a reference, the PQ input setting uses 1000 nit.</value></data>
+  <data name="UseProjectHdrTargetPeak" xml:space="preserve"><value>Use project HDR target peak luminance</value></data>
+  <data name="SceneWhiteName" xml:space="preserve"><value>Reference white (nit)</value></data>
+  <data name="SceneHlgName" xml:space="preserve"><value>HLG (Scene)</value></data>
+  <data name="SceneBt709Name" xml:space="preserve"><value>BT.709 (Scene)</value></data>
+  <data name="SceneWhiteUnavailable" xml:space="preserve"><value>The input reference white is unavailable or outside the supported range. Turn off “Inherit reference white” and specify 1–1000 nit.</value></data>
+  <data name="StandardInputInformation" xml:space="preserve"><value>Standard rendering input is interpreted as sRGB / BT.709 D65 at 100 nit reference white. Source characteristics and earlier CST output settings are not inherited automatically.</value></data>
+  <data name="UnsupportedSavedSettings" xml:space="preserve"><value>Disabled: unsupported saved settings</value></data>
+  <data name="UnresolvedMapping" xml:space="preserve"><value>Mapping unavailable ({0})</value></data>
+</root>

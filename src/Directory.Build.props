@@ -1,0 +1,15 @@
+<Project>
+  <!-- 親ディレクトリで設定された YMM4 の参照先を引き継ぐ。 -->
+  <PropertyGroup>
+    <ParentDirectoryBuildProps>$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))</ParentDirectoryBuildProps>
+  </PropertyGroup>
+  <Import Project="$(ParentDirectoryBuildProps)" Condition="'$(ParentDirectoryBuildProps)' != ''" />
+
+  <!-- 本体と埋め込みアダプターの製品版。公開 SDK の版は各 SDK プロジェクトで指定する。 -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <FileVersion>0.1.0.0</FileVersion>
+    <!-- DLL の参照に使うアセンブリ版は維持する。 -->
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+  </PropertyGroup>
+</Project>

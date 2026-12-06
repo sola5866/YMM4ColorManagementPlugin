@@ -1,0 +1,150 @@
+<#
+.SYNOPSIS
+公開ツリーで Release をビルドし、製品 DLL、リソース、正常な .ymme とダミー情報を加えたコピーを検査する。
+
+.PARAMETER Ymm4Directory
+ビルドで参照する YMM4 Lite の展開先。
+
+.EXAMPLE
+./tools/verification/Test-Release.ps1 -Ymm4Directory D:/hosts/YMM4Lite
+#>
+param(
+    [Parameter(Mandatory)][string] $Ymm4Directory
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.ZipFile
+Add-Type -AssemblyName System.Reflection.Metadata
+
+$repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$packageScript = Join-Path $repository 'tools/packaging/create-ymme.ps1'
+$reference = (Resolve-Path -LiteralPath $Ymm4Directory).Path.Replace('\', '/').TrimEnd('/') + '/'
+$solution = Join-Path $repository 'YMM4ColorManagementPlugin.slnx'
+dotnet build $solution -c Release "-p:YMM4DirPath=$reference" -p:SkipYmm4Copy=true -m:1
+if ($LASTEXITCODE -ne 0) { throw "Release build failed (exit $LASTEXITCODE)." }
+
+# 製品の Release 出力を読み取るゲートを、製品ソリューションと別にビルドする。
+$gate = Join-Path $PSScriptRoot 'BuildVerification/YMM4ColorManagementPlugin.BuildVerification.csproj'
+dotnet build $gate -c Release -m:1
+if ($LASTEXITCODE -ne 0) { throw "BuildVerification build failed (exit $LASTEXITCODE)." }
+$gateDll = Join-Path $repository 'artifacts/test-build/bin/YMM4ColorManagementPlugin.BuildVerification/Release/net11.0/YMM4ColorManagementPlugin.BuildVerification.dll'
+dotnet $gateDll --ymm4-dir $reference
+if ($LASTEXITCODE -ne 0) { throw "BuildVerification failed (exit $LASTEXITCODE)." }
+
+function Add-EmbeddedTestValue([byte[]] $Bytes, [string] $ResourceName, [byte[]] $Value) {
+    $stream = [IO.MemoryStream]::new($Bytes, $false)
+    try {
+        $reader = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+        try {
+            $metadata = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
+            $directory = $reader.PEHeaders.CorHeader.ResourcesDirectory
+            $fileOffset = 0
+            if (!$reader.PEHeaders.TryGetDirectoryOffset($directory, [ref]$fileOffset)) {
+                throw 'Test fixture has no managed resource directory.'
+            }
+            foreach ($handle in $metadata.ManifestResources) {
+                $resource = $metadata.GetManifestResource($handle)
+                if (!$resource.Implementation.IsNil -or $metadata.GetString($resource.Name) -cne $ResourceName) { continue }
+                $offset = $fileOffset + [int]$resource.Offset
+                if ([BitConverter]::ToInt32($Bytes, $offset) -lt 64 -or
+                    [BitConverter]::ToUInt16($Bytes, $offset + 4) -ne 0x5A4D -or $Value.Length -gt 58) {
+                    throw 'Test fixture has no space in the embedded PE header.'
+                }
+                # MZ と PE ヘッダーの位置は保持し、間にダミーの文字列を書き込む。
+                $Value.CopyTo($Bytes, $offset + 6)
+                return
+            }
+            throw "Missing embedded test fixture: $ResourceName."
+        } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Test-RejectedArchive(
+    [string] $Case, [string] $EntryName, [byte[]] $Value, [string] $ExpectedDiagnostic,
+    [string] $EmbeddedResource, [switch] $AddEntry
+) {
+    $changed = Join-Path $testDirectory "$Case.ymme"
+    [IO.File]::Copy($clean, $changed)
+    $zip = [IO.Compression.ZipFile]::Open($changed, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $entry = if ($AddEntry) { $zip.CreateEntry($EntryName) } else { $zip.GetEntry($EntryName) }
+        if ($null -eq $entry) { throw "Missing test entry: $EntryName." }
+        $stream = $entry.Open()
+        try {
+            if ($EmbeddedResource) {
+                $buffer = [IO.MemoryStream]::new()
+                try {
+                    $stream.CopyTo($buffer)
+                    $bytes = $buffer.ToArray()
+                } finally { $buffer.Dispose() }
+                Add-EmbeddedTestValue $bytes $EmbeddedResource $Value
+                $stream.Position = 0
+                $stream.Write($bytes, 0, $bytes.Length)
+            } else {
+                $stream.Position = $stream.Length
+                $stream.Write($Value, 0, $Value.Length)
+            }
+        } finally { $stream.Dispose() }
+    } finally { $zip.Dispose() }
+
+    try {
+        & $packageScript -PackagePath $changed -VerifyOnly -RequireCurrentLayout -PrivateValuesFile $knownValues | Out-Null
+    } catch {
+        $message = $_.Exception.Message
+        if (!$message.StartsWith($ExpectedDiagnostic, [StringComparison]::Ordinal) -or $message.Contains($dummyUrl)) { throw }
+        Write-Output "PASS $Case rejected"
+        return
+    }
+    throw "The archive check accepted $Case."
+}
+
+$testRoot = Join-Path $repository 'artifacts/test-runs'
+$testDirectory = Join-Path $testRoot ('release-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $testDirectory
+try {
+    $dummyUrl = 'https://private-fixture.invalid/release'
+    $knownValues = Join-Path $testDirectory 'private-values.txt'
+    Set-Content -LiteralPath $knownValues -Value $dummyUrl -Encoding utf8
+    $clean = Join-Path $testDirectory 'clean.ymme'
+    & $packageScript -PackagePath $clean -PrivateValuesFile $knownValues | Out-Null
+    & $packageScript -PackagePath $clean -VerifyOnly -RequireCurrentLayout -PrivateValuesFile $knownValues | Out-Null
+    Write-Output 'PASS Release .ymme created and verified'
+
+    Test-RejectedArchive 'extra-log' 'build.log' ([byte[]]@(0)) 'Unexpected or duplicate entry name' -AddEntry
+    Test-RejectedArchive 'unknown-component' 'Unexpected.dll' ([byte[]]@(0)) 'Unexpected or duplicate entry name' -AddEntry
+    Test-RejectedArchive 'private-url' 'README.md' ([Text.Encoding]::UTF8.GetBytes("`n$dummyUrl`n")) 'Configured private value in README.md'
+    Test-RejectedArchive 'private-key-header' 'README.md' ([Text.Encoding]::UTF8.GetBytes("`n-----BEGIN PRIVATE KEY-----`n")) 'Private key header in README.md'
+    Test-RejectedArchive 'local-path' 'YMM4ColorManagementPlugin.PluginApi.dll' (
+        [Text.Encoding]::Unicode.GetBytes("`0D:\PrivateFixture\sources\test.cs`0")
+    ) 'Absolute path in YMM4ColorManagementPlugin.PluginApi.dll'
+    $cst = 'YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.dll'
+    $adapter = 'YMM4ColorManagementPlugin.Cst.EmbeddedAdapter.dll'
+    Test-RejectedArchive 'embedded-private-url' $cst ([Text.Encoding]::ASCII.GetBytes($dummyUrl)) (
+        "Configured private value in $cst -> $adapter"
+    ) -EmbeddedResource $adapter
+
+    # 必ず含まれるライセンスの一行をダミーの拒否値にして、作成時にも確定前に止まることを確認する。
+    $licenseLine = Get-Content -LiteralPath (Join-Path $repository 'LICENSE') -Encoding utf8 |
+        Where-Object { ![string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+    $blockedValues = Join-Path $testDirectory 'blocked-values.txt'
+    Set-Content -LiteralPath $blockedValues -Value $licenseLine -Encoding utf8
+    $blockedPackage = Join-Path $testDirectory 'blocked.ymme'
+    $creationRejected = $false
+    try {
+        & $packageScript -PackagePath $blockedPackage -PrivateValuesFile $blockedValues | Out-Null
+    } catch {
+        if (!$_.Exception.Message.StartsWith('Configured private value in ', [StringComparison]::Ordinal)) { throw }
+        $creationRejected = $true
+    }
+    if (!$creationRejected -or (Test-Path -LiteralPath $blockedPackage)) {
+        throw 'Package creation published an archive containing a configured private value.'
+    }
+    Write-Output 'PASS package creation stopped before publishing a rejected archive'
+} finally {
+    $resolved = Get-Item -LiteralPath $testDirectory -Force
+    if ($resolved.Parent.FullName -ne (Resolve-Path -LiteralPath $testRoot).Path -or
+        ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The temporary test output is outside artifacts/test-runs.'
+    }
+    Remove-Item -LiteralPath $resolved.FullName -Recurse -Force
+}

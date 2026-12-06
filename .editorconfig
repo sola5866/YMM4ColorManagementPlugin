@@ -1,0 +1,37 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
+
+csharp_new_line_before_open_brace = all
+csharp_preserve_single_line_blocks = false
+csharp_preserve_single_line_statements = false
+
+csharp_prefer_braces = true
+dotnet_style_require_accessibility_modifiers = for_non_interface_members
+dotnet_style_readonly_field = true
+
+dotnet_style_namespace_match_folder = true
+csharp_style_namespace_declarations = block_scoped
+dotnet_style_allow_multiple_blank_lines_experimental = false
+
+dotnet_diagnostic.IDE0011.severity = suggestion
+dotnet_diagnostic.IDE0036.severity = suggestion
+dotnet_diagnostic.IDE0040.severity = suggestion
+dotnet_diagnostic.IDE0044.severity = suggestion
+dotnet_diagnostic.IDE0130.severity = suggestion
+dotnet_diagnostic.IDE0160.severity = suggestion
+dotnet_diagnostic.IDE2000.severity = suggestion
+
+[*.{hlsl,hlsli,py,ps1,xaml,json}]
+indent_style = space
+indent_size = 4
+
+[*.{xml,csproj,props,targets,resx}]
+indent_style = space
+indent_size = 2

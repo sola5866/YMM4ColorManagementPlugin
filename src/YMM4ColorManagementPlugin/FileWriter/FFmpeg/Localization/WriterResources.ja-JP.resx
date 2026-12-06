@@ -1,0 +1,701 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AdvancedSettings" xml:space="preserve">
+    <value>詳細設定</value>
+  </data>
+  <data name="ApplyDimensions" xml:space="preserve">
+    <value>{0} × {1} → {2} × {3}へ変更</value>
+    <comment>{0} と {1} は適用前の幅と高さ、{2} と {3} は適用後の幅と高さ。</comment>
+  </data>
+  <data name="AudioBitrateKbps" xml:space="preserve">
+    <value>音声ビットレート (kbps)</value>
+  </data>
+  <data name="AudioCodec" xml:space="preserve">
+    <value>音声コーデック</value>
+  </data>
+  <data name="AudioCommand" xml:space="preserve">
+    <value>音声コマンド</value>
+  </data>
+  <data name="AudioCommandHelp" xml:space="preserve">
+    <value>AAC追記: -aac_coder twoloop|fast、-cutoff Hz。MP4追記: -movflags +faststart。コマンドのみ: -c:a aac|libopus|flac|pcm_s16le|pcm_s24le|pcm_f32le、-b:a、-ac 1|2、--cm-audio-hz、--cm-audio-rate abr|vbr|cvbr|cbr、--cm-audio-format s16|s24|f32、--cm-audio-compression、--cm-audio-dither auto|none|tpdf、-f mp4|matroska、-an。ファイル形式は映像側と一致させてください。</value>
+  </data>
+  <data name="AudioCommandPreview" xml:space="preserve">
+    <value>音声コマンドのプレビュー</value>
+  </data>
+  <data name="AudioCommandPreviewHelp" xml:space="preserve">
+    <value>音声のエンコードと最終ファイル形式に使用する出力引数です。入力ファイル、内部の結合・同期処理は省略しています。</value>
+  </data>
+  <data name="AudioRateControl" xml:space="preserve">
+    <value>音声の制御方法</value>
+  </data>
+  <data name="AudioSampleFormat" xml:space="preserve">
+    <value>音声サンプル形式</value>
+  </data>
+  <data name="AudioSettings" xml:space="preserve">
+    <value>音声設定</value>
+  </data>
+  <data name="Automatic16BitTPDF24BitNone" xml:space="preserve">
+    <value>自動（16bit: TPDF、24bit: なし）</value>
+  </data>
+  <data name="Automatic2SecondsOfTargetBitrate" xml:space="preserve">
+    <value>自動（目標の2秒分）</value>
+  </data>
+  <data name="EncoderAutomaticValue" xml:space="preserve">
+    <value>自動</value>
+  </data>
+  <data name="AverageBitrate" xml:space="preserve">
+    <value>平均ビットレート指定</value>
+  </data>
+  <data name="AverageBitrateABR" xml:space="preserve">
+    <value>平均ビットレート（ABR）</value>
+  </data>
+  <data name="AverageBitrateMbps" xml:space="preserve">
+    <value>平均ビットレート (Mbps)</value>
+  </data>
+  <data name="BFrames" xml:space="preserve">
+    <value>Bフレーム数</value>
+  </data>
+  <data name="BackendAMF" xml:space="preserve">
+    <value>AMF</value>
+  </data>
+  <data name="BackendNVENC" xml:space="preserve">
+    <value>NVENC</value>
+  </data>
+  <data name="BackendQSV" xml:space="preserve">
+    <value>QSV</value>
+  </data>
+  <data name="Balanced" xml:space="preserve">
+    <value>バランス（balanced）</value>
+  </data>
+  <data name="BitDepth" xml:space="preserve">
+    <value>ビット深度</value>
+  </data>
+  <data name="BitDepthValue" xml:space="preserve">
+    <value>{0}bit</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="BlueX" xml:space="preserve">
+    <value>青 x</value>
+  </data>
+  <data name="BlueXY" xml:space="preserve">
+    <value>青 (x, y)</value>
+  </data>
+  <data name="BlueY" xml:space="preserve">
+    <value>青 y</value>
+  </data>
+  <data name="ChangeTo8BitYUV420" xml:space="preserve">
+    <value>8bit・YUV 4:2:0へ変更</value>
+  </data>
+  <data name="ChangeToYUV420KeepBit" xml:space="preserve">
+    <value>YUV 4:2:0へ変更（ビット深度は保持）</value>
+  </data>
+  <data name="Channels" xml:space="preserve">
+    <value>チャンネル</value>
+  </data>
+  <data name="Clip" xml:space="preserve">
+    <value>RGBクリップ</value>
+  </data>
+  <data name="ClippingLuminanceNit" xml:space="preserve">
+    <value>クリップ輝度 (nit)</value>
+  </data>
+  <data name="CodecAac" xml:space="preserve">
+    <value>AAC-LC</value>
+  </data>
+  <data name="CodecAv1" xml:space="preserve">
+    <value>AV1</value>
+  </data>
+  <data name="CodecFlac" xml:space="preserve">
+    <value>FLAC</value>
+  </data>
+  <data name="CodecH264" xml:space="preserve">
+    <value>H.264 / AVC</value>
+  </data>
+  <data name="CodecHevc" xml:space="preserve">
+    <value>H.265 / HEVC</value>
+  </data>
+  <data name="CodecOpus" xml:space="preserve">
+    <value>Opus</value>
+  </data>
+  <data name="CodecPcm" xml:space="preserve">
+    <value>PCM</value>
+  </data>
+  <data name="CodecVp9" xml:space="preserve">
+    <value>VP9</value>
+  </data>
+  <data name="ColorSpace" xml:space="preserve">
+    <value>カラースペース</value>
+  </data>
+  <data name="CommandsOnly" xml:space="preserve">
+    <value>コマンドのみ</value>
+  </data>
+  <data name="CompressionStart" xml:space="preserve">
+    <value>圧縮開始位置 (%)</value>
+  </data>
+  <data name="ConstantBitrateCBR" xml:space="preserve">
+    <value>固定ビットレート（CBR）</value>
+  </data>
+  <data name="ConstrainedVBRCVBR" xml:space="preserve">
+    <value>制約付き可変ビットレート（CVBR）</value>
+  </data>
+  <data name="Container" xml:space="preserve">
+    <value>ファイル形式</value>
+  </data>
+  <data name="CurrentSettingsCustom" xml:space="preserve">
+    <value>現在の設定（カスタム）</value>
+  </data>
+  <data name="CurrentValueCorrectionSuffix" xml:space="preserve">
+    <value>（現在値・修正待ち）</value>
+  </data>
+  <data name="Custom" xml:space="preserve">
+    <value>カスタム</value>
+  </data>
+  <data name="DeletePreset" xml:space="preserve">
+    <value>プリセットを削除</value>
+  </data>
+  <data name="DeletePresetConfirmation" xml:space="preserve">
+    <value>プリセット「{0}」を削除しますか？</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="DeliveryPreset" xml:space="preserve">
+    <value>{0} / {1}</value>
+    <comment>{0} は配信用の色プロファイル、{1} はコーデックの表示名。</comment>
+  </data>
+  <data name="Denominator" xml:space="preserve">
+    <value>分母</value>
+  </data>
+  <data name="DuplicateOption" xml:space="preserve">
+    <value>引数が重複しています: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="EncoderUnavailableSuffix" xml:space="preserve">
+    <value>（このFFmpegでは利用不可）</value>
+  </data>
+  <data name="EncodingMethod" xml:space="preserve">
+    <value>エンコード方式</value>
+  </data>
+  <data name="EncodingSettings" xml:space="preserve">
+    <value>エンコード設定</value>
+  </data>
+  <data name="EnterANumberUsingADotAsThe" xml:space="preserve">
+    <value>数値を入力します。小数点はピリオドです。</value>
+  </data>
+  <data name="EnterAPresetNameOf180Characters" xml:space="preserve">
+    <value>保存名は1～80文字で入力してください。</value>
+  </data>
+  <data name="EnterPresetName" xml:space="preserve">
+    <value>プリセット名を入力</value>
+  </data>
+  <data name="EnterValuesForTheEnabledMetadataFields" xml:space="preserve">
+    <value>有効にしたメタデータの値を入力してください。</value>
+  </data>
+  <data name="ErrorAMFQPMustBeAnIntegerFrom" xml:space="preserve">
+    <value>AMFの品質値は0～51の整数で指定してください。</value>
+  </data>
+  <data name="ErrorAV1AndVP9OutputRequiresYUV" xml:space="preserve">
+    <value>AV1／VP9はYUV形式を選択してください。</value>
+  </data>
+  <data name="ErrorAdditionalOptionsCannotOverrideTheQualityBitrate" xml:space="preserve">
+    <value>追加オプションで品質・ビットレート・速度を上書きできません。画面の設定欄を使用してください。</value>
+  </data>
+  <data name="ErrorAudioOptionsCannotOverrideAudioBitrate" xml:space="preserve">
+    <value>追加オプションで音声ビットレートを上書きできません。画面の設定欄を使用してください。</value>
+  </data>
+  <data name="ErrorCommandAdditionsCannotOverrideGUISettingsSelect" xml:space="preserve">
+    <value>GUIの設定を追記コマンドで上書きできません。設定方法を「コマンドのみ」に切り替えてください。</value>
+  </data>
+  <data name="ErrorCommandTextAndResolvedSettingsDoNot" xml:space="preserve">
+    <value>コマンドと保存された設定が一致しません。設定画面を開いてコマンドを修正してください。</value>
+  </data>
+  <data name="ErrorEnableVideoOrAudioOutput" xml:space="preserve">
+    <value>映像または音声の出力を有効にしてください。</value>
+  </data>
+  <data name="ErrorH264RGBOutputSupports8Bit" xml:space="preserve">
+    <value>H.264のRGB出力は8bitのみ対応しています。10bitのRGBにはH.265 / HEVCを選択してください。</value>
+  </data>
+  <data name="ErrorHDRAV1VP9Requires10BitOutput" xml:space="preserve">
+    <value>HDRのAV1／VP9には10bitが必要です。ビット深度を10bitへ変更してください。</value>
+  </data>
+  <data name="ErrorHEVCAMFBFrameControlHasNot" xml:space="preserve">
+    <value>HEVC AMFのBフレーム指定は未確認です。空欄に戻してエンコーダーに任せるか、他の方式を選んでください。</value>
+  </data>
+  <data name="ErrorHardwareEncoderAndCodecDoNotMatch" xml:space="preserve">
+    <value>選択したコーデックに対応するハードウェアエンコーダーを選択してください。</value>
+  </data>
+  <data name="ErrorHardwareH264OutputSupports8Bit" xml:space="preserve">
+    <value>ハードウェアのH.264出力は8bitのみ対応しています。10bitにはH.265 / HEVCを選択してください。</value>
+  </data>
+  <data name="ErrorHardwareH264Requires8BitYUV" xml:space="preserve">
+    <value>ハードウェアH.264は8bit・YUV 4:2:0、HEVCはYUV 4:2:0を使用します。変更ボタンを使うか、元の形式へ戻してください。</value>
+  </data>
+  <data name="ErrorHdrMetadataRequiresSoftwareHevc" xml:space="preserve">
+    <value>手動HDRメタデータにはH.265 / HEVCを選択してください。</value>
+  </data>
+  <data name="ErrorInvalidAACRateControlOrBitrate" xml:space="preserve">
+    <value>AACは平均ビットレート8～512 kbpsで指定してください。</value>
+  </data>
+  <data name="ErrorInvalidAudioBitrate" xml:space="preserve">
+    <value>音声ビットレートを8～512 kbpsで指定してください。</value>
+  </data>
+  <data name="ErrorInvalidOpusRateControlOrBitrate" xml:space="preserve">
+    <value>Opusの制御方法とビットレートを確認してください。モノラルは6～256、ステレオは12～510 kbpsです。</value>
+  </data>
+  <data name="ErrorInvalidQualityValueForThisRateControl" xml:space="preserve">
+    <value>指定したコーデックと制御方法の品質値の範囲を確認してください。</value>
+  </data>
+  <data name="ErrorLibaomIsAvailableOnlyInCommandsOnly" xml:space="preserve">
+    <value>libaomは「コマンドのみ」で使用できます。GUIへ戻すには、映像コマンドをlibsvtav1・YUV 4:2:0へ変更して確定してください。</value>
+  </data>
+  <data name="ErrorMP4AudioRequiresAACLCSelectMKV" xml:space="preserve">
+    <value>MP4の音声にはAAC-LCを使用します。この音声コーデックにはMKVを選択してください。</value>
+  </data>
+  <data name="ErrorManualBControlIsAvailableOnlyFor" xml:space="preserve">
+    <value>AV1のBフレーム数を指定できるのはNVENCの0～7です。他のAV1方式とVP9では空欄にして自動にしてください。</value>
+  </data>
+  <data name="ErrorManualHDRMetadataRequiresHEVCOutput" xml:space="preserve">
+    <value>手動HDRメタデータにはH.265 / HEVCを選択してください。</value>
+  </data>
+  <data name="ErrorNVENCCQMustBeGreaterThanZero" xml:space="preserve">
+    <value>NVENCの品質値は0より大きい値を指定してください。0は自動設定を意味するため使用できません。</value>
+  </data>
+  <data name="ErrorOnlyAACAudioIsSupported" xml:space="preserve">
+    <value>音声コーデックはAACに対応しています。</value>
+  </data>
+  <data name="ErrorOutputResolutionExceedsTheSupportedLimits16384" xml:space="preserve">
+    <value>解像度は各辺16384ピクセル以下、合計64メガピクセル以下で指定してください。</value>
+  </data>
+  <data name="ErrorProjectAudioFrequencyIsUnsupportedSelectA" xml:space="preserve">
+    <value>プロジェクトの音声サンプリングレートには対応していません。対応する固定の音声サンプリングレートを選択してください。</value>
+  </data>
+  <data name="ErrorQSVQualityMustBeAnIntegerFrom" xml:space="preserve">
+    <value>QSVの品質値は1～51の整数で指定してください。</value>
+  </data>
+  <data name="ErrorRGBCodedOutputIsNotSupportedBy" xml:space="preserve">
+    <value>ハードウェアではRGB形式のファイルを出力できません。RGBにはソフトウェア方式を選択してください。</value>
+  </data>
+  <data name="ErrorRGBH264RequiresAnExplicitC" xml:space="preserve">
+    <value>RGBのH.264には -c:v libx264rgb を指定してください。</value>
+  </data>
+  <data name="ErrorSVTAV1RequiresYUV420" xml:space="preserve">
+    <value>SVT-AV1は4:2:0に対応します。4:2:2／4:4:4には「コマンドのみ」でlibaomを指定してください。</value>
+  </data>
+  <data name="ErrorSelectAHardwareEncoder" xml:space="preserve">
+    <value>ハードウェアエンコーダーを選択してください。</value>
+  </data>
+  <data name="ErrorSettingsViewStale" xml:space="preserve">
+    <value>別の設定画面が開かれたか、設定が更新されています。この入力は適用していません。設定画面を開き直してください。</value>
+  </data>
+  <data name="ErrorSoftwareEncoderOptionsCannotBeAppliedTo" xml:space="preserve">
+    <value>ソフトウェア用の追加オプションはハードウェア方式では使用できません。追加オプションを空にしてください。</value>
+  </data>
+  <data name="ErrorSpecifyContainerFlagsInOnlyOneCommand" xml:space="preserve">
+    <value>ファイル形式の引数は映像・音声のどちらか一方に指定してください。</value>
+  </data>
+  <data name="ErrorSpecifyOnlyOneVideoQualityOrBitrate" xml:space="preserve">
+    <value>映像の品質またはビットレートの引数は1つだけ指定してください。</value>
+  </data>
+  <data name="ErrorStaticHDRMetadataIsSupportedOnlyBy" xml:space="preserve">
+    <value>このメタデータはPQカラースペース専用です。SDR・HLGで出力するにはメタデータの指定をオフにしてください。入力値はプリセットに保存できます。</value>
+  </data>
+  <data name="ErrorThisHardwareBackendSupports420" xml:space="preserve">
+    <value>この出力プラグインのハードウェア方式はYUV 4:2:0に対応しています。4:2:2・4:4:4にはソフトウェア方式を選択してください。</value>
+  </data>
+  <data name="ErrorUnsupportedAV1SoftwareEncoder" xml:space="preserve">
+    <value>AV1ソフトウェアエンコーダーの指定に対応していません。</value>
+  </data>
+  <data name="ErrorUnsupportedRateControlOrNativeSpeedFor" xml:space="preserve">
+    <value>この方式に対応する品質の制御方法と速度プリセットを選んでください。</value>
+  </data>
+  <data name="ErrorUseCmSpeedForHardwareSpeedSelection" xml:space="preserve">
+    <value>ハードウェアの速度は --cm-speed で指定してください。</value>
+  </data>
+  <data name="ErrorVBRMaximumBitrateMustExceedTheTarget" xml:space="preserve">
+    <value>VBRの最大ビットレートは平均より大きく、1000 Mbps以下で指定してください。</value>
+  </data>
+  <data name="ErrorVBVBufferMustBePositiveAndFit" xml:space="preserve">
+    <value>VBV容量は正の値かつ2147.483647 Mbit以下で指定してください。</value>
+  </data>
+  <data name="ErrorVideoAndAudioContainerCommandsConflict" xml:space="preserve">
+    <value>映像と音声のファイル形式指定を一致させてください。</value>
+  </data>
+  <data name="ErrorVideoBitrateMustBe0001To" xml:space="preserve">
+    <value>映像ビットレートは0.001～1000 Mbpsで指定してください。</value>
+  </data>
+  <data name="ErrorWriterSettingsChangedInAnotherWindowOr" xml:space="preserve">
+    <value>他の画面またはプロセスで設定が更新されています。この入力は保存していません。設定画面を開き直してください。</value>
+  </data>
+  <data name="ExposureEV" xml:space="preserve">
+    <value>露出 (EV)</value>
+  </data>
+  <data name="FFmpegFolder" xml:space="preserve">
+    <value>FFmpegフォルダ</value>
+  </data>
+  <data name="SelectFfmpegFolder" xml:space="preserve">
+    <value>FFmpegフォルダを選択</value>
+  </data>
+  <data name="FLACCompressionLevel" xml:space="preserve">
+    <value>FLAC圧縮レベル</value>
+  </data>
+  <data name="FfmpegUnselectedSuffix" xml:space="preserve">
+    <value>（FFmpeg未選択・未確認）</value>
+  </data>
+  <data name="FixedQuantizationCQP" xml:space="preserve">
+    <value>固定量子化（CQP）</value>
+  </data>
+  <data name="FrameRate" xml:space="preserve">
+    <value>フレームレート</value>
+  </data>
+  <data name="Full" xml:space="preserve">
+    <value>フル</value>
+  </data>
+  <data name="GOPInterval" xml:space="preserve">
+    <value>GOP間隔</value>
+  </data>
+  <data name="GUIWithCommandAdditions" xml:space="preserve">
+    <value>GUI＋コマンド追記</value>
+  </data>
+  <data name="GamutMapping" xml:space="preserve">
+    <value>色域マッピング</value>
+  </data>
+  <data name="GpuUnverifiedSuffix" xml:space="preserve">
+    <value>（候補あり・GPU未確認）</value>
+  </data>
+  <data name="GreenX" xml:space="preserve">
+    <value>緑 x</value>
+  </data>
+  <data name="GreenXY" xml:space="preserve">
+    <value>緑 (x, y)</value>
+  </data>
+  <data name="GreenY" xml:space="preserve">
+    <value>緑 y</value>
+  </data>
+  <data name="HDRTargetPeakNit" xml:space="preserve">
+    <value>HDR目標ピーク輝度 (nit)</value>
+  </data>
+  <data name="HeightPx" xml:space="preserve">
+    <value>高さ (px)</value>
+  </data>
+  <data name="HighlightSaturation" xml:space="preserve">
+    <value>ハイライト彩度 (%)</value>
+  </data>
+  <data name="IncludeAudio" xml:space="preserve">
+    <value>音声を出力</value>
+  </data>
+  <data name="IncludeVideo" xml:space="preserve">
+    <value>映像を出力</value>
+  </data>
+  <data name="InputPeakHelp" xml:space="preserve">
+    <value>合成後の入力ピークを指定します。自動解析値ではありません。</value>
+  </data>
+  <data name="InputPeakNit" xml:space="preserve">
+    <value>入力ピーク輝度 (nit)</value>
+  </data>
+  <data name="IntegerDither" xml:space="preserve">
+    <value>整数化のディザ</value>
+  </data>
+  <data name="InvalidNumber" xml:space="preserve">
+    <value>{0}を有効な数値で入力してください（{1}～{2}）。</value>
+    <comment>各言語で同じ書式項目（{0}、{1}、{2}）を使う。</comment>
+  </data>
+  <data name="KneeNit" xml:space="preserve">
+    <value>ニー (nit)</value>
+  </data>
+  <data name="Limited" xml:space="preserve">
+    <value>リミテッド</value>
+  </data>
+  <data name="Lossless" xml:space="preserve">
+    <value>可逆</value>
+  </data>
+  <data name="LuminancePreservingSoftCompression" xml:space="preserve">
+    <value>輝度保持ソフト圧縮</value>
+  </data>
+  <data name="MasteringMaximumNit" xml:space="preserve">
+    <value>最大輝度 (nit)</value>
+  </data>
+  <data name="MasteringMinimumNit" xml:space="preserve">
+    <value>最小輝度 (nit)</value>
+  </data>
+  <data name="MatchProject" xml:space="preserve">
+    <value>プロジェクトに合わせる</value>
+  </data>
+  <data name="MatchProjectSampleRate" xml:space="preserve">
+    <value>プロジェクトに合わせる（{0} Hz）</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="MaxCllNits" xml:space="preserve">
+    <value>MaxCLL (nit)</value>
+  </data>
+  <data name="MaxFallNits" xml:space="preserve">
+    <value>MaxFALL (nit)</value>
+  </data>
+  <data name="MaximumBitrateMbps" xml:space="preserve">
+    <value>最大ビットレート (Mbps)</value>
+  </data>
+  <data name="MissingValue" xml:space="preserve">
+    <value>値を入力してください: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="Mobius" xml:space="preserve">
+    <value>Möbius</value>
+  </data>
+  <data name="Mono" xml:space="preserve">
+    <value>モノラル</value>
+  </data>
+  <data name="NoAudio" xml:space="preserve">
+    <value>音声なし</value>
+  </data>
+  <data name="NoVideo" xml:space="preserve">
+    <value>映像なし</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>なし</value>
+  </data>
+  <data name="Numerator" xml:space="preserve">
+    <value>分子</value>
+  </data>
+  <data name="NumeratorDenominator" xml:space="preserve">
+    <value>分子 / 分母</value>
+  </data>
+  <data name="OptionNotAllowed" xml:space="preserve">
+    <value>このモードまたはストリームでは使用できない引数です: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="OptionNotAllowedInContext" xml:space="preserve">
+    <value>このモードまたはストリームでは使用できない引数です（{0}）: {1}</value>
+    <comment>{0} は診断対象のモードまたはストリーム、{1} はオプション。英語の文言でも元の診断対象が分かるようにする。</comment>
+  </data>
+  <data name="OptionalIntegerRange" xml:space="preserve">
+    <value>{0}～{1}の整数を入力してください。空欄ではエンコーダーに任せます。</value>
+    <comment>各言語で同じ書式項目（{0}、{1}）を使う。</comment>
+  </data>
+  <data name="OutputPeakNit" xml:space="preserve">
+    <value>目標ピーク輝度 (nit)</value>
+  </data>
+  <data name="PixelFormat" xml:space="preserve">
+    <value>ピクセルフォーマット</value>
+  </data>
+  <data name="PixelLabelRGB" xml:space="preserve">
+    <value>RGB</value>
+  </data>
+  <data name="PixelLabelYUV420" xml:space="preserve">
+    <value>YUV 4:2:0</value>
+  </data>
+  <data name="PixelLabelYUV422" xml:space="preserve">
+    <value>YUV 4:2:2</value>
+  </data>
+  <data name="PixelLabelYUV444" xml:space="preserve">
+    <value>YUV 4:4:4</value>
+  </data>
+  <data name="Preset" xml:space="preserve">
+    <value>プリセット</value>
+  </data>
+  <data name="PresetH264" xml:space="preserve">
+    <value>H.264</value>
+  </data>
+  <data name="PresetHevc" xml:space="preserve">
+    <value>HEVC Main10</value>
+  </data>
+  <data name="Preview" xml:space="preserve">
+    <value>プレビュー</value>
+  </data>
+  <data name="PreviousValidPreviewNotice" xml:space="preserve">
+    <value>
+コマンドのプレビューは前回の有効な内容です。</value>
+  </data>
+  <data name="ProfileLabelHDRBT2100HLG" xml:space="preserve">
+    <value>HDR BT.2100 HLG</value>
+  </data>
+  <data name="ProfileLabelHDRBT2100PQ" xml:space="preserve">
+    <value>HDR BT.2100 PQ</value>
+  </data>
+  <data name="ProfileLabelSDRBT2020" xml:space="preserve">
+    <value>SDR BT.2020</value>
+  </data>
+  <data name="ProfileLabelSDRBT709" xml:space="preserve">
+    <value>SDR BT.709</value>
+  </data>
+  <data name="ProfileLabelSDRsRGB" xml:space="preserve">
+    <value>SDR sRGB</value>
+  </data>
+  <data name="QPFixedQuantizationStrength" xml:space="preserve">
+    <value>QP値（量子化の強さを固定）</value>
+  </data>
+  <data name="Quality" xml:space="preserve">
+    <value>品質優先（quality）</value>
+  </data>
+  <data name="QualityMode" xml:space="preserve">
+    <value>品質指定（{0})</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="QualityValue" xml:space="preserve">
+    <value>品質値（{0}、低いほど高品質）</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="Range" xml:space="preserve">
+    <value>信号値域</value>
+  </data>
+  <data name="RateControl" xml:space="preserve">
+    <value>品質の制御方法</value>
+  </data>
+  <data name="RedX" xml:space="preserve">
+    <value>赤 x</value>
+  </data>
+  <data name="RedXY" xml:space="preserve">
+    <value>赤 (x, y)</value>
+  </data>
+  <data name="RedY" xml:space="preserve">
+    <value>赤 y</value>
+  </data>
+  <data name="Resolution" xml:space="preserve">
+    <value>解像度</value>
+  </data>
+  <data name="SDRReferenceWhiteNit" xml:space="preserve">
+    <value>SDR基準白 (nit)</value>
+  </data>
+  <data name="SampleRate" xml:space="preserve">
+    <value>音声サンプリングレート</value>
+  </data>
+  <data name="SampleRateHz" xml:space="preserve">
+    <value>{0} Hz</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="SavePreset" xml:space="preserve">
+    <value>プリセットを保存</value>
+  </data>
+  <data name="SelectAPreset" xml:space="preserve">
+    <value>プリセットを選択してください。</value>
+  </data>
+  <data name="SelectASavedPreset" xml:space="preserve">
+    <value>保存したプリセットを選択してください。</value>
+  </data>
+  <data name="SelectTheFolderContainingFfmpegExe" xml:space="preserve">
+    <value>ffmpeg.exeがあるフォルダを選択してください。</value>
+  </data>
+  <data name="SetStaticHDRMetadata" xml:space="preserve">
+    <value>静的HDRメタデータを設定</value>
+  </data>
+  <data name="SettingsMode" xml:space="preserve">
+    <value>設定方法</value>
+  </data>
+  <data name="Software" xml:space="preserve">
+    <value>ソフトウェア</value>
+  </data>
+  <data name="SpecifyBitrateInWholeBitsPerSecond" xml:space="preserve">
+    <value>ビットレートは1 bit/s単位で指定してください。</value>
+  </data>
+  <data name="SpecifyWholeBits" xml:space="preserve">
+    <value>1 bit単位で指定してください。</value>
+  </data>
+  <data name="Speed" xml:space="preserve">
+    <value>速度優先（speed）</value>
+  </data>
+  <data name="SpeedCompressionPreset" xml:space="preserve">
+    <value>速度・圧縮効率のプリセット</value>
+  </data>
+  <data name="SpeedP1" xml:space="preserve">
+    <value>P1 速度優先</value>
+  </data>
+  <data name="SpeedP7" xml:space="preserve">
+    <value>P7 圧縮効率優先</value>
+  </data>
+  <data name="Stereo" xml:space="preserve">
+    <value>ステレオ</value>
+  </data>
+  <data name="TPDFTriangular" xml:space="preserve">
+    <value>TPDF（三角分布）</value>
+  </data>
+  <data name="TargetBitrateMbps" xml:space="preserve">
+    <value>目標ビットレート (Mbps)</value>
+  </data>
+  <data name="ThatPresetAlreadyExistsChooseAnotherName" xml:space="preserve">
+    <value>同じ名前のプリセットがあります。別の名前を入力してください。</value>
+  </data>
+  <data name="ToneMapping" xml:space="preserve">
+    <value>トーンマッピング</value>
+  </data>
+  <data name="UnsupportedContainer" xml:space="preserve">
+    <value>対応していないファイル形式です: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="UnsupportedPixelFormat" xml:space="preserve">
+    <value>対応していないピクセルフォーマットです: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="UnsupportedVideoEncoder" xml:space="preserve">
+    <value>対応していない映像エンコーダーです: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="VBVBuffer" xml:space="preserve">
+    <value>VBVバッファ</value>
+  </data>
+  <data name="VBVSizeMbit" xml:space="preserve">
+    <value>VBV容量 (Mbit)</value>
+  </data>
+  <data name="Value16BitInteger" xml:space="preserve">
+    <value>16bit整数</value>
+  </data>
+  <data name="Value24BitInteger" xml:space="preserve">
+    <value>24bit整数</value>
+  </data>
+  <data name="Value32BitFloat" xml:space="preserve">
+    <value>32bit浮動小数点</value>
+  </data>
+  <data name="VariableBitrateVBR" xml:space="preserve">
+    <value>可変ビットレート（VBR）</value>
+  </data>
+  <data name="VideoBitrateMbps" xml:space="preserve">
+    <value>映像ビットレート (Mbps)</value>
+  </data>
+  <data name="VideoCodec" xml:space="preserve">
+    <value>映像コーデック</value>
+  </data>
+  <data name="VideoCommand" xml:space="preserve">
+    <value>映像コマンド</value>
+  </data>
+  <data name="VideoCommandHelp" xml:space="preserve">
+    <value>GUI追記: -x265-params（GOP・Bフレームの上書き不可）、-movflags。コマンドのみ: -c:v、-pix_fmt、-color_range、-s、-r、-crf／-cq／-global_quality／--cm-qp、--cm-rate-control crf|icq|cq|cqp|abr|vbr|cbr、-b:v、-maxrate、-bufsize（bit）、-g、-bf、--cm-speed。Writer専用: --cm-color-space project|sdr-bt709|sdr-bt2020|srgb|hdr-bt2100-pq|hdr-bt2100-hlg、--cm-reference-white、--cm-target-peak、--cm-tone clip|auto、--cm-gamut clip、--cm-mastering Rx,Ry,Gx,Gy,Bx,By,Wx,Wy,minNits,maxNits、--cm-max-cll MaxCLL,MaxFALL。映像なし: -vn。省略値は既定値、寸法・FPS・カラースペースはプロジェクトに合わせます。</value>
+  </data>
+  <data name="VideoCommandPreview" xml:space="preserve">
+    <value>映像コマンドのプレビュー</value>
+  </data>
+  <data name="VideoCommandPreviewHelp" xml:space="preserve">
+    <value>映像のエンコードに使用する出力引数です。内部の中間ファイルはMP4です。最終ファイル形式は音声側のプレビューにも表示します。</value>
+  </data>
+  <data name="VideoSettings" xml:space="preserve">
+    <value>映像設定</value>
+  </data>
+  <data name="WhiteX" xml:space="preserve">
+    <value>白 x</value>
+  </data>
+  <data name="WhiteXY" xml:space="preserve">
+    <value>白 (x, y)</value>
+  </data>
+  <data name="WhiteY" xml:space="preserve">
+    <value>白 y</value>
+  </data>
+  <data name="WidthHeightPx" xml:space="preserve">
+    <value>幅 × 高さ (px)</value>
+  </data>
+  <data name="WidthPx" xml:space="preserve">
+    <value>幅 (px)</value>
+  </data>
+  <data name="PluginName" xml:space="preserve"><value>カラーマネジメントFFmpeg出力</value></data>
+  <data name="OutputColorSpace" xml:space="preserve"><value>出力カラースペース</value></data>
+  <data name="MatchProjectValue" xml:space="preserve"><value>プロジェクトに合わせる ({0})</value></data>
+  <data name="PixelFormatHelp" xml:space="preserve"><value>選択したビット深度に合うピクセルフォーマットを指定します。</value></data>
+  <data name="ProjectColorPreviewUnavailable" xml:space="preserve"><value>Projectの色と映像コマンドは、カラーマネジメントadapterの接続後に表示します。通常の設定は編集・保存できます。</value></data>
+  <data name="ErrorOutputDimensionsOutOfRange" xml:space="preserve"><value>解像度の各辺は1～16384ピクセルで指定してください。</value></data>
+  <data name="FrameRateValue" xml:space="preserve"><value>{0} fps</value></data>
+  <data name="WriterConnectionNotReady" xml:space="preserve"><value>カラーマネジメント対応の書き出し機能に接続できていません。</value></data>
+</root>

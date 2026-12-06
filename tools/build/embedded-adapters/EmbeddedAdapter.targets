@@ -1,0 +1,35 @@
+<Project>
+  <!-- 本体と同じソースで参照用 DLL を作り、その DLL にアダプターを結んでから配布 DLL を組み立てる。 -->
+  <ItemGroup>
+    <Compile Remove="ColorManagement/Adapter/**/*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)EmbeddedAdapterLoader.cs" Link="Connection/EmbeddedAdapterLoader.cs" />
+    <AssemblyMetadata Include="YMM4ColorManagementPlugin.AdapterProvider.v1" Value="$(EmbeddedAdapterProviderType)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BuildingEmbeddedAdapterReference)' != 'true'">
+    <!-- 通常のビルドグラフで SDK を一度作る。製品本体のコンパイル・配布には参照を追加しない。 -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj"
+                      ReferenceOutputAssembly="false" Private="false" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="BuildEmbeddedAdapter" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(BuildingEmbeddedAdapterReference)' != 'true'">
+    <PropertyGroup>
+      <EmbeddedReferenceDir>$(MSBuildProjectDirectory)/obj/$(Configuration)/EmbeddedReference/</EmbeddedReferenceDir>
+    </PropertyGroup>
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="BuildingEmbeddedAdapterReference=true;BuildProjectReferences=false;OutputPath=$(EmbeddedReferenceDir)bin/;IntermediateOutputPath=$(EmbeddedReferenceDir)compile/;AppendTargetFrameworkToOutputPath=false">
+      <Output TaskParameter="TargetOutputs" ItemName="_EmbeddedAdapterComponentReference" />
+    </MSBuild>
+    <PropertyGroup>
+      <EmbeddedAdapterComponentReference>@(_EmbeddedAdapterComponentReference)</EmbeddedAdapterComponentReference>
+    </PropertyGroup>
+    <MSBuild Projects="$(EmbeddedAdapterProject)" Targets="Restore" RemoveProperties="RuntimeIdentifier;SelfContained;OutputPath;IntermediateOutputPath"
+             Properties="Configuration=$(Configuration);EmbeddedAdapterComponentReference=$(EmbeddedAdapterComponentReference);RestoreRecursive=false" />
+    <MSBuild Projects="$(EmbeddedAdapterProject)" Targets="Build" RemoveProperties="RuntimeIdentifier;SelfContained;OutputPath;IntermediateOutputPath"
+             Properties="Configuration=$(Configuration);EmbeddedAdapterComponentReference=$(EmbeddedAdapterComponentReference);BuildProjectReferences=false">
+      <Output TaskParameter="TargetOutputs" ItemName="_EmbeddedAdapterPayload" />
+    </MSBuild>
+    <ItemGroup>
+      <EmbeddedResource Include="@(_EmbeddedAdapterPayload)" LogicalName="$(EmbeddedAdapterResourceName)" />
+    </ItemGroup>
+  </Target>
+</Project>

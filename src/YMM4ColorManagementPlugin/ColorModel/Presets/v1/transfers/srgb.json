@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "srgb",
+    "displayName": "sRGB",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "relative-white",
+    "decode": "abs(x) <= 0.04045 ? x / 12.92 : sign(x) * pow((abs(x) + 0.055) / 1.055, 2.4)",
+    "encode": "abs(x) <= 0.0031308 ? 12.92 * x : sign(x) * (1.055 * pow(abs(x), 1 / 2.4) - 0.055)",
+    "parameters": [],
+    "domain": {
+        "minimum": 0,
+        "maximum": 1
+    },
+    "extensionPolicy": "expression-defined"
+}

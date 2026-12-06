@@ -1,0 +1,15 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "apple-log",
+    "displayName": "Apple Log",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "scene-relative",
+    "sceneUnitNits": 100,
+    "decode": "x < 0 ? -0.05641088 : x < 0.20855531595464202 ? sqrt(x / 47.28711236) - 0.05641088 : exp2((x - 0.69336945) / 0.08550479) - 0.00964052",
+    "encode": "x < -0.05641088 ? 0 : x < 0.01 ? 47.28711236 * pow(x + 0.05641088, 2) : 0.08550479 * log2(x + 0.00964052) + 0.69336945",
+    "parameters": [],
+    "domain": { "minimum": 0, "maximum": 1 },
+    "extensionPolicy": "expression-defined"
+}

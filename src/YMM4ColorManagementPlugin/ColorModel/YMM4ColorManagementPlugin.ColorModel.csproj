@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>YMM4ColorManagementPlugin.ColorModel</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.ColorModel</RootNamespace>
+    <UseColorManagementPluginApi>true</UseColorManagementPluginApi>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.EmbeddedAdapter" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.EmbeddedAdapter" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.EmbeddedAdapter" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC.EmbeddedAdapter" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.SourceShaderGenerator" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Rendering.DirectX" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Effects.IntegrationTests" />
+    <ProjectReference Include="..\PluginApi\YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.ColorModel.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Pipeline.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.ColorPipeline" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration" />
+    <!-- 共有定義と設定画面向け定義は、異なるリソース名の接頭辞で読み分ける。 -->
+    <EmbeddedResource Include="Presets\v1\**\*.json" />
+    <EmbeddedResource Include="Presets\Ui\v1\**\*.json" />
+    <!-- ICC の論理名は LinearBt2020IccProfile の読み出し名に合わせる。 -->
+    <EmbeddedResource Include="Icc\ITU-R_BT2020_D65_linear.icc">
+      <LogicalName>YMM4ColorManagementPlugin.ColorModel.Assets.Icc.ITU-R_BT2020_D65_linear.icc</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Preview.EmbeddedAdapter" />
+  </ItemGroup>
+</Project>

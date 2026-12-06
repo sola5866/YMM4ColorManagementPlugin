@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="PluginName" xml:space="preserve"><value>YMM4ColorManagementPlugin</value></data>
+  <data name="SettingsRestartNotice" xml:space="preserve"><value>変更内容はYMM4の再起動後に適用されます。</value></data>
+  <data name="BasicGroupHeader" xml:space="preserve"><value>基本</value></data>
+  <data name="OperationModeLabel" xml:space="preserve"><value>動作モード</value></data>
+  <data name="ModeDisabled" xml:space="preserve"><value>無効</value></data>
+  <data name="ModeSdrCompatible" xml:space="preserve"><value>SDR互換</value></data>
+  <data name="ModeHdrManaged" xml:space="preserve"><value>HDRカラーマネジメント</value></data>
+  <data name="PluginColorPolicyHeader" xml:space="preserve"><value>プラグイン共通のカラーポリシー</value></data>
+  <data name="NewProjectDefaultsHeader" xml:space="preserve"><value>新規プロジェクトの初期値</value></data>
+  <data name="ExistingProjectsNotice" xml:space="preserve"><value>既存プロジェクトはSDR BT.709として開きます。</value></data>
+  <data name="ParticipationModeLabel" xml:space="preserve"><value>カラーマネジメント参加</value></data>
+  <data name="ParticipationLegacy" xml:space="preserve"><value>互換（従来どおり）</value></data>
+  <data name="ParticipationManaged" xml:space="preserve"><value>管理対象</value></data>
+  <data name="ParticipationModeToolTip" xml:space="preserve"><value>管理対象では全モジュールが揃った場合だけカラーマネジメントを適用します。互換では YMM4 標準処理へフォールバックします。</value></data>
+  <data name="ColorGamutLabel" xml:space="preserve"><value>色域</value></data>
+  <data name="ColorTransferLabel" xml:space="preserve"><value>伝達関数</value></data>
+  <data name="OutputColorSpaceLabel" xml:space="preserve"><value>出力カラースペース</value></data>
+  <data name="InputFallbackLabel" xml:space="preserve"><value>入力フォールバック</value></data>
+  <data name="InputFallbackToolTip" xml:space="preserve"><value>素材のmetadataからカラースペースを判定できない場合に使用します。</value></data>
+  <data name="SdrReferenceWhiteLabel" xml:space="preserve"><value>SDR基準白 (nit)</value></data>
+  <data name="HdrPeakWhiteLabel" xml:space="preserve"><value>HDRピーク白 (nit)</value></data>
+  <data name="ExternalProviderHeader" xml:space="preserve"><value>外部素材プロバイダー</value></data>
+  <data name="ExternalProviderDescription" xml:space="preserve"><value>外部Shape／立ち絵が出力する画素の色解釈を指定します。通常は空のままで構いません。</value></data>
+  <data name="ProviderTypeHeader" xml:space="preserve"><value>Provider型名</value></data>
+  <data name="EncodingHeader" xml:space="preserve"><value>Encoding</value></data>
+  <data name="AddButton" xml:space="preserve"><value>追加</value></data>
+  <data name="DeleteButton" xml:space="preserve"><value>削除</value></data>
+  <data name="DiscardChangesButton" xml:space="preserve"><value>変更を破棄</value></data>
+  <data name="ApplyButton" xml:space="preserve"><value>適用</value></data>
+  <data name="SavedRestartStatus" xml:space="preserve"><value>保存しました。変更はYMM4の再起動後に適用されます。</value></data>
+  <data name="SaveFailedMessage" xml:space="preserve"><value>設定を保存できませんでした。もう一度お試しください。</value></data>
+  <data name="DiscardedStatus" xml:space="preserve"><value>未保存の変更を破棄しました。</value></data>
+  <data name="SdrWhiteValidationMessage" xml:space="preserve"><value>SDR基準白は1～1000 nitで指定してください。</value></data>
+  <data name="HdrPeakValidationMessage" xml:space="preserve"><value>HDRピーク白はSDR基準白以上、10000 nit以下で指定してください。</value></data>
+  <data name="ColorSpaceLabel" xml:space="preserve"><value>カラースペース</value></data>
+  <data name="ProjectSdrReferenceWhiteToolTip" xml:space="preserve"><value>SDRの基準白です。RenderSceneSpaceではこの値を基準にSDR素材を配置します。</value></data>
+  <data name="ProjectHdrPeakWhiteToolTip" xml:space="preserve"><value>プロジェクトが想定するHDRピーク白です。入力素材のmetadataやモニター能力とは別の値です。</value></data>
+  <data name="InitialColorContextEffectName" xml:space="preserve"><value>初期Color Context（確認用）</value></data>
+  <data name="InputProfileDescription" xml:space="preserve"><value>素材の入力プロファイルを指定して、初期Runtime ColorContextを設定します。画素は変換しません。</value></data>
+  <data name="MappingNone" xml:space="preserve"><value>なし</value></data>
+  <data name="ClipToOutputPeak" xml:space="preserve"><value>出力PeakへClip</value></data>
+  <data name="ClipToOutputGamut" xml:space="preserve"><value>出力色域へClip</value></data>
+  <data name="ColorSpaceTransformEffectName" xml:space="preserve"><value>カラースペース変換</value></data>
+  <data name="UseInputContextName" xml:space="preserve"><value>入力Contextを使用</value></data>
+  <data name="UseInputContextDescription" xml:space="preserve"><value>有効にすると入力色域とTransferを現在の入力Contextに合わせます。無効にして選択した値は保持されます。</value></data>
+  <data name="InputGamutName" xml:space="preserve"><value>入力色域</value></data>
+  <data name="InputGamutDescription" xml:space="preserve"><value>上流の処理カラースペースにある符号値を、この色域として解釈します。上流Contextと異なる指定は意図的な再解釈になります。</value></data>
+  <data name="InputTransferName" xml:space="preserve"><value>入力Transfer</value></data>
+  <data name="InputTransferDescription" xml:space="preserve"><value>上流の符号値を、このTransferとしてdecodeします。上流Contextと異なる指定ではプレビューの見た目が変化します。</value></data>
+  <data name="InputGammaName" xml:space="preserve"><value>入力Gamma</value></data>
+  <data name="InputGammaDescription" xml:space="preserve"><value>入力TransferでGammaを選んだ場合だけ使用します。</value></data>
+  <data name="UseTimelineSettingsName" xml:space="preserve"><value>タイムライン設定を使用</value></data>
+  <data name="UseTimelineSettingsDescription" xml:space="preserve"><value>有効にすると出力色域とTransferをタイムライン設定に合わせます。無効にして選択した値は保持されます。</value></data>
+  <data name="OutputGamutName" xml:space="preserve"><value>出力色域</value></data>
+  <data name="OutputGamutDescription" xml:space="preserve"><value>後続の映像エフェクトを処理する局所色域です。実画素の保存色域はBT.2020のままです。</value></data>
+  <data name="OutputTransferName" xml:space="preserve"><value>出力Transfer</value></data>
+  <data name="OutputTransferDescription" xml:space="preserve"><value>後続の映像エフェクトを処理する局所Transferです。処理後はLinearへ戻します。</value></data>
+  <data name="OutputGammaName" xml:space="preserve"><value>出力Gamma</value></data>
+  <data name="OutputGammaDescription" xml:space="preserve"><value>出力TransferでGammaを選んだ場合だけ使用します。</value></data>
+  <data name="EnableToneMappingName" xml:space="preserve"><value>Tone Mappingを有効化</value></data>
+  <data name="EnableToneMappingDescription" xml:space="preserve"><value>有効にすると選択中のTone Mappingを適用します。選択値は無効中も保持されます。</value></data>
+  <data name="ToneMappingName" xml:space="preserve"><value>Tone Mapping</value></data>
+  <data name="ToneMappingDescription" xml:space="preserve"><value>Linear BT.2020の実画素を出力Peakへ不可逆に圧縮します。</value></data>
+  <data name="EnableGamutMappingName" xml:space="preserve"><value>Gamut Mappingを有効化</value></data>
+  <data name="EnableGamutMappingDescription" xml:space="preserve"><value>有効にすると選択中のGamut Mappingを適用します。選択値は無効中も保持されます。</value></data>
+  <data name="GamutMappingName" xml:space="preserve"><value>Gamut Mapping</value></data>
+  <data name="GamutMappingDescription" xml:space="preserve"><value>出力色域で範囲を制限した後、Linear BT.2020の保存色域へ戻します。</value></data>
+  <data name="InputPeakName" xml:space="preserve"><value>入力Peak (nit)</value></data>
+  <data name="InputPeakDescription" xml:space="preserve"><value>0の場合は入力Transferまたは素材Contextの公称Peakを使用します。</value></data>
+  <data name="OutputPeakName" xml:space="preserve"><value>出力Peak (nit)</value></data>
+  <data name="OutputPeakDescription" xml:space="preserve"><value>0の場合は出力Transferの公称Peakを使用します。PQ=10000、HLG=1000、SDR=100です。</value></data>
+  <data name="MaterialIccOrigin" xml:space="preserve"><value>素材ICC</value></data>
+  <data name="UpstreamOrigin" xml:space="preserve"><value>上流</value></data>
+  <data name="TimelineOrigin" xml:space="preserve"><value>タイムライン</value></data>
+  <data name="MaterialInputOrigin" xml:space="preserve"><value>素材入力</value></data>
+  <data name="PreviousOutputOrigin" xml:space="preserve"><value>直前出力</value></data>
+  <data name="UpstreamContextOrigin" xml:space="preserve"><value>上流Context</value></data>
+  <data name="InputContextOrigin" xml:space="preserve"><value>入力Context</value></data>
+  <data name="Unresolved" xml:space="preserve"><value>未解決</value></data>
+  <data name="DefaultSelection" xml:space="preserve"><value>デフォルト</value></data>
+  <data name="PresetNotLoadedFormat" xml:space="preserve"><value>{0} (プリセット未読込)</value></data>
+  <data name="NotFoundFormat" xml:space="preserve"><value>{0} (見つかりません)</value></data>
+  <data name="UnavailableReasonFormat" xml:space="preserve"><value>{0} (利用不可: {1})</value></data>
+  <data name="GammaRangeToolTip" xml:space="preserve"><value>1.0～4.0の範囲で指定します。</value></data>
+  <data name="IccOverrideUnavailableToolTip" xml:space="preserve"><value>このICCプロファイルは色域・Transferを解析できないため、入力設定の上書きは一時的に利用できません。</value></data>
+  <data name="SettingsPageName" xml:space="preserve"><value>プレビュートーンマッピング</value></data>
+  <data name="ProjectOutputValidationMessage" xml:space="preserve"><value>SDR基準白は1～1000 nit、HDR目標ピーク輝度は1～10000 nitで指定してください。カラースペースの定義と各パラメーターの範囲も確認してください。</value></data>
+  <data name="OkLabel" xml:space="preserve"><value>OK</value></data>
+  <data name="CancelLabel" xml:space="preserve"><value>キャンセル</value></data>
+  <data name="BackgroundColorSpaceLabel" xml:space="preserve"><value>背景のカラースペース</value></data>
+  <data name="BackgroundSrgb" xml:space="preserve"><value>sRGB</value></data>
+  <data name="BackgroundBt709" xml:space="preserve"><value>SDR BT.709</value></data>
+  <data name="BackgroundBt2020" xml:space="preserve"><value>SDR BT.2020</value></data>
+  <data name="ProjectOutputApplyFailed" xml:space="preserve"><value>設定を適用できませんでした。</value></data>
+  <data name="ProjectColorSettingsToolName" xml:space="preserve"><value>プロジェクトのカラースペース設定</value></data>
+  <data name="ProjectOutputOpenProject" xml:space="preserve"><value>プロジェクトを開いてください。</value></data>
+  <data name="SceneSettingsTitle" xml:space="preserve"><value>シーン別設定</value></data>
+  <data name="SceneActive" xml:space="preserve"><value>シーン</value></data>
+  <data name="SceneOverride" xml:space="preserve"><value>指定</value></data>
+  <data name="SceneSettingsHelp" xml:space="preserve"><value>指定を外した項目はプロジェクトの既定に従います。シーン別設定はタイムラインとエフェクトに適用されます。プロジェクト出力には共通設定を使います。</value></data>
+  <data name="ScenePendingChanges" xml:space="preserve"><value>未適用の変更があるシーン {0} 件</value></data>
+  <data name="SceneGamma" xml:space="preserve"><value>ガンマ</value></data>
+  <data name="SceneParameterDefault" xml:space="preserve"><value>空欄では色定義の既定値を使います。</value></data>
+  <data name="SceneSdrWhiteHelp" xml:space="preserve"><value>このシーンで相対SDR素材の白を置く輝度です。</value></data>
+  <data name="SceneHdrPeakHelp" xml:space="preserve"><value>このシーンでHDRへの自動トーンマッピングが参照する目標輝度です。</value></data>
+  <data name="ProjectOutputUnavailable" xml:space="preserve"><value>色設定を利用できません。</value></data>
+  <data name="ProjectOutputSceneRemoved" xml:space="preserve"><value>未適用の変更があるシーンが削除されました。［変更を破棄］を押すと編集を再開できます。</value></data>
+  <data name="ProjectOutputChanged" xml:space="preserve"><value>設定が変更されました。［変更を破棄］で読み直してください。</value></data>
+<data name="WriterFinalizing" xml:space="preserve"><value>ファイルを確定中</value></data><data name="WriterCancelled" xml:space="preserve"><value>出力を中止しました</value></data><data name="WriterFailed" xml:space="preserve"><value>出力に失敗しました</value></data>
+  <data name="ProjectTimelineColorSpaceLabel" xml:space="preserve"><value>タイムラインカラースペース</value></data>
+  <data name="ProjectTimelineReferenceKindLabel" xml:space="preserve"><value>タイムラインカラースペースの輝度基準</value></data>
+  <data name="ProjectTimelineDisplayReference" xml:space="preserve"><value>ディスプレイ基準</value></data>
+  <data name="ProjectTimelineSceneReference" xml:space="preserve"><value>シーン基準</value></data>
+  <data name="ProjectTimelineWhiteLabel" xml:space="preserve"><value>タイムラインカラースペースの基準白</value></data>
+  <data name="ProjectTimelinePeakLabel" xml:space="preserve"><value>タイムラインカラースペースの公称ピーク</value></data>
+  <data name="ProjectTimelineSceneUnitLabel" xml:space="preserve"><value>シーン値1の輝度</value></data>
+  <data name="ProjectTimelineHlgPeakLabel" xml:space="preserve"><value>HLG基準ディスプレイのピーク</value></data>
+  <data name="ProjectTimelineHlgGammaLabel" xml:space="preserve"><value>HLGシステムガンマ</value></data>
+  <data name="ProjectTimelineUseDefinition" xml:space="preserve"><value>定義の値を使用</value></data>
+  <data name="ProjectTimelineLocalDefinitionFormat" xml:space="preserve"><value>{0}（Project）</value></data>
+  <data name="ProjectTimelineExplanation" xml:space="preserve"><value>補間・不透明度・合成はタイムラインカラースペースで計算します。非線形のカラースペースでは結果が変わります。</value></data>
+  <data name="ProjectRgbDeliveryExplanation" xml:space="preserve"><value>非CMプレビューとWriterには出力カラースペースのRGB値を渡します。標準Writerでは通常SDR BT.709を使います。</value></data>
+  <data name="HostConnectionUnavailable" xml:space="preserve"><value>必要な接続が成立しないため、カラーマネジメントを利用できません。YMM4は標準の処理で続行できます。保存済みの色設定は保持しています。</value></data>
+  <data name="HostConnectionCleanupFailed" xml:space="preserve"><value>カラーマネジメントを初期化できず、終了処理の完了も確認できませんでした。保存済みの色設定は保持しています。YMM4を再起動してください。</value></data>
+  <data name="ProjectEditingSection" xml:space="preserve"><value>編集</value></data>
+  <data name="ProjectPlacementSection" xml:space="preserve"><value>素材・文字と背景</value></data>
+  <data name="ProjectOutputSection" xml:space="preserve"><value>出力</value></data>
+  <data name="ProjectPlacementWhiteLabel" xml:space="preserve"><value>SDR素材・文字の白輝度</value></data>
+  <data name="ProjectTimelineModeLabel" xml:space="preserve"><value>タイムラインカラースペースの指定</value></data>
+  <data name="ProjectFollowTimeline" xml:space="preserve"><value>タイムラインに合わせる</value></data>
+  <data name="ProjectColorSpaceBt709Gamma24" xml:space="preserve"><value>BT.709（Gamma 2.4）</value></data>
+  <data name="ProjectColorSpaceBt2020Gamma24" xml:space="preserve"><value>BT.2020（Gamma 2.4）</value></data>
+  <data name="ProjectColorSpaceBt709Oetf" xml:space="preserve"><value>BT.709（BT.709 OETF）</value></data>
+  <data name="ProjectColorSpaceBt2020Oetf" xml:space="preserve"><value>BT.2020（BT.709 OETF）</value></data>
+  <data name="ProjectColorSpaceHlg" xml:space="preserve"><value>BT.2100（HLG）</value></data>
+  <data name="ProjectColorSpacePq" xml:space="preserve"><value>BT.2100（PQ）</value></data>
+  <data name="ProjectColorSpaceLinear" xml:space="preserve"><value>BT.2020（リニア）</value></data>
+  <data name="ProjectFollowOutput" xml:space="preserve"><value>出力に合わせる</value></data>
+  <data name="ProjectSpecifyTimeline" xml:space="preserve"><value>指定</value></data>
+  <data name="ProjectTimelineDetails" xml:space="preserve"><value>タイムラインカラースペースの詳細</value></data>
+  <data name="ProjectTimelineSection" xml:space="preserve"><value>タイムライン</value></data>
+  <data name="ProjectToneMappingPeakLabel" xml:space="preserve"><value>HDR目標ピーク輝度 (nit)</value></data>
+  <data name="ProjectHdrTargetPeakHelp" xml:space="preserve"><value>プロジェクトのHDR処理の基準となるピーク輝度です。映像エフェクト、プレビュー、動画出力が必要に応じて参照します。</value></data>
+  <data name="ProjectSavedColorSpace" xml:space="preserve"><value>保存済みのカラースペース</value></data>
+  <data name="SceneFieldInvalid" xml:space="preserve"><value>シーン「{0}」の設定を確認してください。{1}</value></data>
+</root>

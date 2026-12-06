@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <BuildVerificationOutput>$(MSBuildThisFileDirectory)../../../artifacts/test-build/</BuildVerificationOutput>
+    <BaseOutputPath>$(BuildVerificationOutput)bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(BuildVerificationOutput)obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

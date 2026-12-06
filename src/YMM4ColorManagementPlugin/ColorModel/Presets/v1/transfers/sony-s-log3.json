@@ -1,0 +1,15 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "sony-s-log3",
+    "displayName": "S-Log3",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "scene-relative",
+    "sceneUnitNits": 100,
+    "decode": "x * 1023 < 171.2102946929 ? (x * 1023 - 95) * 0.01125 / (171.2102946929 - 95) : 0.19 * pow(10, (x * 1023 - 420) / 261.5) - 0.01",
+    "encode": "x < 0.01125 ? (x * (171.2102946929 - 95) / 0.01125 + 95) / 1023 : (420 + 261.5 * log10((x + 0.01) / 0.19)) / 1023",
+    "parameters": [],
+    "domain": { "minimum": 0, "maximum": 1 },
+    "extensionPolicy": "expression-defined"
+}

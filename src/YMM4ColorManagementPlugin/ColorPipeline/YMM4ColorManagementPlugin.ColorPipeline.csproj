@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>YMM4ColorManagementPlugin.ColorPipeline</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.ColorPipeline</RootNamespace>
+    <UseColorManagementPluginApi>true</UseColorManagementPluginApi>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- フレームの調停には SDK の契約と ColorModel の色定義を使う。 -->
+    <ProjectReference Include="../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Pipeline.Tests" />
+  </ItemGroup>
+</Project>

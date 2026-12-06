@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "kind": "rgb-primaries",
+    "id": "sony-s-gamut3-cine-d65",
+    "displayName": "S-Gamut3.Cine",
+    "red": { "x": 0.766, "y": 0.275 },
+    "green": { "x": 0.225, "y": 0.800 },
+    "blue": { "x": 0.089, "y": -0.087 },
+    "white": { "x": 0.3127, "y": 0.3290 }
+}

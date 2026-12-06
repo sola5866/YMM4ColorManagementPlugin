@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="ClipToOutputGamut" xml:space="preserve"><value>RGBクリップ</value></data>
+  <data name="ClipToOutputPeak" xml:space="preserve"><value>RGBクリップ</value></data>
+  <data name="Ymm4HlgToneMapping" xml:space="preserve"><value>YMM4互換（HLG）</value></data>
+  <data name="Ymm4PqToneMapping" xml:space="preserve"><value>YMM4互換（PQ）</value></data>
+  <data name="RgbClipInvalidPeak" xml:space="preserve"><value>クリップ輝度には0以上の有限値を指定してください。</value></data>
+  <data name="ClippingLuminanceName" xml:space="preserve"><value>クリップ輝度 (nit)</value></data>
+  <data name="ColorSpaceTransformEffectName" xml:space="preserve"><value>カラースペース変換</value></data>
+  <data name="DefaultSelection" xml:space="preserve"><value>デフォルト</value></data>
+  <data name="UnnamedIccProfile" xml:space="preserve"><value>ICCプロファイル（名称なし）</value></data>
+  <data name="InheritedValueUnavailable" xml:space="preserve"><value>未取得・特定不可</value></data>
+  <data name="EnableToneMappingDescription" xml:space="preserve"><value>選択したトーンマッピングを適用します。無効中も設定値は保持します。</value></data>
+  <data name="EnableToneMappingName" xml:space="preserve"><value>トーン圧縮を有効化</value></data>
+  <data name="GammaRangeToolTip" xml:space="preserve"><value>1.0～4.0の範囲で指定します。</value></data>
+  <data name="GamutMappingDescription" xml:space="preserve"><value>ソフト圧縮は輝度を保ちながら境界付近の色を調整します。RGBクリップは色域外のRGB成分を切り、輝度が変わることがあります。</value></data>
+  <data name="GamutMappingName" xml:space="preserve"><value>方式</value></data>
+  <data name="InputGammaDescription" xml:space="preserve"><value>入力TransferでGammaを選んだ場合だけ使用します。</value></data>
+  <data name="InputGammaName" xml:space="preserve"><value>ガンマ値</value></data>
+  <data name="InputGamutDescription" xml:space="preserve"><value>入力基準のRGB値を、この色域として再解釈します。素材の入力設定は変更しません。</value></data>
+  <data name="InputGamutName" xml:space="preserve"><value>色域</value></data>
+  <data name="InputPeakDescription" xml:space="preserve"><value>0では現在の処理設定または伝達関数の既定値を使います。トーン圧縮の入力ピークとは別です。</value></data>
+  <data name="InputPeakName" xml:space="preserve"><value>従来入力ピーク</value></data>
+  <data name="InputTransferDescription" xml:space="preserve"><value>入力基準のRGB値を、この伝達関数で再解釈します。指定を変えると見えが変わります。</value></data>
+  <data name="InputTransferName" xml:space="preserve"><value>伝達関数</value></data>
+  <data name="MappingNone" xml:space="preserve"><value>なし</value></data>
+  <data name="NotFoundFormat" xml:space="preserve"><value>{0} (見つかりません)</value></data>
+  <data name="OutputGammaDescription" xml:space="preserve"><value>出力TransferでGammaを選んだ場合だけ使用します。</value></data>
+  <data name="OutputGammaName" xml:space="preserve"><value>ガンマ値</value></data>
+  <data name="OutputGamutDescription" xml:space="preserve"><value>後続エフェクトの処理に使う原色です。トーン圧縮もこの原色で計算します。圧縮なしでは画素の見えを保ちます。</value></data>
+  <data name="OutputGamutName" xml:space="preserve"><value>色域</value></data>
+  <data name="OutputPeakDescription" xml:space="preserve"><value>0ではプロジェクト設定または伝達関数の既定値を使います。トーン圧縮の目標ピークとは別です。</value></data>
+  <data name="OutputPeakName" xml:space="preserve"><value>出力ピーク輝度 (nit)</value></data>
+  <data name="OutputTransferDescription" xml:space="preserve"><value>後続エフェクトの数値表現に使う伝達関数です。指定だけでは輝度を切り捨てません。</value></data>
+  <data name="OutputTransferName" xml:space="preserve"><value>伝達関数</value></data>
+  <data name="ToneMappingDescription" xml:space="preserve"><value>出力原色の線形RGBで処理します。「なし」では適用しません。</value></data>
+  <data name="ToneAutomaticName" xml:space="preserve"><value>自動設定</value></data>
+  <data name="ToneMappingName" xml:space="preserve"><value>方式</value></data>
+  <data name="UseInputContextDescription" xml:space="preserve"><value>オンにすると直前の画像の原色・伝達関数・基準白を使います。このエフェクトで入力カラースペースを指定するにはオフにします。</value></data>
+  <data name="UseInputContextName" xml:space="preserve"><value>入力を継承</value></data>
+  <data name="UseTimelineSettingsDescription" xml:space="preserve"><value>出力の処理カラースペースをプロジェクト設定に合わせます。無効中に選択した値は保持します。</value></data>
+  <data name="UseTimelineSettingsName" xml:space="preserve"><value>プロジェクト設定を使用</value></data>
+  <data name="ToneInputPeakName" xml:space="preserve"><value>入力ピーク輝度 (nit)</value></data>
+  <data name="ToneInputPeakDescription" xml:space="preserve"><value>圧縮の基準にする入力ピーク輝度です。素材のピーク測定値は変更しません。</value></data>
+  <data name="ToneOutputPeakName" xml:space="preserve"><value>目標ピーク輝度 (nit)</value></data>
+  <data name="ToneOutputPeakDescription" xml:space="preserve"><value>Möbiusの目標ピークです。0では黒になります。</value></data>
+  <data name="ToneKneeName" xml:space="preserve"><value>ニー</value></data>
+  <data name="ToneKneeDescription" xml:space="preserve"><value>露出調整後に圧縮を始める輝度</value></data>
+  <data name="ToneScaleName" xml:space="preserve"><value>露出量</value></data>
+  <data name="ToneScaleDescription" xml:space="preserve"><value>圧縮前の露出量です。0で等倍、+1 EVで2倍、−1 EVで半分になります。範囲は−16～+16 EVです。</value></data>
+  <data name="ToneChannelMixName" xml:space="preserve"><value>ハイライトの彩度</value></data>
+  <data name="ToneChannelMixDescription" xml:space="preserve"><value>100%ではRGBの比率を維持して圧縮し、0%ではRGBの各チャンネルを別々に圧縮します。中間値では両方式を混合します。</value></data>
+  <data name="ToneInvalidValues" xml:space="preserve"><value>入力ピークは正の有限値、出力ピークとニーは0以上の有限値、露出量は−16～+16 EV、ハイライトの彩度は0～100%にしてください。</value></data>
+  <data name="ToneUnrepresentable" xml:space="preserve"><value>このピーク・露出量の組合せは描画の数値範囲では計算できません。ピーク間隔や露出量を見直してください。</value></data>
+  <data name="TonePreviewContinues" xml:space="preserve"><value>変更は未適用です。プレビューは直前の有効なトーン設定で継続します。{0}</value></data>
+  <data name="ToneSettingsRejected" xml:space="preserve"><value>トーン設定を適用できません。{0} 有効な値に戻すと表示を更新できます。</value></data>
+  <data name="InputSection" xml:space="preserve"><value>入力カラースペース</value></data>
+  <data name="OutputSection" xml:space="preserve"><value>出力カラースペース</value></data>
+  <data name="ToneSection" xml:space="preserve"><value>トーンマッピング</value></data>
+  <data name="ProcessingBasisChoice" xml:space="preserve"><value>現在の処理カラースペース（従来方式）</value></data>
+  <data name="SourceBasisChoice" xml:space="preserve"><value>素材の実効入力設定</value></data>
+  <data name="InputBasisName" xml:space="preserve"><value>再解釈の基準</value></data>
+  <data name="InputBasisDescription" xml:space="preserve"><value>新規CSTは素材に適用した入力変換を基準にします。従来方式から切り替えると見えが変わる場合があります。</value></data>
+  <data name="InputInformationName" xml:space="preserve"><value>入力の色情報</value></data>
+  <data name="MixedInputInformation" xml:space="preserve"><value>エフェクトが適用された画像の間で、入力の色情報が異なります。</value></data>
+  <data name="MixedInheritedValue" xml:space="preserve"><value>混在</value></data>
+  <data name="UnavailableInputInformation" xml:space="preserve"><value>入力の色情報が未取得です。手動の入力解釈を適用できません。</value></data>
+  <data name="MixedSourceFacts" xml:space="preserve"><value>複数素材または未取得</value></data>
+  <data name="InputInformationFormat" xml:space="preserve"><value>素材の記録：{0}&#xA;入力時の変換：{1}&#xA;現在の基準：{2}&#xA;基準白 {3:G6} nit／ピーク {4:G6} nit／HLGシステムガンマ {5}&#xA;{6}／素材MaxCLL：{7}</value>
+    <comment>{0} は素材の記録情報、{1} は適用中の入力、{2} は現在の根拠です。{3} と {4} は基準白とピークの輝度（nit）です。{5} は HLG ガンマ、{6} は入力上書きの状態、{7} は素材の MaxCLL です。</comment></data>
+  <data name="InputModified" xml:space="preserve"><value>加工済み</value></data>
+  <data name="InputUnmodified" xml:space="preserve"><value>入力直後</value></data>
+  <data name="UseProjectInputWhiteName" xml:space="preserve"><value>基準白</value></data>
+  <data name="InputWhiteName" xml:space="preserve"><value>基準白 (nit)</value></data>
+  <data name="UseStandardHlgName" xml:space="preserve"><value>HLG標準条件</value></data>
+  <data name="InputHlgPeakName" xml:space="preserve"><value>ピーク輝度 (nit)</value></data>
+  <data name="InputHlgGammaName" xml:space="preserve"><value>システムガンマ</value></data>
+  <data name="UseSourceTonePeakName" xml:space="preserve"><value>素材のピークメタデータを使用</value></data>
+  <data name="UseSourceTonePeakDescription" xml:space="preserve"><value>素材のMaxCLLを使用します。オフではカスタムの入力ピークを指定します。PQの復号倍率は変更しません。</value></data>
+  <data name="InputLuminanceHint" xml:space="preserve"><value>基準白・HLG条件をCST内の再解釈に使います。PQの輝度倍率やクリップ上限ではありません。</value></data>
+  <data name="PqPeakAutomaticFormat" xml:space="preserve"><value>素材MaxCLL：{0} nit</value></data>
+  <data name="InputPeakUnavailableValue" xml:space="preserve"><value>未指定</value></data>
+  <data name="MappingAutomatic" xml:space="preserve"><value>自動（Möbius）</value></data>
+  <data name="MappingManual" xml:space="preserve"><value>手動（Möbius）</value></data>
+  <data name="InputPqPeakName" xml:space="preserve"><value>ピーク輝度 (nit)</value></data>
+  <data name="OutputPqPeakName" xml:space="preserve"><value>ピーク輝度 (nit)</value></data>
+  <data name="UseProjectPqPeakName" xml:space="preserve"><value>プロジェクトのHDRピークを使用</value></data>
+  <data name="AutomaticPeakUnavailable" xml:space="preserve"><value>トーンマッピングの自動設定に必要なピーク輝度を取得できないため、プレビューではトーンマッピングを省略します。動画出力には有効なピーク輝度が必要です。［入力カラースペース］［出力カラースペース］［トーンマッピング］を確認してください。</value></data>
+  <data name="GamutSection" xml:space="preserve"><value>色域マッピング</value></data>
+  <data name="GamutSoftCompression" xml:space="preserve"><value>輝度保持ソフト圧縮</value></data>
+  <data name="GamutCompressionStartName" xml:space="preserve"><value>圧縮開始位置</value></data>
+  <data name="GamutCompressionStartDescription" xml:space="preserve"><value>同じ輝度の無彩色から色域境界までの距離に対する割合です。小さいほど広い範囲を圧縮します。</value></data>
+  <data name="PeakSourceName" xml:space="preserve"><value>ピーク取得方法</value></data>
+  <data name="SourceMaxCll" xml:space="preserve"><value>素材のMaxCLL</value></data>
+  <data name="ManualValue" xml:space="preserve"><value>手動</value></data>
+  <data name="ProjectValue" xml:space="preserve"><value>プロジェクト</value></data>
+  <data name="ValueUnavailable" xml:space="preserve"><value>未取得</value></data>
+  <data name="ReferenceWhiteName" xml:space="preserve"><value>基準白 (nit)</value></data>
+  <data name="ReferencePeakName" xml:space="preserve"><value>ピーク輝度 (nit)</value></data>
+  <data name="HlgGammaModeName" xml:space="preserve"><value>システムガンマ</value></data>
+  <data name="ProcessingReferenceNitsName" xml:space="preserve"><value>基準輝度 (nit)</value></data>
+  <data name="AutomaticValue" xml:space="preserve"><value>自動</value></data>
+  <data name="InheritedValue" xml:space="preserve"><value>継承</value></data>
+  <data name="WhiteLuminanceModeName" xml:space="preserve"><value>基準基準白の設定</value></data>
+  <data name="AutomaticInputWhite" xml:space="preserve"><value>自動（入力に合わせる）</value></data>
+  <data name="AutomaticOutputWhite" xml:space="preserve"><value>自動（プロジェクトに合わせる）</value></data>
+  <data name="MultipleValues" xml:space="preserve"><value>複数の値</value></data>
+  <data name="OutputTargetName" xml:space="preserve"><value>出力カラースペース</value></data>
+  <data name="OutputToProject" xml:space="preserve"><value>Project出力に合わせる</value></data>
+  <data name="OutputToTimeline" xml:space="preserve"><value>タイムラインに合わせる</value></data>
+  <data name="OutputExplicit" xml:space="preserve"><value>任意指定</value></data>
+  <data name="AutomaticTimelineWhite" xml:space="preserve"><value>自動（タイムラインに合わせる）</value></data>
+  <data name="UseInputWhite" xml:space="preserve"><value>基準白を継承</value></data>
+  <data name="UseTimelineWhite" xml:space="preserve"><value>基準白を継承</value></data>
+  <data name="UseProjectWhite" xml:space="preserve"><value>基準白を継承</value></data>
+  <data name="CalculateHlgGamma" xml:space="preserve"><value>HLGシステムガンマの自動設定</value></data>
+  <data name="HlgInputInherited" xml:space="preserve"><value>既定値を使用</value></data>
+  <data name="HlgTimelineInherited" xml:space="preserve"><value>タイムラインから継承</value></data>
+  <data name="HlgInherited" xml:space="preserve"><value>上位の設定を継承中</value></data>
+  <data name="SelectionIncludesInherited" xml:space="preserve"><value>上位の設定を継承中の項目を含むため変更できません</value></data>
+  <data name="UseProjectPeak" xml:space="preserve"><value>プロジェクトのピークを使用</value></data>
+  <data name="UseTimelinePeak" xml:space="preserve"><value>タイムラインのピークを使用</value></data>
+  <data name="UseInputPeakReference" xml:space="preserve"><value>入力の参照ピーク輝度を使用</value></data>
+  <data name="InputPeakReferenceHelp" xml:space="preserve"><value>直前の画像が持つ参照ピーク輝度を使います。素材のMaxCLLや、前段のエフェクトが設定した値が使われます。参照値がない場合、PQ入力の設定には1000 nitを使います。</value></data>
+  <data name="UseProjectHdrTargetPeak" xml:space="preserve"><value>プロジェクトのHDR目標ピーク輝度を使用</value></data>
+  <data name="SceneWhiteName" xml:space="preserve"><value>基準白 (nit)</value></data>
+  <data name="SceneHlgName" xml:space="preserve"><value>HLG (Scene)</value></data>
+  <data name="SceneBt709Name" xml:space="preserve"><value>BT.709 (Scene)</value></data>
+  <data name="SceneWhiteUnavailable" xml:space="preserve"><value>入力の基準白を取得できないか、対応範囲外です。「基準白を継承」をオフにして1～1000 nitで指定してください。</value></data>
+  <data name="StandardInputInformation" xml:space="preserve"><value>標準の描画入力を sRGB／BT.709 D65、基準白100 nit として扱います。素材の色特性や前段CSTの出力設定は自動継承しません。</value></data>
+  <data name="UnsupportedSavedSettings" xml:space="preserve"><value>未対応の保存形式のため無効</value></data>
+  <data name="UnresolvedMapping" xml:space="preserve"><value>変換方式を利用できません（{0}）</value></data>
+</root>

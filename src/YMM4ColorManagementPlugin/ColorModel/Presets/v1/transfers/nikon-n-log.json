@@ -1,0 +1,15 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "nikon-n-log",
+    "displayName": "N-Log",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "scene-relative",
+    "sceneUnitNits": 100,
+    "decode": "x * 1023 < 452 ? (x * 1023 / 650) * (x * 1023 / 650) * (x * 1023 / 650) - 0.0075 : exp((x * 1023 - 619) / 150)",
+    "encode": "x < 0.328 ? 650 * sign(x + 0.0075) * pow(abs(x + 0.0075), 1 / 3) / 1023 : (150 * log(x) + 619) / 1023",
+    "parameters": [],
+    "domain": { "minimum": 0, "maximum": 1 },
+    "extensionPolicy": "expression-defined"
+}

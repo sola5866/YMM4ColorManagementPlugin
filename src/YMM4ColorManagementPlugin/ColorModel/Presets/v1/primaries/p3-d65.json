@@ -1,0 +1,22 @@
+{
+    "schemaVersion": 1,
+    "kind": "rgb-primaries",
+    "id": "p3-d65",
+    "displayName": "P3 D65",
+    "red": {
+        "x": 0.68,
+        "y": 0.32
+    },
+    "green": {
+        "x": 0.265,
+        "y": 0.69
+    },
+    "blue": {
+        "x": 0.15,
+        "y": 0.06
+    },
+    "white": {
+        "x": 0.3127,
+        "y": 0.329
+    }
+}

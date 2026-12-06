@@ -1,0 +1,18 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "bt709-scene",
+    "displayName": "BT.709 scene inverse OETF",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "scene-relative",
+    "sceneUnitNits": 100,
+    "decode": "abs(x) < 0.081 ? x / 4.5 : sign(x) * pow((abs(x) + 0.099) / 1.099, 1 / 0.45)",
+    "encode": "abs(x) < 0.018 ? 4.5 * x : sign(x) * (1.099 * pow(abs(x), 0.45) - 0.099)",
+    "parameters": [],
+    "domain": {
+        "minimum": 0,
+        "maximum": 1
+    },
+    "extensionPolicy": "expression-defined"
+}

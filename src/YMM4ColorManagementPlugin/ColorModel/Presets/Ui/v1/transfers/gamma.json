@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "gamma",
+    "displayName": "Gamma",
+    "curve": "gamma",
+    "parameters": [
+        {
+            "id": "gamma",
+            "displayName": "Gamma",
+            "default": 2.4,
+            "minimum": 1.0,
+            "maximum": 4.0,
+            "step": 0.01
+        }
+    ]
+}

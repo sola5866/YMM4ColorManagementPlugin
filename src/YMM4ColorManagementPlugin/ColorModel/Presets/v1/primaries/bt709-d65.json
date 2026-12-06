@@ -1,0 +1,22 @@
+{
+    "schemaVersion": 1,
+    "kind": "rgb-primaries",
+    "id": "bt709-d65",
+    "displayName": "BT.709 (D65)",
+    "red": {
+        "x": 0.64,
+        "y": 0.33
+    },
+    "green": {
+        "x": 0.30,
+        "y": 0.60
+    },
+    "blue": {
+        "x": 0.15,
+        "y": 0.06
+    },
+    "white": {
+        "x": 0.3127,
+        "y": 0.3290
+    }
+}

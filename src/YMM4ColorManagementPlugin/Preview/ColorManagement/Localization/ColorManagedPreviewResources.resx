@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="SettingsPageName" xml:space="preserve"><value>Color Management Preview Settings</value></data>
+  <data name="PreviewToneMappingAlgorithmLabel" xml:space="preserve"><value>Tone mapping</value></data>
+  <data name="PreviewToneMappingOff" xml:space="preserve"><value>Off</value></data>
+  <data name="PreviewToneMappingAlgorithmEquivalentWhiteRgbScale" xml:space="preserve"><value>Hue-based</value></data>
+  <data name="PreviewToneMappingAlgorithmLuminanceIctcpCompression" xml:space="preserve"><value>Luminance-based</value></data>
+  <data name="PreviewToneMappingAlgorithmBt2020RgbClip" xml:space="preserve"><value>RGB clip</value></data>
+  <data name="PreviewToneMappingAlgorithmHlgReferenceDisplayAdaptation" xml:space="preserve"><value>HLG</value></data>
+  <data name="PreviewToneMappingManualPeakLabel" xml:space="preserve"><value>Target display peak luminance (nit)</value></data>
+  <data name="PreviewToneMappingManualPeakValidation" xml:space="preserve"><value>Enter a target display peak luminance between 100 and 10000 nit.</value></data>
+  <data name="PreviewToneMappingHlgManualPeakValidation" xml:space="preserve"><value>Enter a target display peak luminance between 400 and 2000 nit for HLG.</value></data>
+  <data name="PreviewToneMappingStatusNotObserved" xml:space="preserve"><value>Waiting for preview.</value></data>
+  <data name="PreviewToneMappingStatusDisplayUnavailable" xml:space="preserve"><value>Display mode unavailable.</value></data>
+  <data name="PreviewToneMappingStatusDeliveryUnavailable" xml:space="preserve"><value>Preview output unavailable.</value></data>
+  <data name="PreviewToneMappingStatusCanonicalUnavailable" xml:space="preserve"><value>Color-managed image unavailable.</value></data>
+  <data name="PreviewToneMappingStatusColorVolumeUnavailable" xml:space="preserve"><value>Monitor gamut information is missing.</value></data>
+  <data name="PreviewToneMappingStatusColorVolumeInvalid" xml:space="preserve"><value>Monitor gamut information is invalid.</value></data>
+  <data name="PreviewToneMappingStatusWhiteUnavailable" xml:space="preserve"><value>Monitor white point is unsupported.</value></data>
+  <data name="PreviewToneMappingStatusParametersInvalid" xml:space="preserve"><value>Invalid tone mapping parameters.</value></data>
+  <data name="PreviewToneMappingStatusUnavailable" xml:space="preserve"><value>Tone mapping unavailable.</value></data>
+  <data name="SaveFailedMessage" xml:space="preserve"><value>Could not save settings. Try again.</value></data>
+  <data name="SettingsConflict" xml:space="preserve"><value>Preview settings changed while you were editing. Select Discard changes to load the latest settings.</value></data>
+  <data name="DiscardChangesButton" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="ApplyButton" xml:space="preserve"><value>Apply</value></data>
+  <data name="PreviewOwnerUnavailable" xml:space="preserve"><value>Color-managed display is unavailable.</value></data>
+  <data name="PreviewOwnerRestoring" xml:space="preserve"><value>Restoring standard display…</value></data>
+  <data name="PreviewOwnerRestartRequired" xml:space="preserve"><value>Color-managed display error. Restart YMM4.</value></data>
+  <data name="PreviewOwnerStartupRestart" xml:space="preserve"><value>Restart YMM4 to enable color-managed display.</value></data>
+  <data name="PreviewColorDisplayLabel" xml:space="preserve"><value>Color-managed display</value></data>
+  <data name="PreviewFeatureAvailable" xml:space="preserve"><value>Available</value></data>
+  <data name="PreviewFeatureColorUnavailable" xml:space="preserve"><value>Color-managed display is unavailable.</value></data>
+  <data name="PreviewFeatureInvalidSettings" xml:space="preserve"><value>The preview settings could not be read.</value></data>
+  <data name="PreviewFeaturesTitle" xml:space="preserve"><value>Display</value></data>
+  <data name="PreviewFeatureUnconfirmed" xml:space="preserve"><value>Waiting for display confirmation.</value></data>
+  <data name="PreviewToneMappingMethodLabel" xml:space="preserve"><value>Method</value></data>
+  <data name="PreviewImageGenerationFailed" xml:space="preserve"><value>The preview image cannot be generated.</value></data>
+  <data name="PluginName" xml:space="preserve"><value>Color Management Preview Plugin</value></data>
+</root>

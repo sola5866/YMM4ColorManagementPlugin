@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="SettingsPageName" xml:space="preserve"><value>カラーマネジメントプレビュー設定</value></data>
+  <data name="PreviewToneMappingAlgorithmLabel" xml:space="preserve"><value>トーンマッピング</value></data>
+  <data name="PreviewToneMappingOff" xml:space="preserve"><value>オフ</value></data>
+  <data name="PreviewToneMappingAlgorithmEquivalentWhiteRgbScale" xml:space="preserve"><value>色相基準</value></data>
+  <data name="PreviewToneMappingAlgorithmLuminanceIctcpCompression" xml:space="preserve"><value>輝度基準</value></data>
+  <data name="PreviewToneMappingAlgorithmBt2020RgbClip" xml:space="preserve"><value>RGBクリップ</value></data>
+  <data name="PreviewToneMappingAlgorithmHlgReferenceDisplayAdaptation" xml:space="preserve"><value>HLG</value></data>
+  <data name="PreviewToneMappingManualPeakLabel" xml:space="preserve"><value>表示の目標ピーク輝度 (nit)</value></data>
+  <data name="PreviewToneMappingManualPeakValidation" xml:space="preserve"><value>表示の目標ピーク輝度は100～10000 nitで指定してください。</value></data>
+  <data name="PreviewToneMappingHlgManualPeakValidation" xml:space="preserve"><value>HLGの表示の目標ピーク輝度は400～2000 nitで指定してください。</value></data>
+  <data name="PreviewToneMappingStatusNotObserved" xml:space="preserve"><value>プレビューの確認待ちです。</value></data>
+  <data name="PreviewToneMappingStatusDisplayUnavailable" xml:space="preserve"><value>表示モードを確認できません。</value></data>
+  <data name="PreviewToneMappingStatusDeliveryUnavailable" xml:space="preserve"><value>プレビューの表示先を利用できません。</value></data>
+  <data name="PreviewToneMappingStatusCanonicalUnavailable" xml:space="preserve"><value>カラーマネジメント画像を利用できません。</value></data>
+  <data name="PreviewToneMappingStatusColorVolumeUnavailable" xml:space="preserve"><value>モニターの色域情報が不足しています。</value></data>
+  <data name="PreviewToneMappingStatusColorVolumeInvalid" xml:space="preserve"><value>モニターの色域情報が無効です。</value></data>
+  <data name="PreviewToneMappingStatusWhiteUnavailable" xml:space="preserve"><value>モニターの白色点に対応していません。</value></data>
+  <data name="PreviewToneMappingStatusParametersInvalid" xml:space="preserve"><value>トーンマッピングの計算条件が無効です。</value></data>
+  <data name="PreviewToneMappingStatusUnavailable" xml:space="preserve"><value>トーンマッピングを適用できません。</value></data>
+  <data name="SaveFailedMessage" xml:space="preserve"><value>保存できませんでした。再度お試しください。</value></data>
+  <data name="SettingsConflict" xml:space="preserve"><value>編集中にプレビュー設定が変更されました。［変更を破棄］を押すと最新の設定を読み込みます。</value></data>
+  <data name="DiscardChangesButton" xml:space="preserve"><value>変更を破棄</value></data>
+  <data name="ApplyButton" xml:space="preserve"><value>適用</value></data>
+  <data name="PreviewOwnerUnavailable" xml:space="preserve"><value>カラーマネジメント表示を利用できません。</value></data>
+  <data name="PreviewOwnerRestoring" xml:space="preserve"><value>標準表示へ復元中です。</value></data>
+  <data name="PreviewOwnerRestartRequired" xml:space="preserve"><value>カラーマネジメント表示でエラーが発生しました。YMM4を再起動してください。</value></data>
+  <data name="PreviewOwnerStartupRestart" xml:space="preserve"><value>カラーマネジメント表示を開始するにはYMM4を再起動してください。</value></data>
+  <data name="PreviewColorDisplayLabel" xml:space="preserve"><value>カラーマネジメント表示</value></data>
+  <data name="PreviewFeatureAvailable" xml:space="preserve"><value>利用可能</value></data>
+  <data name="PreviewFeatureColorUnavailable" xml:space="preserve"><value>カラーマネジメント表示を利用できません。</value></data>
+  <data name="PreviewFeatureInvalidSettings" xml:space="preserve"><value>プレビュー設定を読み込めませんでした。</value></data>
+  <data name="PreviewFeaturesTitle" xml:space="preserve"><value>表示</value></data>
+  <data name="PreviewFeatureUnconfirmed" xml:space="preserve"><value>表示の確認待ちです。</value></data>
+  <data name="PreviewToneMappingMethodLabel" xml:space="preserve"><value>方式</value></data>
+  <data name="PreviewImageGenerationFailed" xml:space="preserve"><value>プレビュー画像を生成できません。</value></data>
+  <data name="PluginName" xml:space="preserve"><value>カラーマネジメントプレビュープラグイン</value></data>
+</root>

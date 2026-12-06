@@ -1,0 +1,15 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "canon-log-3",
+    "displayName": "Canon Log 3",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "scene-relative",
+    "sceneUnitNits": 100,
+    "decode": "0.9 * (x < 0.097465473 ? -(pow(10, (0.12783901 - x) / 0.36726845) - 1) / 14.98325 : x <= 0.15277891 ? (x - 0.12512219) / 1.9754798 : (pow(10, (x - 0.12240537) / 0.36726845) - 1) / 14.98325)",
+    "encode": "x < -0.0126 ? -0.36726845 * log10(1 - 14.98325 * (x / 0.9)) + 0.12783901 : x <= 0.0126 ? 1.9754798 * (x / 0.9) + 0.12512219 : 0.36726845 * log10(14.98325 * (x / 0.9) + 1) + 0.12240537",
+    "parameters": [],
+    "domain": { "minimum": 0, "maximum": 1 },
+    "extensionPolicy": "expression-defined"
+}

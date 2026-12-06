@@ -1,0 +1,83 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <DefineConstants>$(DefineConstants);YMM4_CST_STANDALONE</DefineConstants>
+    <AssemblyName>YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform</RootNamespace>
+    <NeutralLanguage>en</NeutralLanguage>
+    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <EmbedPluginDependencies>true</EmbedPluginDependencies>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../tools/build/shaders/SourceShaderGenerator/SourceShaderGenerator.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <Compile Include="../../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/OptionalColorManagementFeature.cs" />
+    <Compile Include="../../ColorModel/Mathematics/MobiusToneMappingPlan.cs" Link="Processing/MobiusToneMappingPlan.cs" />
+    <Compile Include="../../ColorModel/Mathematics/GamutMappingPlan.cs" Link="Processing/GamutMappingPlan.cs" />
+    <Compile Include="../../ColorModel/Mathematics/HlgDisplayParameters.cs" Link="Processing/HlgDisplayParameters.cs" />
+    <Compile Include="../../Rendering/DirectX/Transforms/PqIndexedRgbToneLut.cs" Link="Processing/PqIndexedRgbToneLut.cs" />
+    <Compile Include="../../Rendering/DirectX/Execution/Direct3D11/PqIndexedRgbToneLutTexture.cs" Link="Processing/PqIndexedRgbToneLutTexture.cs" />
+    <Compile Include="../../FileSource/FFmpeg/Execution/Memory/InputMemoryServices.cs" Link="Execution/Memory/InputMemoryServices.cs" />
+    <Compile Include="../../Rendering/DirectX/Execution/Retirement/NativeResourceIsolation.cs" Link="Execution/Retirement/NativeResourceIsolation.cs" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/obj/$(Configuration)/CstShaders/cst.cso" LogicalName="YMM4ColorManagementPlugin.Cst.Bytecode" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/obj/$(Configuration)/CstShaders/cst-coefficients.json" LogicalName="YMM4ColorManagementPlugin.Cst.Coefficients" />
+    <Compile Include="../../Rendering/DirectX/Transforms/Ymm4CompatibilityToneLuts.cs" Link="Processing/Ymm4CompatibilityToneLuts.cs" />
+    <Reference Include="Vortice.Direct3D11"><HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.DXGI"><HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Effects.IntegrationTests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.EmbeddedAdapter" />
+    <EmbeddedResource Update="Localization\ColorSpaceTransformResources.resx">
+      <LogicalName>YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorSpaceTransformResources.resources</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Update="Localization\ColorSpaceTransformResources.ja-JP.resx">
+      <LogicalName>YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorSpaceTransformResources.ja-JP.resources</LogicalName>
+    </EmbeddedResource>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>YMM4ColorManagementPlugin.Pipeline.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="YukkuriMovieMaker.Plugin">
+      <HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath>
+    </Reference>
+    <Reference Include="YukkuriMovieMaker">
+      <HintPath>$(YMM4DirPath)YukkuriMovieMaker.dll</HintPath>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(YMM4DirPath)Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.Direct2D1">
+      <HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath>
+    </Reference>
+    <Reference Include="Vortice.D3DCompiler">
+      <HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath>
+    </Reference>
+    <Reference Include="Vortice.DirectX">
+      <HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath>
+    </Reference>
+    <Reference Include="Vortice.Mathematics">
+      <HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath>
+    </Reference>
+    <Reference Include="SharpGen.Runtime">
+      <HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <!-- 生成器や依存 DLL が更新されたら、単体 CST のシェーダーと係数を生成し直す。 -->
+  <Target Name="GenerateCstShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences" Inputs="$(MSBuildProjectDirectory)/../../../../tools/build/shaders/SourceShaderGenerator/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.SourceShaderGenerator.dll;$(MSBuildProjectDirectory)/../../ColorModel/bin/$(Configuration)/net11.0/YMM4ColorManagementPlugin.ColorModel.dll;$(MSBuildProjectDirectory)/../../Rendering/DirectX/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.Rendering.DirectX.dll;$(YMM4DirPath)Vortice.D3DCompiler.dll" Outputs="$(MSBuildProjectDirectory)/obj/$(Configuration)/CstShaders/cst.cso;$(MSBuildProjectDirectory)/obj/$(Configuration)/CstShaders/cst.hlsl;$(MSBuildProjectDirectory)/obj/$(Configuration)/CstShaders/cst-coefficients.json" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(MSBuildProjectDirectory)/../../../../tools/build/shaders/SourceShaderGenerator/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.SourceShaderGenerator.dll&quot; cst &quot;$(MSBuildProjectDirectory)/obj/$(Configuration)/CstShaders&quot;" />
+  </Target>
+  <PropertyGroup>
+    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
+    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Connection.CstAdapterProvider</EmbeddedAdapterProviderType>
+    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.Cst.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
+  </PropertyGroup>
+  <Import Project="../../../../tools/build/tone-luts/CompatibilityToneLuts.targets" />
+  <Import Project="../../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+</Project>

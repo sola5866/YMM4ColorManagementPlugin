@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "kind": "rgb-primaries",
+    "id": "canon-cinema-gamut-d65",
+    "displayName": "Cinema Gamut",
+    "red": { "x": 0.740, "y": 0.270 },
+    "green": { "x": 0.170, "y": 1.140 },
+    "blue": { "x": 0.080, "y": -0.100 },
+    "white": { "x": 0.3127, "y": 0.3290 }
+}

@@ -1,0 +1,55 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)EmbeddedDependencyLoader.cs" Link="Packaging/EmbeddedDependencyLoader.cs" />
+  </ItemGroup>
+
+  <Target Name="EmbedPluginHarmony" BeforeTargets="CoreCompile"
+          Condition="'$(EmbedPluginHarmony)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_PluginHarmony Include="@(ReferencePath->WithMetadataValue('Filename', '0Harmony'))" />
+      <_CoreCompileResourceInputs Include="@(_PluginHarmony)" LogicalName="EmbeddedDependencies.0Harmony.dll" WithCulture="false" />
+      <_CoreCompileResourceInputs Include="$(PkgLib_Harmony)/LICENSE" LogicalName="EmbeddedDependencies.0Harmony.LICENSE" WithCulture="false" />
+    </ItemGroup>
+    <Error Condition="'@(_PluginHarmony->Count())' != '1'" Text="Expected one copy of 0Harmony.dll to embed in $(AssemblyName)." />
+  </Target>
+
+  <!-- 既存の日本語 RESX を、通常の ResourceManager が読み込める同名・同カルチャの DLL にする。 -->
+  <Target Name="CollectEmbeddedJapaneseResources">
+    <ItemGroup>
+      <_EmbeddedJapaneseResources Include="@(EmbeddedResource->'%(OutputResource)')"
+                                  Condition="'%(EmbeddedResource.Type)' == 'Resx' and '%(EmbeddedResource.Culture)' == 'ja-JP'" />
+    </ItemGroup>
+    <Error Condition="'@(_EmbeddedJapaneseResources)' == ''" Text="No Japanese resources were compiled for $(AssemblyName)." />
+  </Target>
+
+  <Target Name="BuildEmbeddedJapaneseSatellite" DependsOnTargets="GetAssemblyVersion;CollectEmbeddedJapaneseResources"
+          Inputs="@(_EmbeddedJapaneseResources);$(MSBuildAllProjects)"
+          Outputs="$(IntermediateOutputPath)embedded-ja-JP/$(AssemblyName).resources.dll">
+    <ItemGroup>
+      <_EmbeddedSatelliteAttribute Include="System.Reflection.AssemblyCultureAttribute">
+        <_Parameter1>ja-JP</_Parameter1>
+      </_EmbeddedSatelliteAttribute>
+      <_EmbeddedSatelliteAttribute Include="System.Reflection.AssemblyVersionAttribute">
+        <_Parameter1>$(AssemblyVersion)</_Parameter1>
+      </_EmbeddedSatelliteAttribute>
+      <_EmbeddedSatelliteReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime'" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)embedded-ja-JP" />
+    <WriteCodeFragment AssemblyAttributes="@(_EmbeddedSatelliteAttribute)" Language="C#"
+                       OutputFile="$(IntermediateOutputPath)embedded-ja-JP/AssemblyInfo.cs" />
+    <Csc Resources="@(_EmbeddedJapaneseResources)" Sources="$(IntermediateOutputPath)embedded-ja-JP/AssemblyInfo.cs"
+         References="@(_EmbeddedSatelliteReference)" OutputAssembly="$(IntermediateOutputPath)embedded-ja-JP/$(AssemblyName).resources.dll"
+         TargetType="Library" NoConfig="true" NoStandardLib="true" Deterministic="true" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)embedded-ja-JP/AssemblyInfo.cs;$(IntermediateOutputPath)embedded-ja-JP/$(AssemblyName).resources.dll" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="EmbedPluginJapaneseSatellite" BeforeTargets="CoreCompile" DependsOnTargets="BuildEmbeddedJapaneseSatellite"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_CoreCompileResourceInputs Include="$(IntermediateOutputPath)embedded-ja-JP/$(AssemblyName).resources.dll"
+                                  LogicalName="EmbeddedDependencies.ja-JP.resources.dll" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>YMM4ColorManagementPlugin.FileSource.WIC</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.FileSource.WIC</RootNamespace>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <EmbedPluginDependencies>true</EmbedPluginDependencies>
+    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
+    <DefineConstants>$(DefineConstants);YMM4_IMAGE_INPUT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 単体配置でも原画の ICC 検証と変換を使えるように、共通実装をリンクする。 -->
+    <Compile Include="../../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/OptionalColorManagementFeature.cs" />
+    <Compile Include="../../ColorModel/Icc/IccInputProfileValidator.cs" Link="Planning/Icc/IccInputProfileValidator.cs" />
+    <Compile Include="../../ColorModel/Icc/SdrMatrixTrcIccReader.cs" Link="Planning/Icc/SdrMatrixTrcIccReader.cs" />
+    <Compile Include="../../ColorModel/Icc/SdrRgbToneCurve.cs" Link="Planning/Icc/SdrRgbToneCurve.cs" />
+    <Compile Include="../../ColorModel/Icc/SdrRgbColorTransform.cs" Link="Planning/Icc/SdrRgbColorTransform.cs" />
+    <Compile Include="../../ColorModel/Mathematics/ColorMathTypes.cs" Link="Planning/Mathematics/ColorMathTypes.cs" />
+    <Compile Include="../../ColorModel/Mathematics/RgbPrimaryMatrix.cs" Link="Planning/Mathematics/RgbPrimaryMatrix.cs" />
+    <Compile Include="../FFmpeg/Execution/Memory/InputMemoryServices.cs" Link="Execution/Memory/InputMemoryServices.cs" />
+    <Compile Include="../../Rendering/DirectX/Execution/Icc/Direct2DOriginalImageConversion.cs" Link="Execution/Icc/Direct2DOriginalImageConversion.cs" />
+    <Compile Include="../../Rendering/DirectX/Execution/Retirement/NativeResourceIsolation.cs" Link="Execution/Retirement/NativeResourceIsolation.cs" />
+
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute"><_Parameter1>YMM4ColorManagementPlugin.FileSource.WIC.Tests</_Parameter1></AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>PublicEntryPoint</_Parameter1><_Parameter2>YMM4ColorManagementPlugin.FileSource.WIC.WICImageFileSourcePlugin</_Parameter2></AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>ImageSourceParticipantId</_Parameter1><_Parameter2>ymm4-independent-image-source</_Parameter2></AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>PluginApiMinorRange</_Parameter1><_Parameter2>0..0</_Parameter2></AssemblyAttribute>
+    <Reference Include="Vortice.D3DCompiler"><HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="YukkuriMovieMaker.Plugin"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGen.Runtime"><HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Direct2D1"><HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Direct3D11"><HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.DXGI"><HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Mathematics"><HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <PropertyGroup>
+    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.FileSource.WIC.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
+    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.FileSource.WIC.Connection.ImageSourceAdapterProvider</EmbeddedAdapterProviderType>
+    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.Wic.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC.EmbeddedAdapter" />
+  </ItemGroup>
+  <Import Project="../../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+</Project>

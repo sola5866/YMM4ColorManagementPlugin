@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup>
+    <CompatibilityToneCubeDirectory>$(MSBuildThisFileDirectory)../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Luts</CompatibilityToneCubeDirectory>
+    <CompatibilityToneLutDirectory>$(MSBuildThisFileDirectory)../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/obj/$(Configuration)/CompatibilityToneLuts</CompatibilityToneLutDirectory>
+    <CompatibilityToneLutPacker>$(MSBuildThisFileDirectory)ToneLutPacker/bin/$(Configuration)/net11.0/YMM4ColorManagementPlugin.ToneLutPacker.dll</CompatibilityToneLutPacker>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompatibilityToneCube Include="$(CompatibilityToneCubeDirectory)/Ymm4Hlg.cube;$(CompatibilityToneCubeDirectory)/Ymm4Pq.cube" />
+    <UpToDateCheckInput Include="@(CompatibilityToneCube)" />
+    <EmbeddedResource Include="$(CompatibilityToneLutDirectory)/Ymm4Hlg.rgba16f" LogicalName="YMM4ColorManagementPlugin.Cst.Ymm4Hlg" />
+    <EmbeddedResource Include="$(CompatibilityToneLutDirectory)/Ymm4Pq.rgba16f" LogicalName="YMM4ColorManagementPlugin.Cst.Ymm4Pq" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BuildCompatibilityToneLuts)' == 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ToneLutPacker/ToneLutPacker.csproj"
+        ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <!-- 描画ライブラリが一度出力し、単体 CST も同じバイナリを埋め込みます。 -->
+  <Target Name="GenerateCompatibilityToneLuts" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences"
+      Inputs="%(CompatibilityToneCube.FullPath);$(CompatibilityToneLutPacker)"
+      Outputs="$(CompatibilityToneLutDirectory)/%(CompatibilityToneCube.Filename).rgba16f"
+      Condition="'$(BuildCompatibilityToneLuts)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(CompatibilityToneLutPacker)&quot; &quot;%(CompatibilityToneCube.FullPath)&quot; &quot;$(CompatibilityToneLutDirectory)/%(CompatibilityToneCube.Filename).rgba16f&quot;" />
+  </Target>
+</Project>

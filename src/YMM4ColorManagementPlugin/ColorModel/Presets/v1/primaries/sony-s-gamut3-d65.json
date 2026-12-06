@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "kind": "rgb-primaries",
+    "id": "sony-s-gamut3-d65",
+    "displayName": "S-Gamut3",
+    "red": { "x": 0.730, "y": 0.280 },
+    "green": { "x": 0.140, "y": 0.855 },
+    "blue": { "x": 0.100, "y": -0.050 },
+    "white": { "x": 0.3127, "y": 0.3290 }
+}

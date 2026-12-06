@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>YMM4ColorManagementPlugin.Rendering.DirectX</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.Rendering.DirectX</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.0.0</Version>
+    <UseColorManagementPluginApi>true</UseColorManagementPluginApi>
+    <BuildCompatibilityToneLuts>true</BuildCompatibilityToneLuts>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- シェーダー生成器が実行時と同じ変換式と定数の配置を使えるようにする。 -->
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Pipeline.Tests" />
+    <InternalsVisibleTo Include="StandalonePreviewProbe" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.SourceShaderGenerator" />
+    <Using Include="System.IO" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Effects.IntegrationTests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC.EmbeddedAdapter" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.EmbeddedAdapter" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.EmbeddedAdapter" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.EmbeddedAdapter" />
+    <ProjectReference Include="../../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../../ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
+    <Reference Include="YukkuriMovieMaker.Plugin"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Vortice.Direct2D1"><HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath></Reference>
+    <Reference Include="Vortice.Direct3D11"><HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath></Reference>
+    <Reference Include="Vortice.DXGI"><HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath></Reference>
+    <Reference Include="Vortice.Mathematics"><HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath></Reference>
+    <Reference Include="Vortice.D3DCompiler"><HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath></Reference>
+    <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath></Reference>
+    <Reference Include="SharpGen.Runtime"><HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath></Reference>
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Preview.EmbeddedAdapter" />
+  </ItemGroup>
+  <Import Project="../../../../tools/build/tone-luts/CompatibilityToneLuts.targets" />
+</Project>
+

@@ -1,0 +1,22 @@
+{
+    "schemaVersion": 1,
+    "kind": "rgb-primaries",
+    "id": "bt470bg-d65",
+    "displayName": "BT.470 B/G (D65)",
+    "red": {
+        "x": 0.64,
+        "y": 0.33
+    },
+    "green": {
+        "x": 0.29,
+        "y": 0.6
+    },
+    "blue": {
+        "x": 0.15,
+        "y": 0.06
+    },
+    "white": {
+        "x": 0.3127,
+        "y": 0.329
+    }
+}

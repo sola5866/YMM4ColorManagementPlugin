@@ -1,0 +1,19 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "hlg",
+    "displayName": "HLG inverse OETF",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "scene-relative",
+    "sceneUnitNits": 100,
+    "requiredVectorOperation": "hlg-ootf",
+    "decode": "abs(x) <= 0.5 ? sign(x) * abs(x) * abs(x) / 3 : abs(x) <= 1 ? sign(x) * (exp((abs(x) - 0.55991073) / 0.17883277) + 0.28466892) / 12 : sign(x) * ((exp((1 - 0.55991073) / 0.17883277) + 0.28466892) / 12 + exp((1 - 0.55991073) / 0.17883277) / (12 * 0.17883277) * (abs(x) - 1))",
+    "encode": "abs(x) <= 1 / 12 ? sign(x) * sqrt(3 * abs(x)) : abs(x) <= (exp((1 - 0.55991073) / 0.17883277) + 0.28466892) / 12 ? sign(x) * (0.17883277 * log(12 * abs(x) - 0.28466892) + 0.55991073) : sign(x) * (1 + (abs(x) - (exp((1 - 0.55991073) / 0.17883277) + 0.28466892) / 12) / (exp((1 - 0.55991073) / 0.17883277) / (12 * 0.17883277)))",
+    "parameters": [],
+    "domain": {
+        "minimum": 0,
+        "maximum": 1
+    },
+    "extensionPolicy": "expression-defined"
+}

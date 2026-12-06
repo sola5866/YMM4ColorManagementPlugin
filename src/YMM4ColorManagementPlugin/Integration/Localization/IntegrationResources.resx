@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="PluginName" xml:space="preserve"><value>YMM4ColorManagementPlugin</value></data>
+  <data name="SettingsRestartNotice" xml:space="preserve"><value>Changes take effect after restarting YMM4.</value></data>
+  <data name="BasicGroupHeader" xml:space="preserve"><value>General</value></data>
+  <data name="OperationModeLabel" xml:space="preserve"><value>Operating mode</value></data>
+  <data name="ModeDisabled" xml:space="preserve"><value>Disabled</value></data>
+  <data name="ModeSdrCompatible" xml:space="preserve"><value>SDR compatible</value></data>
+  <data name="ModeHdrManaged" xml:space="preserve"><value>HDR color managed</value></data>
+  <data name="PluginColorPolicyHeader" xml:space="preserve"><value>Plugin-wide color policy</value></data>
+  <data name="NewProjectDefaultsHeader" xml:space="preserve"><value>New project defaults</value></data>
+  <data name="ExistingProjectsNotice" xml:space="preserve"><value>Existing projects open as SDR BT.709 projects.</value></data>
+  <data name="ParticipationModeLabel" xml:space="preserve"><value>Color management participation</value></data>
+  <data name="ParticipationLegacy" xml:space="preserve"><value>Compatibility (legacy)</value></data>
+  <data name="ParticipationManaged" xml:space="preserve"><value>Managed</value></data>
+  <data name="ParticipationModeToolTip" xml:space="preserve"><value>Managed mode is applied only when every required module is available. Compatibility mode falls back to standard YMM4 processing.</value></data>
+  <data name="ColorGamutLabel" xml:space="preserve"><value>Gamut</value></data>
+  <data name="ColorTransferLabel" xml:space="preserve"><value>Transfer function</value></data>
+  <data name="OutputColorSpaceLabel" xml:space="preserve"><value>Output color space</value></data>
+  <data name="InputFallbackLabel" xml:space="preserve"><value>Input fallback</value></data>
+  <data name="InputFallbackToolTip" xml:space="preserve"><value>Used when the material color space cannot be determined from its metadata.</value></data>
+  <data name="SdrReferenceWhiteLabel" xml:space="preserve"><value>SDR reference white (nit)</value></data>
+  <data name="HdrPeakWhiteLabel" xml:space="preserve"><value>HDR peak white (nits)</value></data>
+  <data name="ExternalProviderHeader" xml:space="preserve"><value>External material providers</value></data>
+  <data name="ExternalProviderDescription" xml:space="preserve"><value>Specify how to interpret pixels output by external shape or character providers. Normally, leave this empty.</value></data>
+  <data name="ProviderTypeHeader" xml:space="preserve"><value>Provider type name</value></data>
+  <data name="EncodingHeader" xml:space="preserve"><value>Encoding</value></data>
+  <data name="AddButton" xml:space="preserve"><value>Add</value></data>
+  <data name="DeleteButton" xml:space="preserve"><value>Delete</value></data>
+  <data name="DiscardChangesButton" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="ApplyButton" xml:space="preserve"><value>Apply</value></data>
+  <data name="SavedRestartStatus" xml:space="preserve"><value>Saved. Changes take effect after restarting YMM4.</value></data>
+  <data name="SaveFailedMessage" xml:space="preserve"><value>Couldn't save the settings. Try again.</value></data>
+  <data name="DiscardedStatus" xml:space="preserve"><value>Discarded unsaved changes.</value></data>
+  <data name="SdrWhiteValidationMessage" xml:space="preserve"><value>Specify SDR reference white between 1 and 1000 nits.</value></data>
+  <data name="HdrPeakValidationMessage" xml:space="preserve"><value>Specify HDR peak white between SDR reference white and 10000 nits.</value></data>
+  <data name="ColorSpaceLabel" xml:space="preserve"><value>Color space</value></data>
+  <data name="ProjectSdrReferenceWhiteToolTip" xml:space="preserve"><value>The SDR reference white. SDR materials are placed relative to this value in RenderSceneSpace.</value></data>
+  <data name="ProjectHdrPeakWhiteToolTip" xml:space="preserve"><value>The HDR peak white assumed by the project. This is independent of material metadata and monitor capabilities.</value></data>
+  <data name="InitialColorContextEffectName" xml:space="preserve"><value>Initial Color Context (verification)</value></data>
+  <data name="InputProfileDescription" xml:space="preserve"><value>Sets the initial Runtime ColorContext from the material input profile without changing its pixels.</value></data>
+  <data name="MappingNone" xml:space="preserve"><value>None</value></data>
+  <data name="ClipToOutputPeak" xml:space="preserve"><value>Clip to output peak</value></data>
+  <data name="ClipToOutputGamut" xml:space="preserve"><value>Clip to output gamut</value></data>
+  <data name="ColorSpaceTransformEffectName" xml:space="preserve"><value>Color Space Transform</value></data>
+  <data name="UseInputContextName" xml:space="preserve"><value>Use input context</value></data>
+  <data name="UseInputContextDescription" xml:space="preserve"><value>When enabled, matches the input gamut and transfer to the current input context. Selections made while disabled are retained.</value></data>
+  <data name="InputGamutName" xml:space="preserve"><value>Input gamut</value></data>
+  <data name="InputGamutDescription" xml:space="preserve"><value>Interprets encoded values in the upstream processing color space as this gamut. A different selection intentionally reinterprets the upstream context.</value></data>
+  <data name="InputTransferName" xml:space="preserve"><value>Input transfer</value></data>
+  <data name="InputTransferDescription" xml:space="preserve"><value>Decodes upstream encoded values using this transfer function. Selecting a different transfer from the upstream context changes the preview appearance.</value></data>
+  <data name="InputGammaName" xml:space="preserve"><value>Input gamma</value></data>
+  <data name="InputGammaDescription" xml:space="preserve"><value>Used only when Gamma is selected as the input transfer.</value></data>
+  <data name="UseTimelineSettingsName" xml:space="preserve"><value>Use timeline settings</value></data>
+  <data name="UseTimelineSettingsDescription" xml:space="preserve"><value>When enabled, matches the output gamut and transfer to the timeline settings. Selections made while disabled are retained.</value></data>
+  <data name="OutputGamutName" xml:space="preserve"><value>Output gamut</value></data>
+  <data name="OutputGamutDescription" xml:space="preserve"><value>The local gamut used by subsequent video effects. Actual pixels remain stored in BT.2020.</value></data>
+  <data name="OutputTransferName" xml:space="preserve"><value>Output transfer</value></data>
+  <data name="OutputTransferDescription" xml:space="preserve"><value>The local transfer function used by subsequent video effects. Processing returns to linear afterward.</value></data>
+  <data name="OutputGammaName" xml:space="preserve"><value>Output gamma</value></data>
+  <data name="OutputGammaDescription" xml:space="preserve"><value>Used only when Gamma is selected as the output transfer.</value></data>
+  <data name="EnableToneMappingName" xml:space="preserve"><value>Enable tone mapping</value></data>
+  <data name="EnableToneMappingDescription" xml:space="preserve"><value>Applies the selected tone mapping when enabled. The selection is retained while disabled.</value></data>
+  <data name="ToneMappingName" xml:space="preserve"><value>Tone mapping</value></data>
+  <data name="ToneMappingDescription" xml:space="preserve"><value>Irreversibly compresses actual Linear BT.2020 pixels to the output peak.</value></data>
+  <data name="EnableGamutMappingName" xml:space="preserve"><value>Enable gamut mapping</value></data>
+  <data name="EnableGamutMappingDescription" xml:space="preserve"><value>Applies the selected gamut mapping when enabled. The selection is retained while disabled.</value></data>
+  <data name="GamutMappingName" xml:space="preserve"><value>Gamut mapping</value></data>
+  <data name="GamutMappingDescription" xml:space="preserve"><value>Limits values in the output gamut, then returns them to the Linear BT.2020 storage gamut.</value></data>
+  <data name="InputPeakName" xml:space="preserve"><value>Input peak (nits)</value></data>
+  <data name="InputPeakDescription" xml:space="preserve"><value>When set to 0, uses the nominal peak of the input transfer or material context.</value></data>
+  <data name="OutputPeakName" xml:space="preserve"><value>Output peak (nits)</value></data>
+  <data name="OutputPeakDescription" xml:space="preserve"><value>When set to 0, uses the nominal output transfer peak: PQ=10000, HLG=1000, SDR=100.</value></data>
+  <data name="MaterialIccOrigin" xml:space="preserve"><value>Material ICC</value></data>
+  <data name="UpstreamOrigin" xml:space="preserve"><value>Upstream</value></data>
+  <data name="TimelineOrigin" xml:space="preserve"><value>Timeline</value></data>
+  <data name="MaterialInputOrigin" xml:space="preserve"><value>Material input</value></data>
+  <data name="PreviousOutputOrigin" xml:space="preserve"><value>Previous output</value></data>
+  <data name="UpstreamContextOrigin" xml:space="preserve"><value>Upstream context</value></data>
+  <data name="InputContextOrigin" xml:space="preserve"><value>Input context</value></data>
+  <data name="Unresolved" xml:space="preserve"><value>Unresolved</value></data>
+  <data name="DefaultSelection" xml:space="preserve"><value>Default</value></data>
+  <data name="PresetNotLoadedFormat" xml:space="preserve"><value>{0} (preset not loaded)</value></data>
+  <data name="NotFoundFormat" xml:space="preserve"><value>{0} (not found)</value></data>
+  <data name="UnavailableReasonFormat" xml:space="preserve"><value>{0} (unavailable: {1})</value></data>
+  <data name="GammaRangeToolTip" xml:space="preserve"><value>Specify a value between 1.0 and 4.0.</value></data>
+  <data name="IccOverrideUnavailableToolTip" xml:space="preserve"><value>Input overrides are temporarily unavailable because this ICC profile's gamut and transfer function could not be analyzed.</value></data>
+  <data name="SettingsPageName" xml:space="preserve"><value>Preview Tone Mapping</value></data>
+  <data name="ProjectOutputValidationMessage" xml:space="preserve"><value>Set SDR reference white to 1–1000 nit and HDR target peak luminance to 1–10000 nit. Also check the color space definition and parameter ranges.</value></data>
+  <data name="OkLabel" xml:space="preserve"><value>OK</value></data>
+  <data name="CancelLabel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="BackgroundColorSpaceLabel" xml:space="preserve"><value>Background color space</value></data>
+  <data name="BackgroundSrgb" xml:space="preserve"><value>sRGB</value></data>
+  <data name="BackgroundBt709" xml:space="preserve"><value>SDR BT.709</value></data>
+  <data name="BackgroundBt2020" xml:space="preserve"><value>SDR BT.2020</value></data>
+  <data name="ProjectOutputApplyFailed" xml:space="preserve"><value>Could not apply settings.</value></data>
+  <data name="ProjectColorSettingsToolName" xml:space="preserve"><value>Project Color Space Settings</value></data>
+  <data name="ProjectOutputOpenProject" xml:space="preserve"><value>Open a project.</value></data>
+  <data name="SceneSettingsTitle" xml:space="preserve"><value>Scene settings</value></data>
+  <data name="SceneActive" xml:space="preserve"><value>Scene</value></data>
+  <data name="SceneOverride" xml:space="preserve"><value>Override</value></data>
+  <data name="SceneSettingsHelp" xml:space="preserve"><value>Unchecked settings follow the project defaults. Scene overrides affect the timeline and its effects. The project output uses the common settings.</value></data>
+  <data name="ScenePendingChanges" xml:space="preserve"><value>Scenes with unapplied changes: {0}</value></data>
+  <data name="SceneGamma" xml:space="preserve"><value>Gamma</value></data>
+  <data name="SceneParameterDefault" xml:space="preserve"><value>Leave blank to use the color definition’s default.</value></data>
+  <data name="SceneSdrWhiteHelp" xml:space="preserve"><value>Sets the luminance of white for relative SDR sources in this scene.</value></data>
+  <data name="SceneHdrPeakHelp" xml:space="preserve"><value>Sets the target luminance for automatic tone mapping to HDR in this scene.</value></data>
+  <data name="ProjectOutputUnavailable" xml:space="preserve"><value>Project color settings are unavailable.</value></data>
+  <data name="ProjectOutputSceneRemoved" xml:space="preserve"><value>A scene with unapplied edits was deleted. Select Discard changes to continue.</value></data>
+  <data name="ProjectOutputChanged" xml:space="preserve"><value>Settings have changed. Discard changes to reload.</value></data>
+<data name="WriterFinalizing" xml:space="preserve"><value>Finalizing file</value></data><data name="WriterCancelled" xml:space="preserve"><value>Output canceled</value></data><data name="WriterFailed" xml:space="preserve"><value>Output failed</value></data>
+  <data name="ProjectTimelineColorSpaceLabel" xml:space="preserve"><value>Timeline color space</value></data>
+  <data name="ProjectTimelineReferenceKindLabel" xml:space="preserve"><value>Timeline reference</value></data>
+  <data name="ProjectTimelineDisplayReference" xml:space="preserve"><value>Display referred</value></data>
+  <data name="ProjectTimelineSceneReference" xml:space="preserve"><value>Scene referred</value></data>
+  <data name="ProjectTimelineWhiteLabel" xml:space="preserve"><value>Timeline reference white</value></data>
+  <data name="ProjectTimelinePeakLabel" xml:space="preserve"><value>Timeline nominal peak</value></data>
+  <data name="ProjectTimelineSceneUnitLabel" xml:space="preserve"><value>Scene unit luminance</value></data>
+  <data name="ProjectTimelineHlgPeakLabel" xml:space="preserve"><value>HLG display peak</value></data>
+  <data name="ProjectTimelineHlgGammaLabel" xml:space="preserve"><value>HLG system gamma</value></data>
+  <data name="ProjectTimelineUseDefinition" xml:space="preserve"><value>Use definition value</value></data>
+  <data name="ProjectTimelineLocalDefinitionFormat" xml:space="preserve"><value>{0} (Project)</value></data>
+  <data name="ProjectTimelineExplanation" xml:space="preserve"><value>Resampling, opacity and compositing use the timeline color space. Nonlinear choices change these results.</value></data>
+  <data name="ProjectRgbDeliveryExplanation" xml:space="preserve"><value>Non-color-managed previews and writers receive the project output RGB values. Standard writers normally use SDR BT.709.</value></data>
+  <data name="HostConnectionUnavailable" xml:space="preserve"><value>Color management is unavailable because a required connection could not be established. YMM4 can continue using its standard processing. Your color settings have been preserved.</value></data>
+  <data name="HostConnectionCleanupFailed" xml:space="preserve"><value>Color management could not be initialized, and its cleanup could not be confirmed. Your saved color settings have been preserved. Restart YMM4.</value></data>
+  <data name="ProjectEditingSection" xml:space="preserve"><value>Editing</value></data>
+  <data name="ProjectPlacementSection" xml:space="preserve"><value>Media, text and background</value></data>
+  <data name="ProjectOutputSection" xml:space="preserve"><value>Output</value></data>
+  <data name="ProjectPlacementWhiteLabel" xml:space="preserve"><value>SDR media and text white</value></data>
+  <data name="ProjectTimelineModeLabel" xml:space="preserve"><value>Timeline color space mode</value></data>
+  <data name="ProjectFollowTimeline" xml:space="preserve"><value>Match timeline</value></data>
+  <data name="ProjectColorSpaceBt709Gamma24" xml:space="preserve"><value>BT.709 (Gamma 2.4)</value></data>
+  <data name="ProjectColorSpaceBt2020Gamma24" xml:space="preserve"><value>BT.2020 (Gamma 2.4)</value></data>
+  <data name="ProjectColorSpaceBt709Oetf" xml:space="preserve"><value>BT.709 (BT.709 OETF)</value></data>
+  <data name="ProjectColorSpaceBt2020Oetf" xml:space="preserve"><value>BT.2020 (BT.709 OETF)</value></data>
+  <data name="ProjectColorSpaceHlg" xml:space="preserve"><value>BT.2100 (HLG)</value></data>
+  <data name="ProjectColorSpacePq" xml:space="preserve"><value>BT.2100 (PQ)</value></data>
+  <data name="ProjectColorSpaceLinear" xml:space="preserve"><value>BT.2020 (Linear)</value></data>
+  <data name="ProjectFollowOutput" xml:space="preserve"><value>Match output</value></data>
+  <data name="ProjectSpecifyTimeline" xml:space="preserve"><value>Specify</value></data>
+  <data name="ProjectTimelineDetails" xml:space="preserve"><value>Timeline color space details</value></data>
+  <data name="ProjectTimelineSection" xml:space="preserve"><value>Timeline</value></data>
+  <data name="ProjectToneMappingPeakLabel" xml:space="preserve"><value>HDR target peak luminance (nit)</value></data>
+  <data name="ProjectHdrTargetPeakHelp" xml:space="preserve"><value>Sets the reference peak luminance for HDR processing in this project. Video effects, preview, and video output use this value when applicable.</value></data>
+  <data name="ProjectSavedColorSpace" xml:space="preserve"><value>Saved color space</value></data>
+  <data name="SceneFieldInvalid" xml:space="preserve"><value>Check the settings for scene “{0}”. {1}</value></data>
+</root>

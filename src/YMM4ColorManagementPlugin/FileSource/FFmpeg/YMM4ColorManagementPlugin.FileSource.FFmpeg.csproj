@@ -1,0 +1,100 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>YMM4ColorManagementPlugin.FileSource.FFmpeg</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.FileSource.FFmpeg</RootNamespace>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <EmbedPluginDependencies>true</EmbedPluginDependencies>
+    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);YMM4_SOURCE_INPUT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="YukkuriMovieMaker.Plugin.FileSource.FFmpeg"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.FileSource.FFmpeg.dll</HintPath><Private>false</Private></Reference>
+    <ProjectReference Include="../../../../tools/build/shaders/SourceShaderGenerator/SourceShaderGenerator.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <Reference Include="YukkuriMovieMaker.Plugin">
+      <HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <AssemblyMetadata Include="PublicEntryPoint" Value="YMM4ColorManagementPlugin.FileSource.FFmpeg.FFmpegVideoFileSourcePlugin" />
+    <AssemblyMetadata Include="PluginDisplayName" Value="Color Management FFmpeg Video Loading Plugin" />
+    <Reference Include="YukkuriMovieMaker">
+      <HintPath>$(YMM4DirPath)YukkuriMovieMaker.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="YukkuriMovieMaker.Interop.FFmpeg">
+      <HintPath>$(YMM4DirPath)YukkuriMovieMaker.Interop.FFmpeg.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="FFmpeg.AutoGen">
+      <HintPath>$(YMM4DirPath)FFmpeg.AutoGen.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SharpGen.Runtime">
+      <HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SharpGen.Runtime.COM">
+      <HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.Direct2D1">
+      <HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.Direct3D11">
+      <HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.D3DCompiler">
+      <HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.DXGI">
+      <HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.DirectX">
+      <HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.Mathematics">
+      <HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.Tests" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Pipeline.Tests" />
+    <Compile Include="../../Rendering/DirectX/Execution/Retirement/NativeResourceIsolation.cs" Link="Execution/Retirement/NativeResourceIsolation.cs" />
+    <Compile Include="../../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/OptionalColorManagementFeature.cs" />
+    <Compile Include="../../Rendering/DirectX/ShaderGeneration/SourceRgbShaderSource.cs" Link="ShaderGeneration/SourceRgbShaderSource.cs" />
+    <EmbeddedResource Include="SourceRgb/Gpu/D3D11/Shaders/**/*.hlsl;SourceRgb/Gpu/D3D11/Shaders/**/*.hlsli" />
+  </ItemGroup>
+  <PropertyGroup><StandaloneVideoShaderDirectory>$(MSBuildProjectDirectory)/obj/$(Configuration)/StandaloneShaders</StandaloneVideoShaderDirectory></PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-srgb.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-srgb.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-gamma-2.4.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt2020-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt2020-d65-gamma-2.4.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-pq.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-pq.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt2020-d65-pq.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt2020-d65-pq.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-hlg.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-hlg.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt2020-d65-hlg.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt2020-d65-hlg.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/smpte170m-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.smpte170m-d65-gamma-2.4.hlsl" />
+    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt470bg-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt470bg-d65-gamma-2.4.hlsl" />
+  </ItemGroup>
+  <!-- 生成器をビルドしてから、単体入力用の HLSL を埋め込み対象に加える。 -->
+  <Target Name="GenerateStandaloneVideoShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(MSBuildProjectDirectory)/../../../../tools/build/shaders/SourceShaderGenerator/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.SourceShaderGenerator.dll&quot; &quot;$(StandaloneVideoShaderDirectory)&quot;" />
+  </Target>
+  <PropertyGroup>
+    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.FileSource.FFmpeg.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
+    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.FileSource.FFmpeg.Connection.VideoSourceAdapterProvider</EmbeddedAdapterProviderType>
+    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.FFmpeg.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.EmbeddedAdapter" />
+  </ItemGroup>
+  <Import Project="../../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+</Project>

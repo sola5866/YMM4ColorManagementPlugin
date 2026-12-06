@@ -1,0 +1,8 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "hlg",
+    "displayName": "HLG (BT.2100)",
+    "curve": "hlg",
+    "parameters": []
+}

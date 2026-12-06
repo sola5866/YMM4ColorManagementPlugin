@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 1,
+    "kind": "transfer",
+    "id": "linear",
+    "displayName": "Linear",
+    "expressionLanguage": "scalar-expression-v1",
+    "mathSemanticsVersion": 1,
+    "linearUnit": "relative-white",
+    "decode": "x",
+    "encode": "x",
+    "parameters": [],
+    "domain": {
+        "minimum": 0,
+        "maximum": 1
+    },
+    "extensionPolicy": "expression-defined"
+}

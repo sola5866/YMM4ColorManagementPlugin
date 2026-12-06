@@ -1,0 +1,109 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);YMM4_WRITER_STANDALONE</DefineConstants>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>YMM4ColorManagementPlugin.FileWriter.FFmpeg</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.FileWriter.FFmpeg</RootNamespace>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <EmbedPluginDependencies>true</EmbedPluginDependencies>
+    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="YukkuriMovieMaker.Plugin.FileSource.FFmpeg"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.FileSource.FFmpeg.dll</HintPath><Private>false</Private></Reference>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Instrumentation" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution" />
+    <!-- 単体の書き出し経路で使う色変換とマッピングを共通実装からリンクする。 -->
+    <Compile Include="../../Rendering/DirectX/ShaderGeneration/BoundedOutputShaderBody.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/BoundedOutputShaderBody.cs" />
+    <Compile Include="../../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/OptionalColorManagementFeature.cs" />
+    <Compile Include="../../Rendering/DirectX/Writers/ColorTransform/OutputMappingRequest.cs" Link="Planning/Plans/OutputMappingRequest.cs" />
+    <Compile Include="../../Rendering/DirectX/Writers/ColorTransform/BoundedOutputColorDescription.cs" Link="Planning/Plans/BoundedOutputColorDescription.cs" />
+    <Compile Include="../../ColorModel/Mathematics/MobiusToneMappingPlan.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/MobiusToneMappingPlan.cs" />
+    <Compile Include="../../ColorModel/Mathematics/GamutMappingPlan.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/GamutMappingPlan.cs" />
+    <Compile Include="../../Rendering/DirectX/ShaderGeneration/GamutMappingShaderSource.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/GamutMappingShaderSource.cs" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Memory" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.FrameHandoff.D3D11" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.ColorTransform" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.Resize" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.Packing" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.PackedReadback" />
+    <Using Include="System.IO" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Contracts" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Catalog" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Formats" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Plans" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Validation" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Preflight" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments.Backends" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime" />
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>YMM4ColorManagementPlugin.Pipeline.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>YMM4ColorManagementPlugin.FileWriter.FFmpeg.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(YMM4DirPath)Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="YukkuriMovieMaker.Plugin">
+      <HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="YukkuriMovieMaker">
+      <HintPath>$(YMM4DirPath)YukkuriMovieMaker.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SharpGen.Runtime">
+      <HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SharpGen.Runtime.COM">
+      <HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.Direct2D1">
+      <HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.Direct3D11">
+      <HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.D3DCompiler">
+      <HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.DXGI">
+      <HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.DirectX">
+      <HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Vortice.Mathematics">
+      <HintPath>$(YMM4DirPath)Vortice.Mathematics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <PropertyGroup>
+    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.FileWriter.FFmpeg.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
+    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.FileWriter.FFmpeg.Connection.WriterAdapterProvider</EmbeddedAdapterProviderType>
+    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.Writer.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.EmbeddedAdapter" />
+  </ItemGroup>
+  <Import Project="../../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+</Project>
+

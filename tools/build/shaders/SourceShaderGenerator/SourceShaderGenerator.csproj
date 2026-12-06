@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><UseWPF>true</UseWPF>
+    <DefineConstants>$(DefineConstants);YMM4_CST_SHADER_GENERATOR</DefineConstants>
+    <AssemblyName>YMM4ColorManagementPlugin.SourceShaderGenerator</AssemblyName>
+    <RootNamespace>YMM4ColorManagementPlugin.SourceShaderGenerator</RootNamespace>
+    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 生成器は別プロセスで起動するため、シェーダーのコンパイルに必要な DLL を出力先へコピーする。 -->
+    <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Vortice.D3DCompiler"><HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="SharpGen.Runtime"><HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath><Private>true</Private></Reference>
+    <!-- 生成時の伝達関数の順序を、実行時に使う CST の定義表とそろえる。 -->
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Settings/Color/CstColorDefinitions.cs" Link="CstColorDefinitions.cs" />
+    <ProjectReference Include="../../../../src/YMM4ColorManagementPlugin/ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
+    <ProjectReference Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+  </ItemGroup>
+</Project>

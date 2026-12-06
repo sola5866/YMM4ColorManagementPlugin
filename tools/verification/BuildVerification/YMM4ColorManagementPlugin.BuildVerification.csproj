@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="YMM4ColorManagementPlugin.PluginApi">
+      <HintPath>../../../src/YMM4ColorManagementPlugin/PluginApi/bin/Release/net11.0/YMM4ColorManagementPlugin.PluginApi.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,701 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AdvancedSettings" xml:space="preserve">
+    <value>Advanced settings</value>
+  </data>
+  <data name="ApplyDimensions" xml:space="preserve">
+    <value>{0} × {1} → {2} × {3} — apply dimensions</value>
+    <comment>{0} と {1} は適用前の幅と高さ、{2} と {3} は適用後の幅と高さ。</comment>
+  </data>
+  <data name="AudioBitrateKbps" xml:space="preserve">
+    <value>Audio bitrate (kbps)</value>
+  </data>
+  <data name="AudioCodec" xml:space="preserve">
+    <value>Audio codec</value>
+  </data>
+  <data name="AudioCommand" xml:space="preserve">
+    <value>Audio command</value>
+  </data>
+  <data name="AudioCommandHelp" xml:space="preserve">
+    <value>AAC additions: -aac_coder twoloop|fast, -cutoff Hz. MP4 additions: -movflags +faststart. Commands only: -c:a aac|libopus|flac|pcm_s16le|pcm_s24le|pcm_f32le, -b:a, -ac 1|2, --cm-audio-hz, --cm-audio-rate abr|vbr|cvbr|cbr, --cm-audio-format s16|s24|f32, --cm-audio-compression, --cm-audio-dither auto|none|tpdf, -f mp4|matroska, -an. Containers must agree with the video command.</value>
+  </data>
+  <data name="AudioCommandPreview" xml:space="preserve">
+    <value>Audio command preview</value>
+  </data>
+  <data name="AudioCommandPreviewHelp" xml:space="preserve">
+    <value>Output options for audio encoding and the final container. Input files and internal mux/synchronization operations are omitted.</value>
+  </data>
+  <data name="AudioRateControl" xml:space="preserve">
+    <value>Audio rate control</value>
+  </data>
+  <data name="AudioSampleFormat" xml:space="preserve">
+    <value>Audio sample format</value>
+  </data>
+  <data name="AudioSettings" xml:space="preserve">
+    <value>Audio settings</value>
+  </data>
+  <data name="Automatic16BitTPDF24BitNone" xml:space="preserve">
+    <value>Automatic (16-bit: TPDF; 24-bit: none)</value>
+  </data>
+  <data name="Automatic2SecondsOfTargetBitrate" xml:space="preserve">
+    <value>Automatic (2 seconds of target bitrate)</value>
+  </data>
+  <data name="EncoderAutomaticValue" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="AverageBitrate" xml:space="preserve">
+    <value>Average bitrate</value>
+  </data>
+  <data name="AverageBitrateABR" xml:space="preserve">
+    <value>Average bitrate (ABR)</value>
+  </data>
+  <data name="AverageBitrateMbps" xml:space="preserve">
+    <value>Average bitrate (Mbps)</value>
+  </data>
+  <data name="BFrames" xml:space="preserve">
+    <value>B-frames</value>
+  </data>
+  <data name="BackendAMF" xml:space="preserve">
+    <value>AMF</value>
+  </data>
+  <data name="BackendNVENC" xml:space="preserve">
+    <value>NVENC</value>
+  </data>
+  <data name="BackendQSV" xml:space="preserve">
+    <value>QSV</value>
+  </data>
+  <data name="Balanced" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="BitDepth" xml:space="preserve">
+    <value>Bit depth</value>
+  </data>
+  <data name="BitDepthValue" xml:space="preserve">
+    <value>{0}bit</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="BlueX" xml:space="preserve">
+    <value>Blue x</value>
+  </data>
+  <data name="BlueXY" xml:space="preserve">
+    <value>Blue (x, y)</value>
+  </data>
+  <data name="BlueY" xml:space="preserve">
+    <value>Blue y</value>
+  </data>
+  <data name="ChangeTo8BitYUV420" xml:space="preserve">
+    <value>Change to 8-bit YUV 4:2:0</value>
+  </data>
+  <data name="ChangeToYUV420KeepBit" xml:space="preserve">
+    <value>Change to YUV 4:2:0 (keep bit depth)</value>
+  </data>
+  <data name="Channels" xml:space="preserve">
+    <value>Channels</value>
+  </data>
+  <data name="Clip" xml:space="preserve">
+    <value>RGB clip</value>
+  </data>
+  <data name="ClippingLuminanceNit" xml:space="preserve">
+    <value>Clipping luminance (nit)</value>
+  </data>
+  <data name="CodecAac" xml:space="preserve">
+    <value>AAC-LC</value>
+  </data>
+  <data name="CodecAv1" xml:space="preserve">
+    <value>AV1</value>
+  </data>
+  <data name="CodecFlac" xml:space="preserve">
+    <value>FLAC</value>
+  </data>
+  <data name="CodecH264" xml:space="preserve">
+    <value>H.264 / AVC</value>
+  </data>
+  <data name="CodecHevc" xml:space="preserve">
+    <value>H.265 / HEVC</value>
+  </data>
+  <data name="CodecOpus" xml:space="preserve">
+    <value>Opus</value>
+  </data>
+  <data name="CodecPcm" xml:space="preserve">
+    <value>PCM</value>
+  </data>
+  <data name="CodecVp9" xml:space="preserve">
+    <value>VP9</value>
+  </data>
+  <data name="ColorSpace" xml:space="preserve">
+    <value>Color space</value>
+  </data>
+  <data name="CommandsOnly" xml:space="preserve">
+    <value>Commands only</value>
+  </data>
+  <data name="CompressionStart" xml:space="preserve">
+    <value>Compression start (%)</value>
+  </data>
+  <data name="ConstantBitrateCBR" xml:space="preserve">
+    <value>Constant bitrate (CBR)</value>
+  </data>
+  <data name="ConstrainedVBRCVBR" xml:space="preserve">
+    <value>Constrained VBR (CVBR)</value>
+  </data>
+  <data name="Container" xml:space="preserve">
+    <value>File format</value>
+  </data>
+  <data name="CurrentSettingsCustom" xml:space="preserve">
+    <value>Current settings (custom)</value>
+  </data>
+  <data name="CurrentValueCorrectionSuffix" xml:space="preserve">
+    <value> (current, correction required)</value>
+  </data>
+  <data name="Custom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="DeletePreset" xml:space="preserve">
+    <value>Delete preset</value>
+  </data>
+  <data name="DeletePresetConfirmation" xml:space="preserve">
+    <value>Delete preset “{0}”?</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="DeliveryPreset" xml:space="preserve">
+    <value>{0} / {1}</value>
+    <comment>{0} は配信用の色プロファイル、{1} はコーデックの表示名。</comment>
+  </data>
+  <data name="Denominator" xml:space="preserve">
+    <value>Denominator</value>
+  </data>
+  <data name="DuplicateOption" xml:space="preserve">
+    <value>Duplicate option: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="EncoderUnavailableSuffix" xml:space="preserve">
+    <value> (unavailable in this FFmpeg)</value>
+  </data>
+  <data name="EncodingMethod" xml:space="preserve">
+    <value>Encoding method</value>
+  </data>
+  <data name="EncodingSettings" xml:space="preserve">
+    <value>Encoding settings</value>
+  </data>
+  <data name="EnterANumberUsingADotAsThe" xml:space="preserve">
+    <value>Enter a number using a dot as the decimal separator.</value>
+  </data>
+  <data name="EnterAPresetNameOf180Characters" xml:space="preserve">
+    <value>Enter a preset name of 1–80 characters.</value>
+  </data>
+  <data name="EnterPresetName" xml:space="preserve">
+    <value>Enter preset name</value>
+  </data>
+  <data name="EnterValuesForTheEnabledMetadataFields" xml:space="preserve">
+    <value>Enter values for the enabled metadata fields.</value>
+  </data>
+  <data name="ErrorAMFQPMustBeAnIntegerFrom" xml:space="preserve">
+    <value>AMF QP must be an integer from 0 to 51.</value>
+  </data>
+  <data name="ErrorAV1AndVP9OutputRequiresYUV" xml:space="preserve">
+    <value>AV1 and VP9 output requires YUV.</value>
+  </data>
+  <data name="ErrorAdditionalOptionsCannotOverrideTheQualityBitrate" xml:space="preserve">
+    <value>Additional options cannot override the quality, bitrate or speed controls.</value>
+  </data>
+  <data name="ErrorAudioOptionsCannotOverrideAudioBitrate" xml:space="preserve">
+    <value>Audio options cannot override audio bitrate.</value>
+  </data>
+  <data name="ErrorCommandAdditionsCannotOverrideGUISettingsSelect" xml:space="preserve">
+    <value>Command additions cannot override GUI settings. Select Commands only to specify these options.</value>
+  </data>
+  <data name="ErrorCommandTextAndResolvedSettingsDoNot" xml:space="preserve">
+    <value>Command text and resolved settings do not match. Reopen the settings and correct the commands.</value>
+  </data>
+  <data name="ErrorEnableVideoOrAudioOutput" xml:space="preserve">
+    <value>Enable video or audio output.</value>
+  </data>
+  <data name="ErrorH264RGBOutputSupports8Bit" xml:space="preserve">
+    <value>H.264 RGB output supports 8-bit only; choose HEVC for 10-bit RGB.</value>
+  </data>
+  <data name="ErrorHDRAV1VP9Requires10BitOutput" xml:space="preserve">
+    <value>HDR AV1/VP9 requires 10-bit output; change bit depth explicitly.</value>
+  </data>
+  <data name="ErrorHEVCAMFBFrameControlHasNot" xml:space="preserve">
+    <value>HEVC AMF B-frame control has not been verified.</value>
+  </data>
+  <data name="ErrorHardwareEncoderAndCodecDoNotMatch" xml:space="preserve">
+    <value>Hardware encoder and codec do not match.</value>
+  </data>
+  <data name="ErrorHardwareH264OutputSupports8Bit" xml:space="preserve">
+    <value>Hardware H.264 output supports 8-bit only.</value>
+  </data>
+  <data name="ErrorHardwareH264Requires8BitYUV" xml:space="preserve">
+    <value>Hardware H.264 requires 8-bit YUV 4:2:0; hardware HEVC requires YUV 4:2:0.</value>
+  </data>
+  <data name="ErrorHdrMetadataRequiresSoftwareHevc" xml:space="preserve">
+    <value>Manual HDR metadata requires HEVC software encoding.</value>
+  </data>
+  <data name="ErrorInvalidAACRateControlOrBitrate" xml:space="preserve">
+    <value>Invalid AAC rate control or bitrate.</value>
+  </data>
+  <data name="ErrorInvalidAudioBitrate" xml:space="preserve">
+    <value>Invalid audio bitrate.</value>
+  </data>
+  <data name="ErrorInvalidOpusRateControlOrBitrate" xml:space="preserve">
+    <value>Invalid Opus rate control or bitrate.</value>
+  </data>
+  <data name="ErrorInvalidQualityValueForThisRateControl" xml:space="preserve">
+    <value>Invalid quality value for this rate control.</value>
+  </data>
+  <data name="ErrorLibaomIsAvailableOnlyInCommandsOnly" xml:space="preserve">
+    <value>libaom is available only in Commands only. Change the video command to libsvtav1 with YUV 4:2:0 before switching to GUI.</value>
+  </data>
+  <data name="ErrorMP4AudioRequiresAACLCSelectMKV" xml:space="preserve">
+    <value>MP4 audio requires AAC-LC; select MKV for this codec.</value>
+  </data>
+  <data name="ErrorManualBControlIsAvailableOnlyFor" xml:space="preserve">
+    <value>Manual B control is available only for NVENC AV1 (0–7). SVT, VP9 and other AV1 backends use automatic reference structure.</value>
+  </data>
+  <data name="ErrorManualHDRMetadataRequiresHEVCOutput" xml:space="preserve">
+    <value>Manual HDR metadata requires HEVC output.</value>
+  </data>
+  <data name="ErrorNVENCCQMustBeGreaterThanZero" xml:space="preserve">
+    <value>NVENC CQ must be greater than zero (zero means automatic).</value>
+  </data>
+  <data name="ErrorOnlyAACAudioIsSupported" xml:space="preserve">
+    <value>Only AAC audio is supported.</value>
+  </data>
+  <data name="ErrorOutputResolutionExceedsTheSupportedLimits16384" xml:space="preserve">
+    <value>Output resolution exceeds the supported limits (16384 per side, 64 megapixels).</value>
+  </data>
+  <data name="ErrorProjectAudioFrequencyIsUnsupportedSelectA" xml:space="preserve">
+    <value>Project audio frequency is unsupported; select a fixed supported frequency.</value>
+  </data>
+  <data name="ErrorQSVQualityMustBeAnIntegerFrom" xml:space="preserve">
+    <value>QSV quality must be an integer from 1 to 51.</value>
+  </data>
+  <data name="ErrorRGBCodedOutputIsNotSupportedBy" xml:space="preserve">
+    <value>RGB-coded output is not supported by the hardware backends. Select software encoding for RGB output.</value>
+  </data>
+  <data name="ErrorRGBH264RequiresAnExplicitC" xml:space="preserve">
+    <value>RGB H.264 requires an explicit -c:v libx264rgb.</value>
+  </data>
+  <data name="ErrorSVTAV1RequiresYUV420" xml:space="preserve">
+    <value>SVT-AV1 requires YUV 4:2:0. For 4:2:2 or 4:4:4, use libaom in Commands only.</value>
+  </data>
+  <data name="ErrorSelectAHardwareEncoder" xml:space="preserve">
+    <value>Select a hardware encoder.</value>
+  </data>
+  <data name="ErrorSettingsViewStale" xml:space="preserve">
+    <value>This settings view is stale. Reopen the output settings.</value>
+  </data>
+  <data name="ErrorSoftwareEncoderOptionsCannotBeAppliedTo" xml:space="preserve">
+    <value>Software encoder options cannot be applied to a hardware encoder.</value>
+  </data>
+  <data name="ErrorSpecifyContainerFlagsInOnlyOneCommand" xml:space="preserve">
+    <value>Specify container flags in only one command.</value>
+  </data>
+  <data name="ErrorSpecifyOnlyOneVideoQualityOrBitrate" xml:space="preserve">
+    <value>Specify only one video quality or bitrate option.</value>
+  </data>
+  <data name="ErrorStaticHDRMetadataIsSupportedOnlyBy" xml:space="preserve">
+    <value>Static HDR metadata is supported only by the PQ preset.</value>
+  </data>
+  <data name="ErrorThisHardwareBackendSupports420" xml:space="preserve">
+    <value>This hardware backend supports 4:2:0 output only. Select software encoding for 4:2:2 or 4:4:4.</value>
+  </data>
+  <data name="ErrorUnsupportedAV1SoftwareEncoder" xml:space="preserve">
+    <value>Unsupported AV1 software encoder.</value>
+  </data>
+  <data name="ErrorUnsupportedRateControlOrNativeSpeedFor" xml:space="preserve">
+    <value>Unsupported rate control or native speed for this encoder.</value>
+  </data>
+  <data name="ErrorUseCmSpeedForHardwareSpeedSelection" xml:space="preserve">
+    <value>Use --cm-speed for hardware speed selection.</value>
+  </data>
+  <data name="ErrorVBRMaximumBitrateMustExceedTheTarget" xml:space="preserve">
+    <value>VBR maximum bitrate must exceed the target and be at most 1000 Mbps.</value>
+  </data>
+  <data name="ErrorVBVBufferMustBePositiveAndFit" xml:space="preserve">
+    <value>VBV buffer must be positive and fit a 32-bit integer.</value>
+  </data>
+  <data name="ErrorVideoAndAudioContainerCommandsConflict" xml:space="preserve">
+    <value>Video and audio container commands conflict.</value>
+  </data>
+  <data name="ErrorVideoBitrateMustBe0001To" xml:space="preserve">
+    <value>Video bitrate must be 0.001 to 1000 Mbps.</value>
+  </data>
+  <data name="ErrorWriterSettingsChangedInAnotherWindowOr" xml:space="preserve">
+    <value>Writer settings changed in another window or process. Reload before saving.</value>
+  </data>
+  <data name="ExposureEV" xml:space="preserve">
+    <value>Exposure (EV)</value>
+  </data>
+  <data name="FFmpegFolder" xml:space="preserve">
+    <value>FFmpeg folder</value>
+  </data>
+  <data name="SelectFfmpegFolder" xml:space="preserve">
+    <value>Select FFmpeg folder</value>
+  </data>
+  <data name="FLACCompressionLevel" xml:space="preserve">
+    <value>FLAC compression level</value>
+  </data>
+  <data name="FfmpegUnselectedSuffix" xml:space="preserve">
+    <value> (FFmpeg not selected; unverified)</value>
+  </data>
+  <data name="FixedQuantizationCQP" xml:space="preserve">
+    <value>Fixed quantization (CQP)</value>
+  </data>
+  <data name="FrameRate" xml:space="preserve">
+    <value>Frame rate</value>
+  </data>
+  <data name="Full" xml:space="preserve">
+    <value>Full</value>
+  </data>
+  <data name="GOPInterval" xml:space="preserve">
+    <value>GOP interval</value>
+  </data>
+  <data name="GUIWithCommandAdditions" xml:space="preserve">
+    <value>GUI with command additions</value>
+  </data>
+  <data name="GamutMapping" xml:space="preserve">
+    <value>Gamut mapping</value>
+  </data>
+  <data name="GpuUnverifiedSuffix" xml:space="preserve">
+    <value> (listed; GPU unverified)</value>
+  </data>
+  <data name="GreenX" xml:space="preserve">
+    <value>Green x</value>
+  </data>
+  <data name="GreenXY" xml:space="preserve">
+    <value>Green (x, y)</value>
+  </data>
+  <data name="GreenY" xml:space="preserve">
+    <value>Green y</value>
+  </data>
+  <data name="HDRTargetPeakNit" xml:space="preserve">
+    <value>HDR target peak luminance (nit)</value>
+  </data>
+  <data name="HeightPx" xml:space="preserve">
+    <value>Height (px)</value>
+  </data>
+  <data name="HighlightSaturation" xml:space="preserve">
+    <value>Highlight saturation (%)</value>
+  </data>
+  <data name="IncludeAudio" xml:space="preserve">
+    <value>Include audio</value>
+  </data>
+  <data name="IncludeVideo" xml:space="preserve">
+    <value>Include video</value>
+  </data>
+  <data name="InputPeakHelp" xml:space="preserve">
+    <value>Specify the composite input peak. This is not an automatically detected value.</value>
+  </data>
+  <data name="InputPeakNit" xml:space="preserve">
+    <value>Input peak luminance (nit)</value>
+  </data>
+  <data name="IntegerDither" xml:space="preserve">
+    <value>Integer dither</value>
+  </data>
+  <data name="InvalidNumber" xml:space="preserve">
+    <value>Enter a valid number for {0} ({1}–{2}).</value>
+    <comment>各言語で同じ書式項目（{0}、{1}、{2}）を使う。</comment>
+  </data>
+  <data name="KneeNit" xml:space="preserve">
+    <value>Knee (nit)</value>
+  </data>
+  <data name="Limited" xml:space="preserve">
+    <value>Limited</value>
+  </data>
+  <data name="Lossless" xml:space="preserve">
+    <value>Lossless</value>
+  </data>
+  <data name="LuminancePreservingSoftCompression" xml:space="preserve">
+    <value>Luminance-preserving soft compression</value>
+  </data>
+  <data name="MasteringMaximumNit" xml:space="preserve">
+    <value>Mastering maximum (nit)</value>
+  </data>
+  <data name="MasteringMinimumNit" xml:space="preserve">
+    <value>Mastering minimum (nit)</value>
+  </data>
+  <data name="MatchProject" xml:space="preserve">
+    <value>Match project</value>
+  </data>
+  <data name="MatchProjectSampleRate" xml:space="preserve">
+    <value>Match project ({0} Hz)</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="MaxCllNits" xml:space="preserve">
+    <value>MaxCLL (nit)</value>
+  </data>
+  <data name="MaxFallNits" xml:space="preserve">
+    <value>MaxFALL (nit)</value>
+  </data>
+  <data name="MaximumBitrateMbps" xml:space="preserve">
+    <value>Maximum bitrate (Mbps)</value>
+  </data>
+  <data name="MissingValue" xml:space="preserve">
+    <value>Missing value: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="Mobius" xml:space="preserve">
+    <value>Möbius</value>
+  </data>
+  <data name="Mono" xml:space="preserve">
+    <value>Mono</value>
+  </data>
+  <data name="NoAudio" xml:space="preserve">
+    <value>No audio</value>
+  </data>
+  <data name="NoVideo" xml:space="preserve">
+    <value>No video</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Numerator" xml:space="preserve">
+    <value>Numerator</value>
+  </data>
+  <data name="NumeratorDenominator" xml:space="preserve">
+    <value>Numerator / denominator</value>
+  </data>
+  <data name="OptionNotAllowed" xml:space="preserve">
+    <value>This option is not allowed in this mode or stream: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="OptionNotAllowedInContext" xml:space="preserve">
+    <value>This option is not allowed in {0}: {1}</value>
+    <comment>{0} は診断対象のモードまたはストリーム、{1} はオプション。英語の文言でも元の診断対象が分かるようにする。</comment>
+  </data>
+  <data name="OptionalIntegerRange" xml:space="preserve">
+    <value>Enter an integer from {0} to {1}, or leave blank for the encoder default.</value>
+    <comment>各言語で同じ書式項目（{0}、{1}）を使う。</comment>
+  </data>
+  <data name="OutputPeakNit" xml:space="preserve">
+    <value>Target peak luminance (nit)</value>
+  </data>
+  <data name="PixelFormat" xml:space="preserve">
+    <value>Pixel format</value>
+  </data>
+  <data name="PixelLabelRGB" xml:space="preserve">
+    <value>RGB</value>
+  </data>
+  <data name="PixelLabelYUV420" xml:space="preserve">
+    <value>YUV 4:2:0</value>
+  </data>
+  <data name="PixelLabelYUV422" xml:space="preserve">
+    <value>YUV 4:2:2</value>
+  </data>
+  <data name="PixelLabelYUV444" xml:space="preserve">
+    <value>YUV 4:4:4</value>
+  </data>
+  <data name="Preset" xml:space="preserve">
+    <value>Preset</value>
+  </data>
+  <data name="PresetH264" xml:space="preserve">
+    <value>H.264</value>
+  </data>
+  <data name="PresetHevc" xml:space="preserve">
+    <value>HEVC Main10</value>
+  </data>
+  <data name="Preview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="PreviousValidPreviewNotice" xml:space="preserve">
+    <value>
+The command previews show the last valid values.</value>
+  </data>
+  <data name="ProfileLabelHDRBT2100HLG" xml:space="preserve">
+    <value>HDR BT.2100 HLG</value>
+  </data>
+  <data name="ProfileLabelHDRBT2100PQ" xml:space="preserve">
+    <value>HDR BT.2100 PQ</value>
+  </data>
+  <data name="ProfileLabelSDRBT2020" xml:space="preserve">
+    <value>SDR BT.2020</value>
+  </data>
+  <data name="ProfileLabelSDRBT709" xml:space="preserve">
+    <value>SDR BT.709</value>
+  </data>
+  <data name="ProfileLabelSDRsRGB" xml:space="preserve">
+    <value>SDR sRGB</value>
+  </data>
+  <data name="QPFixedQuantizationStrength" xml:space="preserve">
+    <value>QP (fixed quantization strength)</value>
+  </data>
+  <data name="Quality" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="QualityMode" xml:space="preserve">
+    <value>Quality ({0})</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="QualityValue" xml:space="preserve">
+    <value>Quality ({0}, lower is better)</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="Range" xml:space="preserve">
+    <value>Signal range</value>
+  </data>
+  <data name="RateControl" xml:space="preserve">
+    <value>Rate control</value>
+  </data>
+  <data name="RedX" xml:space="preserve">
+    <value>Red x</value>
+  </data>
+  <data name="RedXY" xml:space="preserve">
+    <value>Red (x, y)</value>
+  </data>
+  <data name="RedY" xml:space="preserve">
+    <value>Red y</value>
+  </data>
+  <data name="Resolution" xml:space="preserve">
+    <value>Resolution</value>
+  </data>
+  <data name="SDRReferenceWhiteNit" xml:space="preserve">
+    <value>SDR reference white (nit)</value>
+  </data>
+  <data name="SampleRate" xml:space="preserve">
+    <value>Audio sampling rate</value>
+  </data>
+  <data name="SampleRateHz" xml:space="preserve">
+    <value>{0} Hz</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="SavePreset" xml:space="preserve">
+    <value>Save preset</value>
+  </data>
+  <data name="SelectAPreset" xml:space="preserve">
+    <value>Select a preset.</value>
+  </data>
+  <data name="SelectASavedPreset" xml:space="preserve">
+    <value>Select a saved preset.</value>
+  </data>
+  <data name="SelectTheFolderContainingFfmpegExe" xml:space="preserve">
+    <value>Select the folder containing ffmpeg.exe.</value>
+  </data>
+  <data name="SetStaticHDRMetadata" xml:space="preserve">
+    <value>Set static HDR metadata</value>
+  </data>
+  <data name="SettingsMode" xml:space="preserve">
+    <value>Settings mode</value>
+  </data>
+  <data name="Software" xml:space="preserve">
+    <value>Software</value>
+  </data>
+  <data name="SpecifyBitrateInWholeBitsPerSecond" xml:space="preserve">
+    <value>Specify bitrate in whole bits per second.</value>
+  </data>
+  <data name="SpecifyWholeBits" xml:space="preserve">
+    <value>Specify whole bits.</value>
+  </data>
+  <data name="Speed" xml:space="preserve">
+    <value>Speed</value>
+  </data>
+  <data name="SpeedCompressionPreset" xml:space="preserve">
+    <value>Speed / compression preset</value>
+  </data>
+  <data name="SpeedP1" xml:space="preserve">
+    <value>P1 fastest</value>
+  </data>
+  <data name="SpeedP7" xml:space="preserve">
+    <value>P7 best compression</value>
+  </data>
+  <data name="Stereo" xml:space="preserve">
+    <value>Stereo</value>
+  </data>
+  <data name="TPDFTriangular" xml:space="preserve">
+    <value>TPDF (triangular)</value>
+  </data>
+  <data name="TargetBitrateMbps" xml:space="preserve">
+    <value>Target bitrate (Mbps)</value>
+  </data>
+  <data name="ThatPresetAlreadyExistsChooseAnotherName" xml:space="preserve">
+    <value>That preset already exists. Choose another name.</value>
+  </data>
+  <data name="ToneMapping" xml:space="preserve">
+    <value>Tone mapping</value>
+  </data>
+  <data name="UnsupportedContainer" xml:space="preserve">
+    <value>Unsupported file format: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="UnsupportedPixelFormat" xml:space="preserve">
+    <value>Unsupported pixel format: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="UnsupportedVideoEncoder" xml:space="preserve">
+    <value>Unsupported video encoder: {0}</value>
+    <comment>各言語で同じ書式項目（{0}）を使う。</comment>
+  </data>
+  <data name="VBVBuffer" xml:space="preserve">
+    <value>VBV buffer</value>
+  </data>
+  <data name="VBVSizeMbit" xml:space="preserve">
+    <value>VBV size (Mbit)</value>
+  </data>
+  <data name="Value16BitInteger" xml:space="preserve">
+    <value>16-bit integer</value>
+  </data>
+  <data name="Value24BitInteger" xml:space="preserve">
+    <value>24-bit integer</value>
+  </data>
+  <data name="Value32BitFloat" xml:space="preserve">
+    <value>32-bit float</value>
+  </data>
+  <data name="VariableBitrateVBR" xml:space="preserve">
+    <value>Variable bitrate (VBR)</value>
+  </data>
+  <data name="VideoBitrateMbps" xml:space="preserve">
+    <value>Video bitrate (Mbps)</value>
+  </data>
+  <data name="VideoCodec" xml:space="preserve">
+    <value>Video codec</value>
+  </data>
+  <data name="VideoCommand" xml:space="preserve">
+    <value>Video command</value>
+  </data>
+  <data name="VideoCommandHelp" xml:space="preserve">
+    <value>GUI additions: -x265-params (cannot override GOP/B-frames), -movflags. Commands only: -c:v, -pix_fmt, -color_range, -s, -r, -crf/-cq/-global_quality/--cm-qp, --cm-rate-control crf|icq|cq|cqp|abr|vbr|cbr, -b:v, -maxrate, -bufsize (bits), -g, -bf, --cm-speed. Writer options: --cm-color-space project|sdr-bt709|sdr-bt2020|srgb|hdr-bt2100-pq|hdr-bt2100-hlg, --cm-reference-white, --cm-target-peak, --cm-tone clip|auto, --cm-gamut clip, --cm-mastering Rx,Ry,Gx,Gy,Bx,By,Wx,Wy,minNits,maxNits, --cm-max-cll MaxCLL,MaxFALL. Disable video: -vn. Omitted values use defaults; size, FPS and color space match the project.</value>
+  </data>
+  <data name="VideoCommandPreview" xml:space="preserve">
+    <value>Video command preview</value>
+  </data>
+  <data name="VideoCommandPreviewHelp" xml:space="preserve">
+    <value>Output options used for video encoding. The internal intermediate file is MP4. The audio preview also shows the final container.</value>
+  </data>
+  <data name="VideoSettings" xml:space="preserve">
+    <value>Video settings</value>
+  </data>
+  <data name="WhiteX" xml:space="preserve">
+    <value>White x</value>
+  </data>
+  <data name="WhiteXY" xml:space="preserve">
+    <value>White (x, y)</value>
+  </data>
+  <data name="WhiteY" xml:space="preserve">
+    <value>White y</value>
+  </data>
+  <data name="WidthHeightPx" xml:space="preserve">
+    <value>Width × height (px)</value>
+  </data>
+  <data name="WidthPx" xml:space="preserve">
+    <value>Width (px)</value>
+  </data>
+  <data name="PluginName" xml:space="preserve"><value>Color Management FFmpeg Output</value></data>
+  <data name="OutputColorSpace" xml:space="preserve"><value>Output color space</value></data>
+  <data name="MatchProjectValue" xml:space="preserve"><value>Match project ({0})</value></data>
+  <data name="PixelFormatHelp" xml:space="preserve"><value>Select the pixel format for the chosen bit depth.</value></data>
+  <data name="ProjectColorPreviewUnavailable" xml:space="preserve"><value>Project color and video commands are shown when the color management adapter is connected. You can edit and save the ordinary settings.</value></data>
+  <data name="ErrorOutputDimensionsOutOfRange" xml:space="preserve"><value>Output dimensions must be between 1 and 16384 pixels per side.</value></data>
+  <data name="FrameRateValue" xml:space="preserve"><value>{0} fps</value></data>
+  <data name="WriterConnectionNotReady" xml:space="preserve"><value>The color management Writer connection is not ready.</value></data>
+</root>
