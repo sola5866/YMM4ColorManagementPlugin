@@ -84,7 +84,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
 
                         return false;
                     }
-                    if (image is not ITrustedOriginalImageLease)
+                    if (!TryAcceptOwnership(image, request))
                     {
                         var copied = SnapshotOriginal(description, samples, alpha, request.CpuMemory);
                         var previous = image;
@@ -108,7 +108,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
                     bool Current() => held?.IsCurrent == true && !request.Cancellation.IsCancellationRequested;
                 }
                 catch (OperationCanceledException) { reason = "image-source-cancelled"; return false; }
-                catch (OriginalImageRequiresStandardWicException error)
+                catch (OriginalImageRequiresStandardDecoderException error)
                 {
                     reason = StandardWicRequiredPrefix + error.Message;
                     return false;
@@ -118,6 +118,25 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
             }
             return false;
         }
+        internal static bool TryAcceptOwnership(IOriginalImageLease image, OriginalImageReadRequest request)
+            => image is OwnedOriginalImage owned && owned.TryAccept(request);
+
+        internal static IOriginalImageLease OwnOriginal(OriginalImageReadRequest request,
+            OriginalImageDescription description, ushort[] samples, ushort[] alpha)
+        {
+            ValidateOriginal(description, samples, alpha);
+            var claim = request.CpuMemory?.Reserve(checked((samples.Length + (long)alpha.Length) * 2L + description.SourceColor.IccByteLength),
+                "original-provider-storage", alreadyAllocated: true);
+            try
+            {
+                var owned = new OwnedOriginalImage(request, description, samples, alpha, claim);
+                claim?.Commit();
+                claim = null;
+                return owned;
+            }
+            finally { claim?.Dispose(); }
+        }
+
         internal static IOriginalImageLease SnapshotOriginal(OriginalImageDescription description, ReadOnlyMemory<ushort> samples,
             ReadOnlyMemory<ushort> alpha, ICpuResourceMemoryBudget? memory)
         {
@@ -126,7 +145,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
                 "original-provider-snapshot");
             try
             {
-                var copied = new CopiedOriginalImage(description, samples.ToArray(), alpha.ToArray(), budget);
+                var copied = new OwnedOriginalImage(null, description, samples.ToArray(), alpha.ToArray(), budget);
                 budget?.Commit();
                 budget = null;
                 return copied;
@@ -137,10 +156,11 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
         private static void ValidateOriginal(OriginalImageDescription d, ReadOnlyMemory<ushort> samples, ReadOnlyMemory<ushort> alpha)
         {
             var pixels = checked((long)d.Width * d.Height);
-            if (d.Width < 1 || d.Height < 1 || pixels * 4 > Array.MaxLength || samples.Length != pixels * 4
+            if (d.Width < 1 || d.Height < 1 || pixels > Array.MaxLength / 4 || samples.Length != pixels * 4
                 || d.SampleDepth is not (8 or 16) || d.OriginalIndexDepth is not (0 or 1 or 2 or 4 or 8)
                 || !Enum.IsDefined(d.Model) || !Enum.IsDefined(d.SampleAlpha) || !Enum.IsDefined(d.OriginalAlpha) || d.SourceColor is null
                 || d.AcquisitionId == Guid.Empty
+                || d.Dpi is { } dpi && (!float.IsFinite(dpi.X) || !float.IsFinite(dpi.Y) || dpi.X <= 0 || dpi.Y <= 0)
                 || d.Model == ImageDeviceColorModel.Rgb && !alpha.IsEmpty
                 || d.Model == ImageDeviceColorModel.Cmyk && (alpha.Length != 0 && alpha.Length != pixels || d.SampleAlpha == AlphaMode.Premultiplied
                     || (alpha.IsEmpty ? d.SampleAlpha != AlphaMode.Opaque : d.SampleAlpha != AlphaMode.Straight))
@@ -149,14 +169,18 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
                 throw new ArgumentException("original-image-storage-invalid");
             }
         }
-        private sealed class CopiedOriginalImage(OriginalImageDescription description, ushort[] samples, ushort[] alpha,
+        private sealed class OwnedOriginalImage(OriginalImageReadRequest? request, OriginalImageDescription description, ushort[] samples, ushort[] alpha,
             ICpuResourceMemoryAllocation? claim) : IOriginalImageLease
         {
+            // 受け取りは同じ要求で一度だけ行う。受け取り後は要求や取消元を画像に保持しない。
+            internal bool TryAccept(OriginalImageReadRequest expected)
+                => ReferenceEquals(Interlocked.CompareExchange(ref request, null, expected), expected);
             public OriginalImageDescription Description => description;
             public ReadOnlyMemory<ushort> Samples => samples;
             public ReadOnlyMemory<ushort> SeparateAlpha => alpha;
             public void Dispose()
             {
+                Interlocked.Exchange(ref request, null);
                 samples = [];
                 alpha = [];
                 Interlocked.Exchange(ref claim, null)?.Dispose();

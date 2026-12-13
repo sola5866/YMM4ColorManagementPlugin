@@ -43,8 +43,8 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
         /// <summary>
         /// 透明出力を公開します。ネイティブソースが引き続き画像を公開する場合は、その識別情報を渡します。
         /// </summary>
-        public static GeneratedRgbSourceOutput Empty(long revision, IGeneratedRgbImageIdentity? imageIdentity = null)
-            => new(revision, imageIdentity, null, true);
+        public static GeneratedRgbSourceOutput Empty(long revision, IGeneratedRgbImageIdentity? imageIdentity = null, bool suppressEffects = false)
+            => new(revision, imageIdentity, null, true) { SuppressEffects = suppressEffects };
 
         /// <summary>ソースのインスタンスの生存期間全体で、常に増加する正のカウンターです。</summary>
         public long Revision
@@ -70,5 +70,9 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
         {
             get;
         }
+
+        internal ColorImageInfo? ImageInfo { get; init; }
+
+        internal bool SuppressEffects { get; init; }
     }
 }

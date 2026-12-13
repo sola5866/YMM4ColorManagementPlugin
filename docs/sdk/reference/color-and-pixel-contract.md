@@ -15,12 +15,14 @@
 
 ## 色定義と画素を一緒に扱う
 
-公開 SDK の `ColorManagedFrame.Color` は、実際の画素に対応する色定義を保持します。
+グラフと所有面の `Info.ImageInfo` が、画素に対応する色とアルファの意味を表します。`Color` は不明な場合に `null` になります。`Origin` で既知の定義、仮定した定義、定義不明を判別できます。
 
 - **数値 RGB（`RgbFrameColor`）**: 原色・伝達関数・輝度の定義を持ちます。
 - **RGB ICC（`IccRgbFrameColor`）**: ICC プロファイルと基準白を持ちます。
 
-色定義と更新 ID はフレーム発行前に確定し、同じ画素を別の利用側へ貸し出す際もそのまま引き継がれます。画素の解釈を上書き・変更する処理では、明示した入力定義を使います。
+色定義と更新 ID は発行前に確定します。`Precision` はグラフが保証する描画精度、`ToneOutputPeakNits` はトーンマッピング後のピークです。どちらも不明なら `null` です。格納した画素形式と物理画素数は GPU 面や CPU ビットマップの `Description` で確認します。
+
+Direct2D のグラフは乗算済みまたは不透明な画像を扱います。アルファが 0 の RGB まで保持するストレートの生画素は、該当する形式の所有面を `Materialize` または `RenderBitmap` に直接渡して扱います。
 
 ### 入力から表示までの色変換のタイミング
 
@@ -75,4 +77,4 @@ $$q = \frac{L}{P}, \qquad s = q \cdot \bigl(w \cdot |q|\bigr)^{1/\gamma - 1}$$
 - **定義・実装ソース**:
   - [pq.json](../../../src/YMM4ColorManagementPlugin/ColorModel/Presets/v1/transfers/pq.json)（PQ の定義）
   - [hlg.json](../../../src/YMM4ColorManagementPlugin/ColorModel/Presets/v1/transfers/hlg.json)（HLG の定義）
-  - [ScalarEncodingHlsl.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/ShaderGeneration/ScalarEncodingHlsl.cs)（GPU の HDR 変換）
+  - [ScalarEncodingHlsl.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/ScalarEncodingHlsl.cs)（GPU の HDR 変換）

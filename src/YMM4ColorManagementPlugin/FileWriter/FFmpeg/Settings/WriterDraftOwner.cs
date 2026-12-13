@@ -117,7 +117,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             var job = FFmpegWriterJob.ReadCommandLine(Environment.GetCommandLineArgs(), outputPath, input);
             if (job is not null)
             {
-                return new(job.OutputPath, job.Input, job.Options);
+                return new(job);
             }
 
             Action? finalize;
@@ -135,9 +135,27 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                     throw new InvalidOperationException(error);
                 }
 
-                return new(Path.GetFullPath(outputPath), input, FFmpegWriterExecutionOptions.Capture(WriterFfmpegRuntime.Resolve(current ?? settings.Read())));
+                return CaptureDraft(outputPath, input, current ?? settings.Read());
             }
         }
+
+        internal static WriterFactoryOptions CaptureDraft(string outputPath, WriterInputVideoInfo input, WriterConfiguration draft)
+        {
+            var origin = string.IsNullOrWhiteSpace(draft.FfmpegPath)
+                ? WriterExecutionOrigin.DefaultExecutable : WriterExecutionOrigin.ExplicitExecutable;
+            if (draft.CommandOnly)
+            {
+                origin |= WriterExecutionOrigin.CommandOnly;
+            }
+            if (draft.VideoOptions.Length != 0 || draft.AudioOptions.Length != 0 || draft.ContainerOptions.Length != 0)
+            {
+                origin |= WriterExecutionOrigin.AdditionalArguments;
+            }
+
+            var options = FFmpegWriterExecutionOptions.Capture(WriterFfmpegRuntime.Resolve(draft));
+            return new(Path.GetFullPath(outputPath), input, options, origin);
+        }
+
         public void Dispose()
         {
             lock (gate)

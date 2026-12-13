@@ -18,6 +18,8 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileReads
     internal sealed class StockOriginalFileReader(HostComposition host, StockBitmapProvenance bitmapProvenance, IImageFileSource selected,
         IGraphicsDevicesAndContext devices, ID2D1Bitmap bitmap, string path) : IColorManagedImageFileReader
     {
+        // 取得後に受付が閉じても、接続時に使えた ICC 変換は完了させる。
+        private readonly bool canConvertIcc = host.Api?.Transform is not null;
         private DirectXCompletedOriginalImage? original;
         private ResolvedRgbColor? color;
 
@@ -34,6 +36,11 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileReads
                 };
                 using var read = bitmapProvenance.BorrowOriginal(selected, devices, host.Registry,
                     host.Registry.CaptureSnapshot(), request);
+                if (!canConvertIcc && read.Description.SourceColor.Kind == OriginalImageColorKind.EmbeddedIcc)
+                {
+                    throw new NotSupportedException("feature-disabled");
+                }
+
                 using var factory = new DirectXImageFrameFactory(context);
                 using var prepared = bitmapProvenance.TakePreparedOriginal(bitmap);
                 using var identity = new DirectXFrameIdentityOwner(context);

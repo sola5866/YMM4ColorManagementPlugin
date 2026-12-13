@@ -1,7 +1,4 @@
 using Newtonsoft.Json;
-#if !UNIFIED_PREVIEW
-using YMM4ColorManagementPlugin.PluginApi.Preview;
-#endif
 
 using YMM4ColorManagementPlugin.Preview.Planning.ToneMapping;
 
@@ -57,9 +54,5 @@ namespace YMM4ColorManagementPlugin.Preview.Settings
             normalized = new(method!, peak);
             return true;
         }
-#if !UNIFIED_PREVIEW
-        internal static PreviewToneMappingState FromSnapshot(PreviewToneMappingSnapshot value) =>
-            new(value.Settings.Method, value.Settings.DisplayPeakLuminanceNits, value.Generation);
-#endif
     }
 }

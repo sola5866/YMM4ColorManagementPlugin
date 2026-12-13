@@ -11,38 +11,23 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
         private CstSettingsDocument.InputDocument Input => settings.Input!;
         private CstSettingsDocument.OutputDocument Output => settings.Output!;
         private CstSettingsDocument.ToneDocument Tone => settings.ToneMapping!;
-        private bool InheritInput => Input.Mode == "Automatic";
-        private bool TimelineOutput => Output.Target == "TimelineColorSpace";
-        private bool AutomaticTone => Tone.Method switch
+        internal bool InheritInput => Input.Mode == "Automatic";
+        internal bool TimelineOutput => Output.Target == "TimelineColorSpace";
+        internal bool AutomaticTone => Tone.Method switch
         {
             nameof(ColorSpaceTransformToneMappingMode.Clip) => Tone.RgbClip!.Automatic!.Value,
             nameof(ColorSpaceTransformToneMappingMode.Mobius) => Tone.Mobius!.Automatic!.Value,
             _ => false,
         };
 
-        internal object? Resolve(string operation) => operation switch
-        {
-            "routes" => (InheritInput, TimelineOutput, AutomaticTone, MapsAreSupported),
-            "scene-placement" => (Func<double?, double?, CstScenePlacement?>)PlaceScene,
-            "input-encoding" => (Func<CstInputFacts, CstScenePlacement?, CstInputEncoding>)ChooseInput,
-            "input-white" => (Func<CstInputFacts, double?>)ResolveInputWhite,
-            "input-peak" => (Func<CstInputFacts, CstScenePlacement?, double>)ResolveInputPeak,
-            "input-pq-peak" => (Func<double?, double>)ResolvePqPeak,
-            "output-encoding" => (Func<double, double?, CstOutputEncoding>)ChooseOutput,
-            "output-peak" => (Func<CstOutputFacts, double>)ResolveOutputPeak,
-            "manual-tone" => (Func<CstPreparedTone?>)ChooseManualTone,
-            "automatic-tone" => (Func<Func<double>, Func<double>, CstPreparedTone>)ChooseAutomaticTone,
-            "gamut" => (Func<CstPreparedTone?, (int Mode, double StartPercent, float RelativePeak)?>)ChooseGamut,
-            "lut" => CstToneLutPlan.Choose(Tone.Method!),
-            _ => null,
-        };
+        internal string? Lut => CstToneLutPlan.Choose(Tone.Method!);
 
-        private bool MapsAreSupported
+        internal bool MapsAreSupported
             => settings.UnresolvedMappingId is null &&
             Enum.TryParse<ColorSpaceTransformToneMappingMode>(Tone.Method, out var tone) && Enum.IsDefined(tone)
             && Enum.TryParse<ColorSpaceTransformGamutMappingMode>(settings.GamutMapping!.Method, out var gamut) && Enum.IsDefined(gamut);
 
-        private CstScenePlacement? PlaceScene(double? inputWhite, double? placementWhite)
+        internal CstScenePlacement? PlaceScene(double? inputWhite, double? placementWhite)
         {
             if (InheritInput || !CstColorDefinitions.HasRole(Input.TransferId!, CstTransferRole.Scene))
             {
@@ -61,7 +46,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             return (whiteNits, whiteNits / basis.White, basis.Peak * whiteNits / basis.White);
         }
 
-        private CstInputEncoding ChooseInput(CstInputFacts facts, CstScenePlacement? scene)
+        internal CstInputEncoding ChooseInput(CstInputFacts facts, CstScenePlacement? scene)
         {
             var gamut = Input.GamutId!;
             var transfer = Input.TransferId!;
@@ -88,11 +73,11 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             }
 
             var white = CstColorDefinitions.HasRole(transfer, CstTransferRole.Linear)
-                ? Input.LinearUnitNits!.Value : ResolveInputWhite(facts) ?? throw new ArgumentException("cst-auto-peak-unavailable");
+                ? Input.LinearUnitNits!.Value : InputWhite(facts) ?? throw new ArgumentException("cst-auto-peak-unavailable");
             return (gamut, transfer, gamma, false, white, white, null, null);
         }
 
-        private double? ResolveInputWhite(CstInputFacts facts)
+        internal double? InputWhite(CstInputFacts facts)
         {
             if (InheritInput)
             {
@@ -104,7 +89,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
                 : Input.ReferenceWhiteNits;
         }
 
-        private double ResolveInputPeak(CstInputFacts facts, CstScenePlacement? scene)
+        internal double InputPeak(CstInputFacts facts, CstScenePlacement? scene)
         {
             var transfer = InheritInput ? facts.Transfer : Input.TransferId;
             if (scene is { } placement)
@@ -114,7 +99,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             // PQ のマッピング基準は、絶対符号値を復号する 10000 nit の尺度と別に扱う。
             if (transfer == "pq")
             {
-                return ResolvePqPeak(facts.SourcePeakNits);
+                return InputPqPeak(facts.SourcePeakNits);
             }
 
             if (!InheritInput)
@@ -134,17 +119,17 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
                 var nominalPeak = facts.NominalPeakNits ?? throw new ArgumentException("cst-auto-peak-unavailable");
                 return facts.HlgPeakNits ?? nominalPeak;
             }
-            return ResolveInputWhite(facts) ?? throw new ArgumentException("cst-auto-peak-unavailable");
+            return InputWhite(facts) ?? throw new ArgumentException("cst-auto-peak-unavailable");
         }
 
-        private double ResolvePqPeak(double? sourcePeakNits)
+        internal double InputPqPeak(double? sourcePeakNits)
             => InheritInput || Input.PqPeakSource == nameof(CstInputPeakSource.Metadata)
                 ? sourcePeakNits ?? 1000 : Input.PqPeakNits!.Value;
 
-        private CstOutputEncoding ChooseOutput(double referenceWhiteNits, double? projectWhiteNits)
+        internal CstOutputEncoding ChooseOutput(double referenceWhiteNits, double? projectWhiteNits)
             => CstOutputChoice.Resolve(Output, referenceWhiteNits, projectWhiteNits);
 
-        private double ResolveOutputPeak(CstOutputFacts facts)
+        internal double OutputPeak(CstOutputFacts facts)
         {
             if (TimelineOutput && facts.Transfer is "pq" or "hlg")
             {
@@ -161,7 +146,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             return facts.Transfer == "hlg" ? facts.NominalPeakNits : facts.ReferenceWhiteNits;
         }
 
-        private CstPreparedTone? ChooseManualTone()
+        internal CstToneRequest? ManualRequest()
         {
             if (AutomaticTone)
             {
@@ -170,7 +155,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
 
             if (Tone.Method == nameof(ColorSpaceTransformToneMappingMode.Clip))
             {
-                return Coefficients(MobiusToneMappingPlan.CreateRgbClip(Tone.RgbClip!.LuminanceNits!.Value));
+                return (null, Tone.RgbClip!.LuminanceNits!.Value, 0, 1, 100);
             }
 
             if (Tone.Method != nameof(ColorSpaceTransformToneMappingMode.Mobius))
@@ -179,21 +164,20 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             }
 
             var mobius = Tone.Mobius!;
-            return Coefficients(MobiusToneMappingPlan.Create(mobius.InputPeakNits!.Value,
-                mobius.OutputPeakNits!.Value, mobius.KneeNits!.Value, mobius.ExposureScale!.Value, mobius.ChannelMixPercent!.Value / 100));
+            return (mobius.InputPeakNits!.Value, mobius.OutputPeakNits!.Value, mobius.KneeNits!.Value,
+                mobius.ExposureScale!.Value, mobius.ChannelMixPercent!.Value);
         }
 
-        private CstPreparedTone ChooseAutomaticTone(Func<double> readOutputPeak, Func<double> readInputPeak)
+        internal CstToneRequest AutomaticRequest(Func<double> readOutputPeak, Func<double> readInputPeak)
         {
             var outputPeak = readOutputPeak();
             // 黒への先行クリップでは入力ピークが未観測でも出力を確定できる。
-            var result = Tone.Method == nameof(ColorSpaceTransformToneMappingMode.Clip) || outputPeak == 0
-                ? MobiusToneMappingPlan.CreateRgbClip(outputPeak)
-                : MobiusToneMappingPlan.Create(readInputPeak(), outputPeak, outputPeak * .5, 1, 0);
-            return Coefficients(result);
+            return Tone.Method == nameof(ColorSpaceTransformToneMappingMode.Clip) || outputPeak == 0
+                ? (null, outputPeak, 0, 1, 100)
+                : (readInputPeak(), outputPeak, outputPeak * .5, 1, 0);
         }
 
-        private (int Mode, double StartPercent, float RelativePeak)? ChooseGamut(CstPreparedTone? tone)
+        internal (int Mode, double StartPercent, float RelativePeak)? Gamut(CstPreparedTone? tone)
         {
             var settingsValue = settings.GamutMapping!;
             if (!Enum.TryParse<ColorSpaceTransformGamutMappingMode>(settingsValue.Method, out var mode) || !Enum.IsDefined(mode))
@@ -209,7 +193,49 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             return ((int)mode, settingsValue.CompressionStartPercent!.Value, tone is { Mode: not 0 } active ? active.Output : 0);
         }
 
-        private static CstPreparedTone Coefficients(MobiusToneMappingPlan tone)
-            => (tone.Peak, tone.Output, tone.Knee, tone.Scale, tone.Coefficient, tone.ChannelMix, tone.Mode);
+        private static T Choice<T>(string? value) where T : struct, Enum => Enum.TryParse<T>(value, out var parsed) ? parsed : throw new ArgumentException("cst-snapshot-choice");
+        internal double InputWhiteNits => settings.Input!.ReferenceWhiteNits!.Value;
+        internal double InputHlgPeakNits => settings.Input!.HlgPeakNits!.Value;
+        internal double InputHlgSystemGamma => settings.Input!.HlgSystemGamma!.Value;
+        internal double InputPqPeakNits => settings.Input!.PqPeakNits!.Value;
+        internal double OutputPqPeakNits => settings.Output!.PqPeakNits!.Value;
+        internal string SourceGamutId => settings.Input!.GamutId!;
+        internal string SourceTransferId => settings.Input!.TransferId!;
+        internal double SourceGamma => settings.Input!.Gamma!.Value;
+        internal string DestinationGamutId => settings.Output!.GamutId!;
+        internal string DestinationTransferId => settings.Output!.TransferId!;
+        internal double DestinationGamma => settings.Output!.Gamma!.Value;
+        internal double GamutCompressionStartPercent => settings.GamutMapping!.CompressionStartPercent!.Value;
+        internal double ToneInputPeakNits => settings.ToneMapping!.Mobius!.InputPeakNits!.Value;
+        internal double ToneOutputPeakNits => settings.ToneMapping!.Mobius!.OutputPeakNits!.Value;
+        internal double ClippingLuminanceNits => settings.ToneMapping!.RgbClip!.LuminanceNits!.Value;
+        internal double ToneKneeNits => settings.ToneMapping!.Mobius!.KneeNits!.Value;
+        internal double ToneScale => settings.ToneMapping!.Mobius!.ExposureScale!.Value;
+        internal double ToneChannelMixPercent => settings.ToneMapping!.Mobius!.ChannelMixPercent!.Value;
+        internal bool MobiusAutomatic => settings.ToneMapping!.Mobius!.Automatic!.Value;
+        internal bool RgbClipAutomatic => settings.ToneMapping!.RgbClip!.Automatic!.Value;
+        internal double OutputWhiteNits => settings.Output!.ReferenceWhiteNits!.Value;
+        internal double OutputHlgPeakNits => settings.Output!.HlgPeakNits!.Value;
+        internal double OutputHlgSystemGamma => settings.Output!.HlgSystemGamma!.Value;
+        internal double InputLinearUnitNits => settings.Input!.LinearUnitNits!.Value;
+        internal double OutputLinearUnitNits => settings.Output!.LinearUnitNits!.Value;
+        internal double SceneWhiteNits => settings.Input!.SceneWhiteNits!.Value;
+        internal ColorSpaceTransformToneMappingMode ToneMapping => Choice<ColorSpaceTransformToneMappingMode>(settings.ToneMapping!.Method);
+        internal ColorSpaceTransformGamutMappingMode GamutMapping => Choice<ColorSpaceTransformGamutMappingMode>(settings.GamutMapping!.Method);
+        internal CstInputPeakSource InputPqPeakSource => Choice<CstInputPeakSource>(settings.Input!.PqPeakSource);
+        internal CstOutputPeakSource OutputPqPeakSource => Choice<CstOutputPeakSource>(settings.Output!.PqPeakSource);
+        internal CstWhiteLuminanceMode InputWhiteMode => Choice<CstWhiteLuminanceMode>(settings.Input!.ReferenceWhiteMode);
+        internal CstWhiteLuminanceMode OutputWhiteMode => Choice<CstWhiteLuminanceMode>(settings.Output!.ReferenceWhiteMode);
+        internal CstHlgGammaMode InputHlgGammaMode => Choice<CstHlgGammaMode>(settings.Input!.HlgSystemGammaMode);
+        internal CstHlgGammaMode OutputHlgGammaMode => Choice<CstHlgGammaMode>(settings.Output!.HlgSystemGammaMode);
+        internal CstWhiteLuminanceMode SceneWhiteMode => Choice<CstWhiteLuminanceMode>(settings.Input!.SceneWhiteMode);
+        internal bool UseAutomaticInputColor => InheritInput;
+        internal CstOutputTarget OutputTarget => TimelineOutput ? CstOutputTarget.Timeline : CstOutputTarget.Explicit;
+        internal bool UseProjectPqPeak => OutputPqPeakSource == CstOutputPeakSource.Project;
+        internal bool UseSourceTonePeak => InputPqPeakSource == CstInputPeakSource.Metadata;
+        internal bool EnableToneMapping => ToneMapping != ColorSpaceTransformToneMappingMode.None;
+        internal bool UseAutomaticToneMapping => AutomaticTone;
+        internal double ToneExposure => Math.Log2(ToneScale);
+        internal double ToneHighlightSaturation => 100 - ToneChannelMixPercent;
     }
 }

@@ -7,7 +7,7 @@ using YMM4ColorManagementPlugin.PluginApi.Color;
 
 namespace YMM4ColorManagementPlugin.ColorModel.Presets
 {
-    /// <summary>埋め込みの v1 色定義と、それらから生成する定義を初回に検証し、不変カタログを返します。</summary>
+    /// <summary>ビルド時に検証した v1 色定義から、不変カタログを構築します。</summary>
     internal static class SharedColorPresetCatalog
     {
         private const string ResourcePrefix = "YMM4ColorManagementPlugin.ColorModel.Presets.v1.";
@@ -21,13 +21,45 @@ namespace YMM4ColorManagementPlugin.ColorModel.Presets
         internal static bool SupportsHlg(string gamutId)
             => GetBuiltIn().Documents.ContainsKey(BuiltInEncodingDefinitions.HlgOotfOperation + "-" + gamutId);
 
+        // 固定ガンマには編集項目を設けない。旧設定に保存された同じ指数は引き続き受け付ける。
+        internal static double? ResolveParameters(TransferDefinition transfer, IReadOnlyDictionary<string, double>? parameters)
+        {
+            var gamma = transfer.FixedGamma ?? transfer.Parameters.GetValueOrDefault("gamma")?.Default;
+            if (parameters is not null)
+            {
+                foreach (var (name, value) in parameters)
+                {
+                    if (name != "gamma" || gamma is null)
+                    {
+                        throw ColorEncodingCompiler.Error("parameter-unknown:" + name);
+                    }
+
+                    if (transfer.FixedGamma is { } fixedGamma ? value != fixedGamma :
+                        value < transfer.Parameters[name].Minimum || value > transfer.Parameters[name].Maximum)
+                    {
+                        throw ColorEncodingCompiler.Error("parameter-range:" + name);
+                    }
+
+                    gamma = value;
+                }
+            }
+
+            if (gamma is { } exponent)
+            {
+                ScalarEncodingPreparation.PositiveFloat(exponent);
+                ScalarEncodingPreparation.PositiveFloat(1 / exponent);
+            }
+
+            return gamma;
+        }
+
         private static (ColorDefinitionCatalog Catalog, BuiltInEncodingDefinitions Encodings) LoadEmbedded()
         {
             var assembly = typeof(SharedColorPresetCatalog).Assembly;
             var resources = assembly.GetManifestResourceNames()
                 .Where(name => name.StartsWith(ResourcePrefix, StringComparison.Ordinal)
                     && name.EndsWith(".json", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
-            return Load(resources.Select(ReadResource));
+            return CreateCatalog(resources.Select(ReadResource));
 
             string ReadResource(string resource)
             {
@@ -38,26 +70,25 @@ namespace YMM4ColorManagementPlugin.ColorModel.Presets
             }
         }
 
+        // シェーダー生成時に、実行時には使われない定義も含めて検証する。
+        internal static void ValidateBuiltIn() => Validate(GetBuiltIn());
+
         internal static (ColorDefinitionCatalog Catalog, BuiltInEncodingDefinitions Encodings) Load(IEnumerable<string> sources)
+        {
+            var result = CreateCatalog(sources);
+            Validate(result.Catalog);
+            return result;
+        }
+
+        private static (ColorDefinitionCatalog Catalog, BuiltInEncodingDefinitions Encodings) CreateCatalog(IEnumerable<string> sources)
         {
             var documents = new List<ColorDefinitionDocument>();
             bool requiresHlgVector = false;
             foreach (var json in sources)
             {
-                var document = ColorDefinitionDocument.Read(json);
-                var typed = TypedColorDefinition.Read(document);
-                // 既定値で復号式を解析し、符号化式があれば同じ値で解析する。
-                if (typed is TransferDefinition transfer)
-                {
-                    requiresHlgVector |= transfer.RequiredVectorOperation == BuiltInEncodingDefinitions.HlgOotfOperation;
-                    var parameters = transfer.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value.Default, StringComparer.Ordinal);
-                    _ = ScalarExpression.Parse(transfer.Decode, parameters);
-                    if (transfer.Encode is { } encode)
-                    {
-                        _ = ScalarExpression.Parse(encode, parameters);
-                    }
-                }
-                if (typed is CurveTableDefinition)
+                var document = ColorDefinitionDocument.Read(json, out var requiresVector);
+                requiresHlgVector |= requiresVector;
+                if (document.Kind == "curve-table")
                 {
                     throw new InvalidDataException("color-preset-item-table-forbidden");
                 }
@@ -81,14 +112,20 @@ namespace YMM4ColorManagementPlugin.ColorModel.Presets
 
             var encodings = new BuiltInEncodingDefinitions(documents.ToDictionary(document => document.Id, StringComparer.Ordinal));
             var catalog = new ColorDefinitionCatalog(DefinitionScope.Catalog, documents, encodings.FindById);
+            return (catalog, encodings);
+        }
+
+        private static void Validate(ColorDefinitionCatalog catalog)
+        {
             var view = new ColorDefinitionView(catalog);
-            // 単独の JSON の検証を終えた後、一覧全体で依存先の不足や循環を確認する。
-            foreach (var document in documents)
+            foreach (var document in catalog.Documents.Values)
             {
+                if (TypedColorDefinition.Read(document) is TransferDefinition transfer)
+                {
+                    _ = ResolveParameters(transfer, null);
+                }
                 _ = view.ResolveDependencies(document.Reference(DefinitionScope.Catalog));
             }
-
-            return (catalog, encodings);
         }
     }
 }

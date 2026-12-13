@@ -213,14 +213,31 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
             internal ReadOnlyMemory<ushort> SeparateAlpha => Current.SeparateAlpha ?? ReadOnlyMemory<ushort>.Empty;
             internal AlphaMode SampleAlpha => Current.Facts.SourceAlphaMode == AlphaMode.Premultiplied ? AlphaMode.Premultiplied :
                 Current.Facts.ColorModel == ImageDeviceColorModel.Cmyk ? Current.Facts.SourceAlphaMode : AlphaMode.Straight;
-            internal OriginalImagePixels AcquireOriginal(
-                Func<DecodedImageColorFacts, string, (string Route, object? Execute, string? Reason)>? plan = null)
+            // 標準生成と管理描画に同じ配列を渡す。呼び出し側は譲渡後にこの借用を返す。
+            internal PluginApi.FileSource.IOriginalImageLease TransferOriginal(PluginApi.FileSource.OriginalImageReadRequest request)
+            {
+                var storage = Current;
+                var facts = storage.ResolveOriginalFacts();
+                var color = facts.Authority == ImageColorAuthority.AssumedSrgb
+                    ? PluginApi.FileSource.OriginalImageSourceColor.AssumedSrgb
+                    : new PluginApi.FileSource.OriginalImageSourceColor(facts.IccProfile);
+                var description = new PluginApi.FileSource.OriginalImageDescription(Width, Height,
+                    (PluginApi.FileSource.ImageDeviceColorModel)facts.ColorModel, facts.SampleDepth, facts.OriginalIndexDepth,
+                    facts.OriginalGray, (PluginApi.Frames.AlphaMode)SampleAlpha, facts.AcquisitionId, color)
+                {
+                    OriginalAlpha = (PluginApi.Frames.AlphaMode)facts.SourceAlphaMode,
+                    Dpi = facts.Dpi,
+                };
+                return request.TransferOwnership(description, storage.Pixels, storage.SeparateAlpha);
+            }
+
+            internal OriginalImagePixels AcquireOriginal()
             {
                 var facts = Current.ResolveOriginalFacts();
                 var retained = Retain();
                 try
                 {
-                    return new(retained, facts, plan);
+                    return new(retained, facts);
                 }
                 catch { retained.Dispose(); throw; }
             }

@@ -35,15 +35,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
             FrameStamp frame, BindingStamp binding, PixelEncoding description, ColorEncoding encoding,
             ID2D1Image image, ID2D1Image layout, string provenance, RgbColorSemantics? rgb = null, RgbColorDescription? color = null, FrameBounds? emptyGraphBounds = null)
         {
-            ArgumentNullException.ThrowIfNull(identity);
-            ArgumentNullException.ThrowIfNull(context);
-            ArgumentNullException.ThrowIfNull(image);
-            ArgumentNullException.ThrowIfNull(layout);
-            if (!identity.IsCurrent(context))
-            {
-                throw new InvalidOperationException("Initial source context is stale.");
-            }
-
+            ValidateSource(identity, context, image, layout);
             var (drawing, layoutRect) = FrameRasterGeometry.ReadImageBounds(context, image, layout);
             // 明示的に空と確認したグラフには Direct2D の描画範囲がない。
             // その透明画面の論理範囲は、内部のキャプチャー呼び出し側だけが指定できる。
@@ -58,16 +50,46 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
                 provenance = "native-empty-rgb-canvas-input";
             }
             var geometry = new FrameRasterGeometry(drawing, drawing, layoutRect);
+            return AcquireCore(identity, context, frame, binding, description, encoding, image, layout, geometry, provenance, rgb, color);
+        }
+
+        /// <summary>現在の更新中に、この画像から取得してキャプチャー面の準備に使った範囲で入力を発行します。</summary>
+        internal static NativeSourceFrameInput AcquireRgbCapture(DirectXFrameIdentityOwner identity, ID2D1DeviceContext context,
+            FrameStamp frame, BindingStamp binding, PixelEncoding description, ColorEncoding encoding,
+            ID2D1Image image, FrameRasterGeometry geometry, string provenance, RgbColorSemantics rgb, RgbColorDescription color)
+        {
+            ValidateSource(identity, context, image, image);
+            return AcquireCore(identity, context, frame, binding, description, encoding, image, image, geometry, provenance, rgb, color);
+        }
+
+        private static void ValidateSource(DirectXFrameIdentityOwner identity, ID2D1DeviceContext context, ID2D1Image image, ID2D1Image layout)
+        {
+            ArgumentNullException.ThrowIfNull(identity);
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(image);
+            ArgumentNullException.ThrowIfNull(layout);
+            if (!identity.IsCurrent(context))
+            {
+                throw new InvalidOperationException("Initial source context is stale.");
+            }
+        }
+
+        private static NativeSourceFrameInput AcquireCore(DirectXFrameIdentityOwner identity, ID2D1DeviceContext context,
+            FrameStamp frame, BindingStamp binding, PixelEncoding description, ColorEncoding encoding, ID2D1Image image, ID2D1Image layout,
+            FrameRasterGeometry geometry, string provenance, RgbColorSemantics? rgb, RgbColorDescription? color)
+        {
             var acquisition = new Acquisition();
             try
             {
                 acquisition.Payload = identity.Issue(image, layout);
                 var header = rgb is not null ? new ColorFrameInfo(rgb, frame, binding, identity.Stamp, acquisition.Payload.Resource, FrameStage.SourceRgb, description,
-                    PixelFormat.Rgba32Float, ImageTransport.DeferredGraph, DrawPrecision.Float32, null, true, false, false,
-                    drawing, drawing, layoutRect, geometry.RasterBounds, new(geometry.StorageWidth, geometry.StorageHeight), provenance, pixelEncoding: encoding, color: color) :
+                    PixelFormat.Rgba32Float, FrameStorageKind.DeferredGraph, DrawPrecision.Float32, null, true, false, false,
+                    geometry.SemanticBounds, geometry.DrawingBounds, geometry.LayoutBounds, geometry.RasterBounds,
+                    new(geometry.StorageWidth, geometry.StorageHeight), provenance, pixelEncoding: encoding, color: color) :
                     new ColorFrameInfo(frame, binding, identity.Stamp, acquisition.Payload.Resource, FrameStage.DecodedSourceRgb, description,
-                    PixelFormat.Rgba16Float, ImageTransport.DeferredGraph, DrawPrecision.Float16, null, true, false, false,
-                    drawing, drawing, layoutRect, geometry.RasterBounds, new(geometry.StorageWidth, geometry.StorageHeight), provenance, pixelEncoding: encoding);
+                    PixelFormat.Rgba16Float, FrameStorageKind.DeferredGraph, DrawPrecision.Float16, null, true, false, false,
+                    geometry.SemanticBounds, geometry.DrawingBounds, geometry.LayoutBounds, geometry.RasterBounds,
+                    new(geometry.StorageWidth, geometry.StorageHeight), provenance, pixelEncoding: encoding);
                 acquisition.Producer = DirectXRawGraphProducer.Acquire(header, acquisition.Payload, context);
                 acquisition.Input = DirectXFrameInputLease.Acquire(acquisition.Producer, acquisition.Payload, context);
                 return new(acquisition.Payload, acquisition.Producer, acquisition.Input);

@@ -1,22 +1,22 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
 using YMM4ColorManagementPlugin.ColorModel.Definitions;
+using YMM4ColorManagementPlugin.ColorModel.Mathematics;
+using YMM4ColorManagementPlugin.ColorModel.Presets;
+
 namespace YMM4ColorManagementPlugin.ColorModel.Compilation
 {
-    /// <summary>基準信号を復号式の x に代入し、シーン相対の係数を一つ求めます。</summary>
+    /// <summary>基準信号の復号値からシーン相対の係数を求めます。</summary>
     internal static class SceneTransferReference
     {
         public static double Coefficient(TransferDefinition curve, double signal)
         {
-            // x の識別子だけを置換する。負の信号でも式の演算順を保てるよう括弧で囲む。
-            var expression = Regex.Replace(curve.Decode, @"\bx\b", "(" + signal.ToString("R", CultureInfo.InvariantCulture) + ")");
-            var folded = ScalarExpression.Parse(expression).Ast;
-            if (folded.Op != "constant" || folded.Number <= 0)
+            var gamma = SharedColorPresetCatalog.ResolveParameters(curve, null);
+            var coefficient = TransferCurveFunctions.Decode(curve.Kind, signal, gamma ?? 1);
+            if (!double.IsFinite(coefficient) || coefficient <= 0)
             {
                 throw new System.IO.InvalidDataException("cst-scene-reference-invalid");
             }
 
-            return folded.Number;
+            return coefficient;
         }
     }
 }

@@ -61,8 +61,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Contracts
 
         public void Dispose()
         {
-            Interlocked.Exchange(ref gpuInput, null)?.Dispose();
-            Interlocked.Exchange(ref vulkanInput, null)?.Dispose();
+            try { Interlocked.Exchange(ref gpuInput, null)?.Dispose(); }
+            finally { Interlocked.Exchange(ref vulkanInput, null)?.Dispose(); }
         }
     }
 }

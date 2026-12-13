@@ -25,8 +25,8 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.FrameOutput
                 }
 
                 using var borrowed = routeUse;
-                DirectXCompositeFrameAcquire? acquire = presenter is CompositeFramePresenter native && native.IsNativePreviewFrame(source, info)
-                    ? (Action<ICompositeFrameReadScope> callback, out ICompositeFrameSubmission? value) => native.TryUseNativePreview(source, info.Info.Frame, context, callback, out value) : null;
+                DirectXCompositeFrameAcquire? acquire = presenter is CompositeFramePresenter native && native.IsNativeGraphFrame(source, info)
+                    ? (Action<ICompositeFrameReadScope> callback, out ICompositeFrameSubmission? value) => native.TryUseNativeGraph(source, info.Info.Frame, context, callback, out value) : null;
                 transferred = true;
                 return DirectXCompositeFrameCapture.TrySubmit(presenter, source, info, route!.Identity, route.Context, ownedNativeReservation, out capture, acquire);
             }

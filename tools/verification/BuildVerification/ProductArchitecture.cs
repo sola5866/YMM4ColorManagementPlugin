@@ -2,6 +2,7 @@ using YMM4ColorManagementPlugin.PluginApi.Color;
 using System.Runtime.CompilerServices;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Xml.Linq;
 using System.Text.Json;
@@ -18,23 +19,26 @@ internal static partial class BuildVerification
             ("Sdk compiled AssemblyRefs exclude all native and product dependencies", Dependencies),
             ("Dependency guard rejects native old API and reverse reference mutations", Negative),
             ("Sdk exported signatures contain only neutral typed values", Signatures),
-            ("The public SDK exports the typed surface and excludes development contracts", ExportedSdkSurface),
+            ("The public SDK exports the final graph and surface contracts", () => VerifySdkSurface()),
+            ("Product assemblies exclude retired SDK and rendering paths", VerifyCutoverReferences),
             ("Sdk numeric plans contain no HLSL program members", Numeric),
             ("Sdk keeps its lifetime registry internal", Registry),
             ("Build verification references only the neutral SDK and framework", ArchitectureClosure),
-            ("Image source uses only new product references and no Host/Pipeline reverse dependency", () => FeatureReferences("FileSource.WIC")),
-            ("CST body is SDK-free and only the managed adapter references the CST body", CstAdapterReferences),
-            ("Built components exclude the retired neutral entry points", RetiredConnections),
-            ("FFmpeg body is SDK-free and owns its decoder and embedded File RGB adapter", FfmpegAdapterReferences),
-            ("Integrated preview is independent and has one plugin and one compatible settings page", IntegratedPreview),
+            ("WIC participates through the two public SDKs without an embedded adapter", WicReferences),
+            ("CST participates through the two public SDKs without an embedded adapter", CstReferences),
+            ("All components exclude feature RPC and the retired neutral entry points", RetiredConnections),
+            ("FFmpeg video input participates through the two public SDKs without an embedded adapter", FfmpegReferences),
+            ("Preview consumes the two public SDKs and retains its plugin and settings page", IntegratedPreview),
             ("Integration contains no built-in Preview sources or routes", PreviewBoundary),
-            ("Unified Writer has no mandatory CM dependency", WriterReferences),
+            ("Writer participates through the two public SDKs without an embedded adapter", WriterReferences),
             ("All source products and solution references match the current topology", ProductTopology),
-            ("All product artifacts bind Sdk and contain no old AssemblyRef", ProductArtifacts),
+            ("All product artifacts match their dependency and manifest contracts", ProductArtifacts),
+            ("Participants use only public SDK types and members", PublicSdkReferences),
             ("Current product artifacts contain no retired LittleCMS native imports", NoRetiredNativeImports),
             ("All 12 YMM4 entry types have the expected public identity and constructor", EntryTypes),
-            ("All five standalone bodies declare their embedded adapter provider", AdapterProviders),
+            ("Product assemblies have no embedded adapters or providers", NoEmbeddedAdapters),
             ("Required shaders, LUTs, ICC, presets and Harmony are embedded and readable", RequiredResources),
+            ("Shader inventory records embedded DXBC profiles, sizes and hashes", WriteShaderInventory),
             ("YMM4 Harmony patch targets and dynamic entry points exist in the build references", () => Ymm4PatchTargets.Verify(ymm4Directory)),
         }.Concat(LocalizationCases()).ToArray();
         var failures = 0;
@@ -56,18 +60,32 @@ internal static partial class BuildVerification
         ["PluginApi"] = [],
         ["ColorModel"] = ["PluginApi"],
         ["ColorPipeline"] = ["PluginApi", "ColorModel"],
-        ["Rendering.DirectX"] = ["PluginApi", "ColorModel"],
-        ["Integration"] = ["PluginApi", "ColorModel", "ColorPipeline", "Rendering.DirectX"],
-        ["FileSource.WIC"] = [],
-        ["FileSource.FFmpeg"] = [],
-        ["VideoEffect.ColorSpaceTransform"] = [],
-        ["FileWriter.FFmpeg"] = [],
-        ["Preview"] = [],
+        ["Rendering.DirectX"] = ["PluginApi"],
+        ["Rendering.DirectX.Runtime"] = ["PluginApi", "ColorModel", "Rendering.DirectX"],
+        ["Integration"] = ["PluginApi", "ColorModel", "ColorPipeline", "Rendering.DirectX", "Rendering.DirectX.Runtime"],
+        ["FileSource.WIC"] = ["PluginApi", "Rendering.DirectX"],
+        ["FileSource.FFmpeg"] = ["PluginApi", "Rendering.DirectX"],
+        ["VideoEffect.ColorSpaceTransform"] = ["PluginApi", "Rendering.DirectX"],
+        ["FileWriter.FFmpeg"] = ["PluginApi", "Rendering.DirectX"],
+        ["Preview"] = ["PluginApi", "Rendering.DirectX"],
     };
+    private static readonly string[] Participants =
+        ["FileSource.FFmpeg", "FileSource.WIC", "VideoEffect.ColorSpaceTransform", "FileWriter.FFmpeg", "Preview"];
+
     private static void RequireProductReferences(string product, IEnumerable<string> references)
     {
-        Check(references.Where(n => n.StartsWith("YMM4ColorManagementPlugin.")).Order().SequenceEqual(Products[product].Select(n => "YMM4ColorManagementPlugin." + n).Order()));
+        var actual = references.Where(n => n.StartsWith(ProductIdentityPrefix + ".", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var allowed = Products[product].Select(n => ProductIdentityPrefix + "." + n).ToArray();
+        // 参加側で未使用の SDK 参照はコンパイラーが省く。プロジェクトと配布物では両方を必須とする。
+        if (Participants.Contains(product))
+        {
+            Check(actual.Length > 0 && actual.All(name => allowed.Contains(name, StringComparer.Ordinal)));
+            return;
+        }
+
+        RequireSameNames(product, actual, allowed);
     }
+
     private static bool GeneratedEntriesOnly(IEnumerable<(string Name, bool IsDirectory)> entries)
     {
         var values = entries.ToArray();
@@ -79,7 +97,8 @@ internal static partial class BuildVerification
     private const string ProductSourceDirectory = "YMM4ColorManagementPlugin";
 
     private static string ProductDirectory(string product)
-        => Path.Combine([Root(), "src", ProductSourceDirectory, .. product.Split('.')]);
+        => Path.Combine(Root(), "src", ProductSourceDirectory,
+            product == "Rendering.DirectX.Runtime" ? Path.Combine("Rendering", "DirectX.Runtime") : product.Replace('.', Path.DirectorySeparatorChar));
 
     private static string ProductProject(string product) =>
         Path.Combine(ProductDirectory(product), $"{ProductIdentityPrefix}.{product}.csproj");
@@ -88,10 +107,7 @@ internal static partial class BuildVerification
     {
         foreach (var project in Directory.EnumerateFiles(directory, "*.csproj"))
         {
-            if (!project.EndsWith(".EmbeddedAdapter.csproj", StringComparison.Ordinal))
-            {
-                yield return project;
-            }
+            yield return project;
         }
 
         foreach (var child in Directory.EnumerateDirectories(directory))
@@ -129,17 +145,34 @@ internal static partial class BuildVerification
         Check(ProductProjects(Path.Combine(root, "src", ProductSourceDirectory)).Order(StringComparer.Ordinal)
             .SequenceEqual(Products.Keys.Select(ProductProject).Order(StringComparer.Ordinal)));
 
+        var retiredBuild = Path.Combine(root, "tools", "build", "embedded-adapters");
+        Check(!Directory.Exists(retiredBuild) || !Directory.EnumerateFiles(retiredBuild, "*", SearchOption.AllDirectories).Any());
         var solutionProjects = XDocument.Load(Path.Combine(root, SolutionFileName))
             .Descendants("Project")
             .Select(project => project.Attribute("Path")!.Value.Replace('\\', '/'))
-            .ToHashSet(StringComparer.Ordinal);
+            .Where(path => path.StartsWith("src/", StringComparison.OrdinalIgnoreCase));
+        RequireSameNames(SolutionFileName, [.. solutionProjects],
+            [.. Products.Keys.Select(name => Path.GetRelativePath(root, ProductProject(name)).Replace('\\', '/'))]);
         foreach (var (product, deps) in Products)
         {
             var projectPath = ProductProject(product);
             var project = XDocument.Load(projectPath);
-            RequireProductReferences(product, project.Descendants("ProjectReference").Where(p => (string?)p.Attribute("ReferenceOutputAssembly") != "false").Select(n => Path.GetFileNameWithoutExtension(n.Attribute("Include")!.Value.Replace('\\', '/'))));
-            var relativeProjectPath = Path.GetRelativePath(root, projectPath).Replace('\\', '/');
-            Check(solutionProjects.Contains(relativeProjectPath));
+            Check(!project.Descendants().Any(element => element.Name.LocalName.StartsWith("EmbeddedAdapter", StringComparison.Ordinal)));
+            Check(!project.Descendants("Import").Any(import =>
+                (string?)import.Attribute("Project") is { } path && path.EndsWith("EmbeddedAdapter.targets", StringComparison.OrdinalIgnoreCase)));
+            var references = project.Descendants("ProjectReference")
+                .Where(p => (string?)p.Attribute("ReferenceOutputAssembly") != "false")
+                .Select(p => Path.GetFullPath(p.Attribute("Include")!.Value, ProductDirectory(product)));
+            RequireSameNames(product, [.. references], [.. deps.Select(ProductProject)]);
+            if (product is "FileSource.FFmpeg" or "VideoEffect.ColorSpaceTransform" or "Preview" or "Integration")
+            {
+                CheckShaderGenerator(product, project);
+            }
+            else
+            {
+                Check(!project.Descendants("ProjectReference").Any(p => (string?)p.Attribute("ReferenceOutputAssembly") == "false"));
+            }
+
             foreach (var forbidden in Products.Keys.Except(deps).Except([product]))
             {
                 var failed = false;
@@ -156,9 +189,7 @@ internal static partial class BuildVerification
     {
         foreach (var product in Products.Keys)
         {
-            var tfm = product is "PluginApi" or "ColorModel" or "ColorPipeline" ? "net11.0" : "net11.0-windows10.0.19041.0";
-            var path = Path.Combine(ProductDirectory(product), "bin/Release", tfm, "YMM4ColorManagementPlugin." + product + ".dll");
-            using var stream = File.OpenRead(path);
+            using var stream = File.OpenRead(ProductOutput(product));
             using var pe = new PEReader(stream);
             var metadata = pe.GetMetadataReader();
             foreach (var handle in metadata.MethodDefinitions)
@@ -176,37 +207,39 @@ internal static partial class BuildVerification
     }
     private static void ProductArtifacts()
     {
-        var sdk = Path.Combine(ProductDirectory("PluginApi"), "bin/Release/net11.0/YMM4ColorManagementPlugin.PluginApi.dll");
-        var sdkHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(sdk)));
+        var sdkHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(ProductOutput("PluginApi"))));
+        var directXHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(ProductOutput("Rendering.DirectX"))));
         foreach (var product in Products.Keys)
         {
             var name = "YMM4ColorManagementPlugin." + product;
             var output = ProductOutput(product);
-            // C# may omit unused project references from AssemblyRef. The emitted
-            // references must still remain within the declared dependency direction.
             using var pe = new PEReader(File.OpenRead(output));
             var metadata = pe.GetMetadataReader();
+            Check(metadata.GetString(metadata.GetAssemblyDefinition().Name) == name);
             RequireCurrentSdkReferences(metadata);
-            var refs = metadata.AssemblyReferences.Select(handle => metadata.GetAssemblyReference(handle))
-                .Select(reference => metadata.GetString(reference.Name)).Where(n => n.StartsWith("YMM4ColorManagementPlugin.")).ToArray();
-            Check(refs.All(n => Products[product].Contains(n["YMM4ColorManagementPlugin.".Length..])) &&
-                (product is "PluginApi" or "VideoEffect.ColorSpaceTransform" or "FileSource.FFmpeg" or "FileSource.WIC" or "FileWriter.FFmpeg" or "Preview" || refs.Contains("YMM4ColorManagementPlugin.PluginApi")));
-            if (product is "VideoEffect.ColorSpaceTransform" or "FileSource.FFmpeg" or "FileSource.WIC" or "FileWriter.FFmpeg" or "Preview")
-            {
-                Check(refs.Length == 0);
-                continue;
-            }
+            Ymm4PatchTargets.VerifyOwners(product, metadata);
+            CheckNoParticipantInternals(metadata);
+            RequireProductReferences(product, metadata.AssemblyReferences.Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name)));
             using var manifest = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(output, "artifact-manifest.json")));
             var doc = manifest.RootElement;
             var api = doc.GetProperty("pluginApi");
-            Check(doc.GetProperty("schemaVersion").GetInt32() == 3 && !doc.TryGetProperty("sdk", out _) &&
+            Check(doc.GetProperty("schemaVersion").GetInt32() == 4 && !doc.TryGetProperty("sdk", out _) &&
                  api.GetProperty("assemblyName").GetString() == Sdk.GetName().Name &&
                  api.GetProperty("assemblyVersion").GetString() == Sdk.GetName().Version!.ToString() &&
                  api.GetProperty("major").GetInt32() == PluginApiContract.Major &&
                  api.GetProperty("minor").GetInt32() == PluginApiContract.Minor &&
                  api.GetProperty("sha256").GetString() == sdkHash &&
+                 doc.GetProperty("component").GetProperty("assemblyName").GetString() == name &&
                  doc.GetProperty("component").GetProperty("assemblyVersion").GetString() == AssemblyName.GetAssemblyName(output).Version!.ToString() &&
                 doc.GetProperty("component").GetProperty("sha256").GetString() == Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(output))));
+            var hasDirectX = doc.TryGetProperty("renderingDirectX", out var directX);
+            Check(hasDirectX == (name == DirectXSdk || Products[product].Contains("Rendering.DirectX")));
+            if (hasDirectX)
+            {
+                Check(directX.GetProperty("assemblyName").GetString() == DirectXSdk &&
+                    directX.GetProperty("assemblyVersion").GetString() == Sdk.GetName().Version!.ToString() &&
+                    directX.GetProperty("sha256").GetString() == directXHash);
+            }
             foreach (var old in new[] { "Core", "Sdk", "Colorimetry", "ColorDefinitions", "DirectXInterop", "Effects", "ColorTransforms.Analytic", "WindowsPreview" })
             {
                 var failed = false;
@@ -338,52 +371,11 @@ internal static partial class BuildVerification
             }
         }
     }
-    private static void ExportedSdkSurface()
-    {
-        CheckExports("PluginApi",
-            "AlphaMode", "BitmapBackground", "BitmapConversionPlan", "Chromaticity",
-            "ColorConversionConditions", "ColorConversionPlan", "ColorMapping", "ColorOrigin",
-            "ColorResult`1", "ColorSpace", "ColorStatus", "ColorUpdateId", "ColorWriterSessionInfo",
-            "DrawPrecision", "FrameBounds", "FrameColor", "FrameColorConversionPlan", "GamutMapping", "GamutMappingKind",
-            "IccRgbFrameColor", "IccRgbProfile", "ImageTransport",
-            "LuminanceDefinition", "PixelFormat", "PixelImageDescription", "PluginApiContract",
-            "ProjectOutputIntent", "RgbFrameColor", "RgbGamut", "RgbPrimaries", "SceneDrawingColor", "SourcePrecision",
-            "SourceReadRequest", "TimelineRgbSpace", "ToneMapping", "ToneMappingKind",
-            "TransferFunction", "TransferFunctionKind", "TransferSample", "WhitePoint");
-        CheckExports("Rendering.DirectX",
-            "ColorBitmapView", "ColorDrawScope", "ColorEffectUpdate", "ColorFeature", "ColorManagedBitmap",
-            "ColorManagedFrame", "ColorManagement", "FrameLease", "GeneratedColorOutput",
-            "IColorBrushSource", "IColorFrameReader", "IColorGeneratedSource", "IColorGraphicsSession",
-            "IColorManagedVideoEffectProcessor", "IColorManagementHost", "IColorTransforms",
-            "IColorTransitionSource", "IColorVideoFileWriter", "IFrameColorGraphicsSession", "IFrameColorTransforms",
-            "IIccRgbVideoEffectProcessor", "ITimelineColorReader", "PixelImage");
-        CheckExports("ColorModel");
-        CheckExports("ColorPipeline");
-    }
-
     private static string ProductOutput(string component)
     {
         var framework = component is "PluginApi" or "ColorModel" or "ColorPipeline"
             ? "net11.0" : "net11.0-windows10.0.19041.0";
         return Path.Combine(ProductDirectory(component), "bin/Release", framework, $"YMM4ColorManagementPlugin.{component}.dll");
-    }
-
-    private static void CheckExports(string component, params string[] expected)
-    {
-        var path = ProductOutput(component);
-        using var stream = File.OpenRead(path);
-        using var pe = new PEReader(stream);
-        var metadata = pe.GetMetadataReader();
-        var types = metadata.TypeDefinitions.Select(handle => metadata.GetTypeDefinition(handle))
-            .Where(type => (type.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public)
-            .Select(type => metadata.GetString(type.Name)).ToArray();
-        var added = types.Except(expected, StringComparer.Ordinal).ToArray();
-        var missing = expected.Except(types, StringComparer.Ordinal).ToArray();
-        if (added.Length != 0 || missing.Length != 0 || types.Length != expected.Length)
-        {
-            throw new InvalidOperationException(
-                $"{component} unexpected public types [{string.Join(", ", added)}], missing [{string.Join(", ", missing)}].");
-        }
     }
 
     private static void Numeric()
@@ -404,28 +396,22 @@ internal static partial class BuildVerification
         Check(registry.GetConstructors().Length == 0);
         Check(registry.GetProperty("Process")!.PropertyType == registry);
     }
-    private static void FeatureReferences(string component)
+    private static void CheckShaderGenerator(string component, XDocument project)
     {
-        var path = ProductProject(component);
-        var project = XDocument.Load(path);
-        Check(!project.Descendants("ProjectReference").Any(reference => (string?)reference.Attribute("ReferenceOutputAssembly") != "false"));
-        Check(project.Descendants("UseColorManagementPluginApi").Single().Value == "false"
-            && project.Descendants("GeneratePluginArtifactManifest").Single().Value == "false");
-        if (component is "FileSource.FFmpeg" or "VideoEffect.ColorSpaceTransform")
-        {
-            var buildOnly = project.Descendants("ProjectReference").Single().Attribute("Include")!.Value;
-            var generator = Path.GetFullPath(Path.Combine(ProductDirectory(component), buildOnly));
-            Check(generator == Path.Combine(Root(), "tools", "build", "shaders", "SourceShaderGenerator", "SourceShaderGenerator.csproj"));
-        }
+        var buildOnly = project.Descendants("ProjectReference")
+            .Single(reference => (string?)reference.Attribute("ReferenceOutputAssembly") == "false");
+        var generator = Path.GetFullPath(Path.Combine(ProductDirectory(component), buildOnly.Attribute("Include")!.Value));
+        Check(generator == Path.Combine(Root(), "tools", "build", "shaders", "SourceShaderGenerator", "SourceShaderGenerator.csproj"));
     }
-    private static void CstAdapterReferences()
+
+    private static void CstReferences()
     {
-        FeatureReferences("VideoEffect.ColorSpaceTransform");
-        var component = ProductDirectory("VideoEffect.ColorSpaceTransform");
+        const string cst = "VideoEffect.ColorSpaceTransform";
+        CheckPublicParticipant(cst, "IColorVideoEffectProcessor");
+        var component = ProductDirectory(cst);
         Check(Path.GetFileName(Directory.EnumerateFiles(component, "*.cs").Single()) == "ColorSpaceTransformVideoEffect.cs");
         Check(File.Exists(Path.Combine(component, "Settings", "Serialization", "CstSettingChoices.cs")));
-        using var product = new PEReader(File.OpenRead(Path.Combine(component,
-            "bin/Release/net11.0-windows10.0.19041.0", ProductIdentityPrefix + ".VideoEffect.ColorSpaceTransform.dll")));
+        using var product = new PEReader(File.OpenRead(ProductOutput(cst)));
         var saved = product.GetMetadataReader();
         var savedTypes = saved.TypeDefinitions.Select(saved.GetTypeDefinition)
             .Where(type => saved.GetString(type.Namespace) == ProductIdentityPrefix + ".VideoEffect.ColorSpaceTransform.Settings.Serialization"
@@ -433,57 +419,38 @@ internal static partial class BuildVerification
             .Where(type => type.BaseType.Kind == HandleKind.TypeReference &&
                 saved.GetString(saved.GetTypeReference((TypeReferenceHandle)type.BaseType).Namespace) == "System" &&
                 saved.GetString(saved.GetTypeReference((TypeReferenceHandle)type.BaseType).Name) == "Enum")
-            .Select(type => saved.GetString(type.Name)).ToHashSet(StringComparer.Ordinal);
-        Check(new[] { "CstInputPeakSource", "CstOutputPeakSource", "CstHlgGammaMode", "CstWhiteLuminanceMode", "CstOutputTarget" }
-            .All(savedTypes.Contains));
-        var core = ProductDirectory("Integration");
-        var output = Path.Combine(core, "bin/Release/net11.0-windows10.0.19041.0", ProductIdentityPrefix + ".Integration.dll");
-        Check(!References(output).Any(reference => reference.StartsWith(ProductIdentityPrefix + ".VideoEffect.ColorSpaceTransform", StringComparison.Ordinal)));
-        using var implementation = ReadEmbeddedAdapter("VideoEffect.ColorSpaceTransform", "YMM4ColorManagementPlugin.Cst.EmbeddedAdapter.dll");
-        var metadata = implementation.GetMetadataReader();
-        var name = metadata.GetString(metadata.GetAssemblyDefinition().Name);
-        Check(name == ProductIdentityPrefix + ".VideoEffect.ColorSpaceTransform.EmbeddedAdapter");
-        Check(metadata.TypeDefinitions.Count(handle =>
-            metadata.GetString(metadata.GetTypeDefinition(handle).Name) == "ColorSpaceTransformFeature") == 1);
-        AssertEmbeddedReferences(metadata, "VideoEffect.ColorSpaceTransform");
+            .ToDictionary(type => saved.GetString(type.Name), StringComparer.Ordinal);
+        CheckSavedValues("CstInputPeakSource", "Metadata=0", "Manual=1");
+        CheckSavedValues("CstOutputPeakSource", "Project=0", "Manual=1");
+        CheckSavedValues("CstHlgGammaMode", "Manual=0", "Automatic=1");
+        CheckSavedValues("CstWhiteLuminanceMode", "Manual=0", "Automatic=1");
+        CheckSavedValues("CstOutputTarget", "Timeline=1", "Explicit=2");
+        Check(!References(ProductOutput("Integration")).Any(reference =>
+            reference.StartsWith(ProductIdentityPrefix + "." + cst, StringComparison.Ordinal)));
+        Check(saved.TypeReferences.Select(saved.GetTypeReference).Any(type =>
+            saved.GetString(type.Namespace) == DirectXSdk && saved.GetString(type.Name) == "IColorTransformNode"));
+
+        void CheckSavedValues(string type, params string[] expected)
+        {
+            var actual = new List<string>();
+            foreach (var field in savedTypes[type].GetFields().Select(saved.GetFieldDefinition))
+            {
+                if ((field.Attributes & FieldAttributes.Literal) != 0)
+                {
+                    var constant = saved.GetConstant(field.GetDefaultValue());
+                    Check(constant.TypeCode == ConstantTypeCode.Int32);
+                    actual.Add($"{saved.GetString(field.Name)}={saved.GetBlobReader(constant.Value).ReadInt32()}");
+                }
+            }
+            RequireSameNames(type, [.. actual], expected);
+        }
     }
 
-    private static void FfmpegAdapterReferences()
-    {
-        FeatureReferences("FileSource.FFmpeg");
-        using var implementation = ReadEmbeddedAdapter("FileSource.FFmpeg", "YMM4ColorManagementPlugin.FFmpeg.EmbeddedAdapter.dll");
-        var metadata = implementation.GetMetadataReader();
-        Check(metadata.GetString(metadata.GetAssemblyDefinition().Name) == ProductIdentityPrefix + ".FileSource.FFmpeg.EmbeddedAdapter");
-        Check(metadata.TypeDefinitions.Count(handle =>
-            metadata.GetString(metadata.GetTypeDefinition(handle).Name) == "FFmpegFileRgbAdapter") == 1);
-        Check(metadata.TypeDefinitions.Count(handle =>
-            metadata.GetString(metadata.GetTypeDefinition(handle).Name) == "FfmpegVideoSourceAdapter") == 1);
-        AssertEmbeddedReferences(metadata, "FileSource.FFmpeg");
-    }
+    private static void FfmpegReferences()
+        => CheckPublicParticipant("FileSource.FFmpeg", "IVideoColorInputPlugin", "FFmpegVideoFileSourcePlugin");
 
-    private static PEReader ReadEmbeddedAdapter(string component, string resourceName)
-    {
-        var path = Path.Combine(ProductDirectory(component), "bin/Release/net11.0-windows10.0.19041.0",
-            ProductIdentityPrefix + "." + component + ".dll");
-        using var stream = File.OpenRead(path);
-        using var pe = new PEReader(stream);
-        var metadata = pe.GetMetadataReader();
-        var payload = metadata.ManifestResources.Select(handle => metadata.GetManifestResource(handle))
-            .Single(resource => metadata.GetString(resource.Name) == resourceName);
-        Check(payload.Implementation.IsNil);
-        var resources = pe.PEHeaders.CorHeader!.ResourcesDirectory.RelativeVirtualAddress;
-        var reader = pe.GetSectionData(checked(resources + (int)payload.Offset)).GetReader();
-        return new PEReader(new MemoryStream(reader.ReadBytes(reader.ReadInt32())));
-    }
-
-    private static void AssertEmbeddedReferences(MetadataReader metadata, string component)
-    {
-        RequireCurrentSdkReferences(metadata);
-        var dependencies = metadata.AssemblyReferences.Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name))
-            .Where(name => name.StartsWith(ProductIdentityPrefix + ".", StringComparison.Ordinal)).Order().ToArray();
-        Check(dependencies.SequenceEqual(new[] { "PluginApi", "ColorModel", "Rendering.DirectX", component }
-            .Select(name => ProductIdentityPrefix + "." + name).Order()));
-    }
+    private static void WicReferences()
+        => CheckPublicParticipant("FileSource.WIC", "IStandardWicOriginalImageSource", "WICImageFileSourcePlugin");
 
     private static void RequireCurrentSdkReferences(MetadataReader metadata)
     {
@@ -499,13 +466,6 @@ internal static partial class BuildVerification
         }
     }
 
-    private static void RequireFeatureReferences(string component, IEnumerable<string> references)
-    {
-        foreach (var value in references)
-        {
-            Check(Products[component].Any(name => value == "YMM4ColorManagementPlugin." + name));
-        }
-    }
     private static void RetiredConnections()
     {
         string[] retired =
@@ -518,12 +478,30 @@ internal static partial class BuildVerification
             "CaptureLegacyExecution", "GetCstSettingsSnapshot", "GetCstExecutionSnapshot",
             "GetCstInput", "SetCstManagedOutput", "ClearCstManagedOutput", "SetCstManagedRoute",
         ];
-        foreach (var component in new[] { "Integration", "VideoEffect.ColorSpaceTransform" })
+        foreach (var component in Products.Keys)
         {
-            var path = Path.Combine(ProductDirectory(component), "bin/Release/net11.0-windows10.0.19041.0",
-                ProductIdentityPrefix + "." + component + ".dll");
-            using var stream = File.OpenRead(path);
+            using var stream = File.OpenRead(ProductOutput(component));
             using var pe = new PEReader(stream);
+            var reader = pe.GetMetadataReader();
+            for (var handle = reader.GetNextHandle(default(UserStringHandle)); !handle.IsNil; handle = reader.GetNextHandle(handle))
+            {
+                var feature = reader.GetUserString(handle);
+                if (component is "Integration" or "ColorModel" or "ColorPipeline" or "Rendering.DirectX.Runtime"
+                    && Participants.Any(name => feature == $"{ProductIdentityPrefix}.{name}"
+                        || feature.StartsWith($"{ProductIdentityPrefix}.{name}.", StringComparison.Ordinal)))
+                {
+                    throw new InvalidOperationException($"Bundled participant lookup in {component}: {feature}.");
+                }
+
+                // Writer の失敗段階の名前にも color-transform を使う。解決メソッド自体は全 DLL で禁止する。
+                if (feature is "video-input" or "file-rgb-read" or "image-input" or "input-to-canonical" or "video-effect"
+                    or "timeline-rgb-read" or "writer-output" or "export-output"
+                    || feature == "color-transform" && component != "FileWriter.FFmpeg")
+                {
+                    throw new InvalidOperationException($"Retired feature {feature} remains in {component}.");
+                }
+            }
+
             var metadata = pe.GetMetadata().GetContent().AsSpan();
             foreach (var name in retired)
             {
@@ -540,14 +518,13 @@ internal static partial class BuildVerification
         var project = XDocument.Load(ProductProject("Integration"));
         Check(!project.Descendants("Compile").Any(item => (string?)item.Attribute("Include") is { } path
             && path.Replace('\\', '/').StartsWith("../Preview/", StringComparison.OrdinalIgnoreCase)));
-        var output = Path.Combine(ProductDirectory("Integration"), "bin/Release/net11.0-windows10.0.19041.0",
-            ProductIdentityPrefix + ".Integration.dll");
-        using var pe = new PEReader(File.OpenRead(output));
+        using var pe = new PEReader(File.OpenRead(ProductOutput("Integration")));
         var metadata = pe.GetMetadata().GetContent().AsSpan();
         foreach (var name in new[] { "ManagedPreviewFeatureTypes", "PreviewTransformEndpoints", "preview-common",
             "monitor-icc-sdr", "sdr-acm-scrgb", "hdr-scrgb", "linear-bt2020-relative-white", "sc-rgb-80-nit",
             "preview-display", "NativeSharedDrawBridge", "HostSharedDrawConnection", "IColorManagedPreviewDrawHost",
-            "INativePreviewTargetHost", "PreviewOwnerCoordinator", "PreviewSettingsBinding", "CanUseNativePreview" })
+            "INativePreviewTargetHost", "PreviewOwnerCoordinator", "PreviewSettingsBinding", "CanUseNativePreview",
+            "NativePreviewUpdateBoundary", "IPreviewTimelineState", "displayActive" })
         {
             if (metadata.IndexOf(System.Text.Encoding.UTF8.GetBytes(name)) >= 0
                 || metadata.IndexOf(System.Text.Encoding.Unicode.GetBytes(name)) >= 0)
@@ -559,19 +536,13 @@ internal static partial class BuildVerification
 
     private static void IntegratedPreview()
     {
-        FeatureReferences("Preview");
-        CheckEmbeddedComponent("Preview", "Preview", "PreviewDisplayAdapter");
-        using var payload = ReadEmbeddedAdapter("Preview", $"{ProductIdentityPrefix}.Preview.EmbeddedAdapter.dll");
-        var adapter = payload.GetMetadataReader();
-        Check(!adapter.MemberReferences.Select(adapter.GetMemberReference).Any(member =>
-            member.Parent.Kind == HandleKind.TypeReference &&
-            adapter.GetString(adapter.GetTypeReference((TypeReferenceHandle)member.Parent).Name) == "UpdatedTimelineDrawFrame" &&
-            adapter.GetString(member.Name) is "get_Presenter" or "get_Identity"));
-        var output = Path.Combine(ProductDirectory("Preview"), "bin/Release/net11.0-windows10.0.19041.0",
-            "YMM4ColorManagementPlugin.Preview.dll");
-        using var stream = File.OpenRead(output);
-        using var pe = new PEReader(stream);
+        using var pe = new PEReader(File.OpenRead(ProductOutput("Preview")));
         var metadata = pe.GetMetadataReader();
+        var contracts = metadata.TypeReferences.Select(metadata.GetTypeReference)
+            .Where(type => metadata.GetString(type.Namespace) == DirectXSdk)
+            .Select(type => metadata.GetString(type.Name)).ToHashSet(StringComparer.Ordinal);
+        Check(contracts.Contains("IColorGraphicsSession") && contracts.Contains("IExternalColorDrawing") &&
+            contracts.Contains("IExternalColorDrawScope") && contracts.Contains("IColorTimelineUpdates"));
         var definitions = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition).ToArray();
         string Name(TypeDefinition type) => metadata.GetString(type.Name);
         var plugin = definitions.Single(type => Name(type) == "ColorManagementPreviewPlugin");
@@ -580,28 +551,28 @@ internal static partial class BuildVerification
         var page = definitions.Single(type => Name(type) == "PreviewSettings");
         RequirePublic(page);
         Check(metadata.GetString(page.Namespace) == "YMM4ColorManagementPlugin.Preview.ColorManagement");
-        Check(!definitions.Any(type => Name(type) is "StandardPreviewPlugin" or "ColorManagedPreviewPlugin" or "WindowsPreviewOwner"));
+        Check(!definitions.Any(type => Name(type) is "StandardPreviewPlugin" or "ColorManagedPreviewPlugin"));
 
         static void RequirePublic(TypeDefinition definition) =>
             Check((definition.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public);
     }
 
     private static void WriterReferences()
+        => CheckPublicParticipant("FileWriter.FFmpeg", "IColorVideoFileWriter");
+
+    private static void CheckPublicParticipant(string participant, string contract, string? entry = null)
     {
-        FeatureReferences("FileWriter.FFmpeg");
-        CheckEmbeddedComponent("FileWriter.FFmpeg", "Writer", "FFmpegVideoFileWriterAdapter");
-        CheckEmbeddedComponent("FileSource.WIC", "Wic", "WicOriginalImageSourceAdapter");
+        using var pe = new PEReader(File.OpenRead(ProductOutput(participant)));
+        var metadata = pe.GetMetadataReader();
+        var names = new Ymm4PatchMetadata.SignatureNames();
+        // ファイル入力の契約は、YMM4 が選ぶプラグイン自体が実装する。
+        IEnumerable<TypeDefinition> participants = entry is null
+            ? metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+            : [FindType(metadata, $"{ProductIdentityPrefix}.{participant}.{entry}")];
+        Check(participants.Any(type =>
+            type.GetInterfaceImplementations().Select(metadata.GetInterfaceImplementation)
+                .Any(implementation => names.TypeName(metadata, implementation.Interface) == DirectXSdk + "." + contract)));
     }
 
-    private static void CheckEmbeddedComponent(string component, string resource, string adapter)
-    {
-        using var payload = ReadEmbeddedAdapter(component, $"{ProductIdentityPrefix}.{resource}.EmbeddedAdapter.dll");
-        var metadata = payload.GetMetadataReader();
-        Check(metadata.GetString(metadata.GetAssemblyDefinition().Name) == $"{ProductIdentityPrefix}.{component}.EmbeddedAdapter");
-        Check(metadata.TypeDefinitions.Count(handle => metadata.GetString(metadata.GetTypeDefinition(handle).Name) == adapter) == 1);
-        var references = metadata.AssemblyReferences.Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name)).ToArray();
-        Check(references.Contains(ProductIdentityPrefix + ".PluginApi") && references.Contains(ProductIdentityPrefix + ".Rendering.DirectX"));
-        Check(!references.Contains(ProductIdentityPrefix + ".Integration") && !references.Contains(ProductIdentityPrefix + ".ColorPipeline"));
-    }
     private static void ArchitectureClosure() => RequireNeutral(References(typeof(BuildVerification).Assembly.Location), true);
 }

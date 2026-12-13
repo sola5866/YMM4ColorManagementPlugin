@@ -14,11 +14,13 @@
     <Project Path="src/YMM4ColorManagementPlugin/PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
     <Project Path="src/YMM4ColorManagementPlugin/Preview/YMM4ColorManagementPlugin.Preview.csproj" />
     <Project Path="src/YMM4ColorManagementPlugin/Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <Project Path="src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/YMM4ColorManagementPlugin.Rendering.DirectX.Runtime.csproj" />
     <Project Path="src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.csproj" />
   </Folder>
   <Folder Name="/tools/" />
   <Folder Name="/tools/build/" />
   <Folder Name="/tools/build/shaders/">
+    <Project Path="tools/build/shaders/FixedShaderGenerator/YMM4ColorManagementPlugin.FixedShaderGenerator.csproj" />
     <Project Path="tools/build/shaders/SourceShaderGenerator/SourceShaderGenerator.csproj" />
   </Folder>
   <Folder Name="/tools/build/tone-luts/">

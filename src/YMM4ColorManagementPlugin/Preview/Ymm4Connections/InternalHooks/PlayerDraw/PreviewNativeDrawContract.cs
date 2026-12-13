@@ -22,7 +22,7 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
             return calls.Count == 1 ? calls[0] : throw new NotSupportedException("The native controller shadow call changed.");
         }
 
-        internal static (CodeInstruction Output, CodeInstruction EndDraw) Require(
+        internal static (CodeInstruction Output, CodeInstruction DrawImage, CodeInstruction EndDraw) Require(
             List<CodeInstruction> code, MethodInfo output)
         {
             var outputs = code.FindAll(instruction => instruction.Calls(output));
@@ -42,7 +42,7 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
                 throw new NotSupportedException("The native Output is no longer consumed inside the original Draw scope.");
             }
 
-            return (outputs[0], ends[0]);
+            return (outputs[0], code[imageIndex], ends[0]);
         }
 
         private static bool KeepsTimelineImage(List<CodeInstruction> code, int outputIndex, int imageIndex)

@@ -15,22 +15,14 @@
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.ColorModel" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.ColorModel.Tests" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC.Tests" />
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.ColorPipeline" />
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Rendering.DirectX" />
+    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Rendering.DirectX.Runtime" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration" />
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.WIC.EmbeddedAdapter" />
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.EmbeddedAdapter" />
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.EmbeddedAdapter" />
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.EmbeddedAdapter" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.PluginApi.Tests" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Pipeline.Tests" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.Tests" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Tests" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Effects.IntegrationTests" />
-  </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Preview.EmbeddedAdapter" />
   </ItemGroup>
 </Project>

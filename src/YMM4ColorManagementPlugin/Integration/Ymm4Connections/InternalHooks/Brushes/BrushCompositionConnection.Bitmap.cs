@@ -102,7 +102,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
                 selection.Surface = null;
                 var service = connection.fileReaderService!;
                 var reader = target is null ? null : selection.Select(source,
-                    () => service.TryAttachVideo(source, out var attached) ? attached : null);
+                    () => service.AttachVideoRead(source, out var attached) ? attached : null);
                 if (reader is null)
                 {
                     source.Update(position);
@@ -140,7 +140,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
                 }
 
                 var service = connection.fileReaderService!;
-                var reader = selection.Select(source, () => service.TryAttachImage(source, graphics, out var attached) ? attached : null);
+                var reader = selection.Select(source, () => service.AttachImageRead(source, graphics, out var attached) ? attached : null);
                 if (reader is null)
                 {
                     return null;

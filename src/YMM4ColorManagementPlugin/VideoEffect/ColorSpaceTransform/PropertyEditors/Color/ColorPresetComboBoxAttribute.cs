@@ -151,7 +151,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
 
         private static bool HasMixedIcc(ColorSpaceTransformVideoEffect[] effects, bool source, string[] axes)
             => source && (axes.Contains("mixed") || axes.Contains("icc") && (axes.Length > 1
-                || effects.Select(effect => effect.SourceIccProfileKey).Distinct(StringComparer.Ordinal).Skip(1).Any()));
+                || effects.Select(effect => effect.SourceIccProfile).Distinct().Skip(1).Any()));
 
         private static bool IsManual(ColorSpaceTransformVideoEffect effect, bool source)
             => source ? !effect.EditorAutomaticInputColor : effect.EditorOutputTarget == CstOutputTarget.Explicit;

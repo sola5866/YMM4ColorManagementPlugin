@@ -34,10 +34,12 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
             internal FrameSetUpdateCleanup? UnpublishedCleanup;
             internal CompositeFrameInfo? CompositeInfo;
             internal IFrameUse? CompositeUse;
-            internal bool NativePreviewComposite;
+            internal bool NativeGraphComposite;
             internal int CompositeThread;
             internal int InFlight;
             internal readonly HashSet<FrameSourceRead> Readers = [];
+            internal FrameSourceRead? GraphDrawRead;
+            internal GraphDrawCompletion? DrawCompletion;
             internal readonly HashSet<FramePublicationMutationGuard> MutationGuards = [];
             internal readonly HashSet<FrameItemUpdateBatch> ItemBatches = [];
             internal readonly HashSet<FrameUpdateClaim> Claims = [];
@@ -98,7 +100,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                 holder.Active = token;
                 holder.CompositeInfo = null;
                 holder.CompositeUse = null;
-                holder.NativePreviewComposite = false;
+                holder.NativeGraphComposite = false;
                 previous = holder.CurrentSet;
                 if (previous is null)
                 {
@@ -120,6 +122,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
 
                     holder.CurrentSet = null;
                     holder.SetToken = null;
+                    holder.DrawCompletion = null;
                     holder.Publication = null;
                 }
                 return token;

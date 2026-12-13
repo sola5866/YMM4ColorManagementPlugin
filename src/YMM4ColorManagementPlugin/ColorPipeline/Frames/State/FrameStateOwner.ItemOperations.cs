@@ -79,7 +79,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                 }
 
                 Require(source);
-                if (!batch.Claimed.Add(source.Source))
+                if (!batch.Claimed.TryAdd(source.Source, null))
                 {
                     throw new InvalidOperationException("Item callback parent permit was already consumed.");
                 }
@@ -91,9 +91,15 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
             {
                 token = BeginUpdate(source, batch.ParentToken.Usage, batch.ParentToken.Frame.UpdateSequence, batch.ParentToken.Frame.Position, context)
                     ?? throw new InvalidOperationException("Managed item callback has no frame token.");
-                if (!batch.IsCurrent)
+                lock (gate)
                 {
-                    throw new InvalidOperationException("Parent admission changed while opening item callback.");
+                    if (!batch.IsCurrent)
+                    {
+                        throw new InvalidOperationException("Parent admission changed while opening item callback.");
+                    }
+
+                    // 合流側は、同じ項目の別のバッチで発行した更新を取り込めない。
+                    batch.Claimed[source.Source] = token;
                 }
 
                 return new(this, batch, source, token);
@@ -178,7 +184,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
         internal FrameSourceHandle Parent => parent;
         internal FrameExecutionToken ParentToken => token;
         internal int Thread { get; } = Environment.CurrentManagedThreadId;
-        internal readonly HashSet<HostObjectId> Claimed = [];
+        internal readonly Dictionary<HostObjectId, FrameExecutionToken?> Claimed = [];
         internal int Active;
         internal bool Closed;
         private Failure? firstFailure;

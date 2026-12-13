@@ -16,15 +16,12 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing
 
         // 入力画像は YMM4 から借りる。保持した出力画像やフレームは、この処理器が解放する。
         private ID2D1Image? input;
-        private ID2D1Image? managedOutput;
         private ID2D1Image? graphOutput;
         private AffineTransform2D? graph;
         private CstNativeExecutor? execution;
         private CstNativeOutput? currentFrame;
 
         private bool disposed;
-        private bool usesManagedRoute;
-        private bool hasStartedUpdate;
 
         public ID2D1Image Output
         {
@@ -33,9 +30,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing
                 lock (gate)
                 {
                     ObjectDisposedException.ThrowIf(disposed, this);
-                    return usesManagedRoute
-                        ? managedOutput ?? input ?? throw new InvalidOperationException("The CST processor has no input image.")
-                        : graphOutput ?? throw new InvalidOperationException("The CST processor has no input image.");
+                    return graphOutput ?? throw new InvalidOperationException("The CST processor has no input image.");
                 }
             }
         }
@@ -48,7 +43,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing
                 ReleaseOutput();
                 input = value;
 
-                if (!usesManagedRoute && value is not null)
+                if (value is not null)
                 {
                     EnsureGraph();
                     graph!.TransformMatrix = Matrix3x2.Identity;
@@ -65,17 +60,11 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                if (usesManagedRoute)
-                {
-                    throw new InvalidOperationException("cst-managed-scope-required");
-                }
-
                 if (input is null)
                 {
                     throw new InvalidOperationException("The CST processor has no input image.");
                 }
 
-                hasStartedUpdate = true;
                 EnsureGraph();
                 if (!effect.HasCstStandardObservation())
                 {
@@ -187,78 +176,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing
             }
         }
 
-        // CST の経路選択とカラーマネジメントラッパーの接続
-        internal Task Completion => execution?.Completion ?? Task.CompletedTask;
-
-        internal ID2D1Image? GetInput()
-        {
-            lock (gate)
-            {
-                return input;
-            }
-        }
-
-        /// <summary>標準経路の更新開始前に、処理経路を切り替えます。</summary>
-        /// <param name="value"><see langword="true"/> ならカラーマネジメント経路、<see langword="false"/> なら標準経路です。</param>
-        /// <exception cref="InvalidOperationException">標準経路の更新を開始した後に、別の経路へ切り替えようとした場合に発生します。</exception>
-        internal void SetManagedRoute(bool value)
-        {
-            lock (gate)
-            {
-                ObjectDisposedException.ThrowIf(disposed, this);
-                if (usesManagedRoute == value)
-                {
-                    return;
-                }
-
-                if (hasStartedUpdate)
-                {
-                    throw new InvalidOperationException("cst-route-fixed-after-execution");
-                }
-
-                ReleaseOutput();
-                ReleaseGraph();
-                execution?.Dispose();
-                execution = null;
-                usesManagedRoute = value;
-            }
-        }
-
-        /// <summary>カラーマネジメント側が変換した画像を <see cref="Output"/> から取得できるようにします。</summary>
-        /// <param name="image">
-        /// カラーマネジメント側から受け取る Direct2D 画像です。設定に成功すると、この処理器が解放を引き受けます。
-        /// </param>
-        internal void SetManagedOutput(ID2D1Image image)
-        {
-            lock (gate)
-            {
-                ObjectDisposedException.ThrowIf(disposed, this);
-                if (!usesManagedRoute)
-                {
-                    throw new InvalidOperationException("cst-managed-output-without-adoption");
-                }
-
-                ArgumentNullException.ThrowIfNull(image);
-                ClearManagedOutput();
-                managedOutput = image;
-            }
-        }
-
-        internal void ClearManagedOutput()
-        {
-            lock (gate)
-            {
-                var held = managedOutput;
-                managedOutput = null;
-                held?.Dispose();
-            }
-        }
-
-        internal void ActivateStandard()
-        {
-            SetManagedRoute(false);
-            effect.ActivateStandardObservation();
-        }
+        internal void ActivateStandard() => effect.ActivateStandardObservation();
 
         private void EnsureGraph()
         {
@@ -296,15 +214,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing
         private void ReleaseOutput()
         {
             var errors = new List<Exception>();
-            try
-            {
-                ClearManagedOutput();
-            }
-            catch (Exception error)
-            {
-                errors.Add(error);
-            }
-
             try
             {
                 graph?.SetInput(0, null, true);

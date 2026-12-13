@@ -216,7 +216,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
             catch { token.Fault("native-working-adapter-publication-failed"); throw; }
             finally { remaining?.Dispose(); executing = false; }
         }
-        internal void PublishNativePreview(DirectXTransformOutputLease owned, Func<ColorFrameInfo, CompositeFrameInfo> createInfo)
+        internal void PublishNativeGraph(DirectXTransformOutputLease owned, Func<ColorFrameInfo, CompositeFrameInfo> createInfo)
         {
             Enter(publication: true);
             DirectXTransformOutputLease? remaining = owned;
@@ -229,7 +229,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
                 }
 
                 var info = createInfo(remaining.Info);
-                frames.StageNativePreviewRoot(source, token, remaining, info);
+                frames.StageNativeGraphRoot(source, token, remaining, info);
                 remaining = null;
                 frames.PublishTransforms(source, token);
                 token.PublishRetirement(true);

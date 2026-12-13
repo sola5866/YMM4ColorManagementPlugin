@@ -14,16 +14,7 @@ namespace YMM4ColorManagementPlugin.Preview.Presentation
         private Target key;
         private IDisposable? idle;
 
-        internal static ManagedPresentationCreate Create
-        {
-            get;
-        } = () =>
-        {
-            var slot = new ManagedPresentationSlot();
-            return (slot.Take, slot.Return, slot.Release);
-        };
-
-        private IDisposable? Take(object devices, nint context, int width, int height, long generation)
+        internal IDisposable? Take(object devices, nint context, int width, int height, long generation)
         {
             var available = idle;
             idle = null;
@@ -43,7 +34,7 @@ namespace YMM4ColorManagementPlugin.Preview.Presentation
             return null;
         }
 
-        private void Return(object devices, nint context, int width, int height, long generation, IDisposable completed)
+        internal void Return(object devices, nint context, int width, int height, long generation, IDisposable completed)
         {
             // 描画先のコールバックは、所有スレッド上でネイティブ描画と資源解放を順に処理する。
             if (idle is not null)
@@ -55,7 +46,7 @@ namespace YMM4ColorManagementPlugin.Preview.Presentation
             idle = completed;
         }
 
-        private void Release()
+        internal void Release()
         {
             var old = idle;
             idle = null;

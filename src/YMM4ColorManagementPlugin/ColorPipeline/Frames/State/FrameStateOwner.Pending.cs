@@ -9,17 +9,36 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
     {
         internal const int MaximumPendingBatches = 3;
         internal TimeSpan CloseDrainTimeoutForTests { get; set; } = TimeSpan.FromSeconds(10);
+
+        internal void RecordGraphDrawCompletion(FrameSourceRead read, ExecutionContextStamp completedQueue)
+        {
+            lock (gate)
+            {
+                var token = read.Token;
+                var completion = new GraphDrawCompletion(token.Frame, token.Context, completedQueue);
+                if (sources.TryGetValue(read.Source.Source, out var holder) && ReferenceEquals(holder.GraphDrawRead, read)
+                    && CanCommitRead(holder, read) && completion.Matches(token.Frame, token.Context))
+                {
+                    holder.DrawCompletion = completion;
+                }
+            }
+        }
+
         // 標準プレーヤーは前回のフレームを描かずに次の Update へ進むことがある。
         // 実際に保留された処理だけを完了させ、描画は発行しない。
-        internal CompositeFrameStatus DrainNativePreviewUpdates(HostObjectId source)
+        internal CompositeFrameStatus DrainNativeGraphUpdates(HostObjectId source, FrameStamp? queuedRoot = null,
+            bool allowDrawCompletion = false)
         {
             Holder holder;
             FrameExecutionToken token;
             PendingFrameUpdateBatch[] batches;
             FrameUpdateClaim[] claims;
+            GraphDrawCompletion? drawCompletion;
             lock (gate)
             {
-                if (disposed || !sources.TryGetValue(source, out holder!) || !holder.NativePreviewComposite)
+                // 同じキュー用に公開した独立キャプチャにも、対応する更新の完了記録がある。
+                if (disposed || !sources.TryGetValue(source, out holder!) ||
+                    (!holder.NativeGraphComposite && (queuedRoot is null || holder.SetToken?.Frame != queuedRoot)))
                 {
                     return CompositeFrameStatus.Success;
                 }
@@ -40,7 +59,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                     return CompositeFrameStatus.WrongThread;
                 }
 
-                token = holder.SetToken ?? throw new InvalidOperationException("Native Preview token absent.");
+                token = holder.SetToken ?? throw new InvalidOperationException("Native graph token absent.");
                 batches = AllPending(holder);
                 claims = holder.Claims.ToArray();
             }
@@ -92,9 +111,15 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
 
                 if (batches.Length == 0)
                 {
-                    return CompositeFrameStatus.Success;
+                    // 隔離への引き渡しで監視が終わっても、発行済みの更新は正常返却できない。
+                    return holder.Publication is { IsEmpty: false, IsNormallyCompleted: false }
+                        ? CompositeFrameStatus.ProviderStopped
+                        : CompositeFrameStatus.Success;
                 }
 
+                // ここから退役まで、この更新への新しい読取りや提出を受け付けない。
+                drawCompletion = allowDrawCompletion ? holder.DrawCompletion : null;
+                holder.DrawCompletion = null;
                 holder.InFlight++;
             }
             bool Current()
@@ -115,25 +140,31 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                         return CompositeFrameStatus.StaleFrame;
                     }
 
-                    var status = batch.EnqueueCompletionMarker(batch.Context);
-                    if (status != CompositeFrameStatus.Success)
+                    var status = drawCompletion is { } completion
+                        ? batch.TryCompleteFromDraw(completion)
+                        : CompositeFrameStatus.Unavailable;
+                    if (status == CompositeFrameStatus.Unavailable)
                     {
-                        return status;
-                    }
-
-                    while ((status = batch.PollCompletion(batch.Context)) == CompositeFrameStatus.Busy)
-                    {
-                        if (!Current())
+                        status = batch.EnqueueCompletionMarker(batch.Context);
+                        if (status != CompositeFrameStatus.Success)
                         {
-                            return CompositeFrameStatus.StaleFrame;
+                            return status;
                         }
 
-                        if (timer.Elapsed >= CloseDrainTimeoutForTests)
+                        while ((status = batch.PollCompletion(batch.Context)) == CompositeFrameStatus.Busy)
                         {
-                            return CompositeFrameStatus.Timeout;
-                        }
+                            if (!Current())
+                            {
+                                return CompositeFrameStatus.StaleFrame;
+                            }
 
-                        spin.SpinOnce();
+                            if (timer.Elapsed >= CloseDrainTimeoutForTests)
+                            {
+                                return CompositeFrameStatus.Timeout;
+                            }
+
+                            spin.SpinOnce();
+                        }
                     }
                     if (status != CompositeFrameStatus.Success)
                     {
@@ -159,7 +190,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                 return CompositeFrameStatus.StaleFrame;
             }
 
-            var drained = DrainNativePreviewUpdates(frame.Source);
+            var drained = DrainNativeGraphUpdates(frame.Source);
             if (drained != CompositeFrameStatus.Success)
             {
                 return drained;
@@ -168,7 +199,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
             lock (gate)
             {
                 if (disposed || !sources.TryGetValue(frame.Source, out var holder) ||
-                    !ReferenceEquals(holder.CompositeInfo, expected) || !holder.NativePreviewComposite)
+                    !ReferenceEquals(holder.CompositeInfo, expected) || !holder.NativeGraphComposite)
                 {
                     return CompositeFrameStatus.StaleFrame;
                 }
@@ -187,7 +218,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                 // 面の参照は引き続き発行済みセットが所有し、次の更新か標準破棄で返す。
                 holder.CompositeInfo = null;
                 holder.CompositeUse = null;
-                holder.NativePreviewComposite = false;
+                holder.NativeGraphComposite = false;
                 return CompositeFrameStatus.Success;
             }
         }

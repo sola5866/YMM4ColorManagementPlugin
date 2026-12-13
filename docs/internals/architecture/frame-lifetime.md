@@ -25,8 +25,25 @@ CPU 側のコールバックが終わった時点でも、GPU がまだその画
 | カラーマネジメント参加済みの標準タイムラインソースの `Output` | ソースが所有する BGRA8 画像。次の更新またはソース破棄まで参照できる。 |
 | `RenderD2D1Bitmap(out bounds)` の結果 | 黒下地に描いたビットマップを呼び出し側が所有し、使い終えたら解放する（範囲情報も一緒に返る）。 |
 | `IGpuRgbRead` の画像 | ソースの色が付いた読み取り専用の借用。借用中に描画コマンドを記録し、画像本体の解放は発行側へ委ねる。 |
-| SDK の `FrameLease` | 呼び出し側が借用を保持・破棄する。描画スコープへ登録した画像は GPU 利用完了まで描画層が保持する。 |
+| SDK の `ColorGraphView` | `UseOutput` または `UseGraph` のコールバック内で借りる。`RunDraw` に登録した依存はキュー順序または GPU の完了確認に従って返却する。 |
 | カラーマネジメント対応 Writer が `WriteColorManagedVideo` で受ける画像 | この呼び出し中のみ借用できる。後でエンコードする画素は、戻る前に Writer 所有の面へ取り込む。 |
+
+## 書き出しで GPU 面を再利用できる時点
+
+プラグイン本体から同梱 FFmpeg Writer へ渡す FP32 面と、圧縮に使う面には別々の所有者がいます。最初の映像入力で、Writer はデバイスのメモリ予算やシステムメモリの空きに応じて同時に保持する枚数を決めます。余分な面の容量が不足した場合は、初期化中に確保した資源と予約を返してから枚数を減らします。
+
+| 処理 | 何をいつ返せるか |
+| --- | --- |
+| 合成結果の取り込み（Capture） | プラグイン本体が書き出し操作ごとの FP32 面へ描く。ルートの更新と描画の GPU 完了を確認してから入力グラフの依存を返し、完成面を Writer に貸す。 |
+| 入力の受け渡し（Handoff） | 同梱 Writer が出力対象の画素を借用中に自分の RGB 面へコピーする。コピー完了を確認してからコールバックを終えるため、以後の圧縮は借用元の面を参照しない。 |
+| 別プロセスへの送信 | Writer が出力画素を読み戻し用の面から送信用の配列へコピーする。読み戻しの終了後に面を、標準入力への書き込みが終わった後に配列を再利用できる。 |
+| NVENC への直接送信 | Writer が書き込み可能な P010 面を取得し、輝度と色差の書き込み完了後に送信する。送信用の `AVFrame` の参照は受理まで保ち、エンコーダーの遅延出力に使われる面は `av_frame_is_writable` で再利用可能になるまで上書きしない。 |
+
+### 完了待ちと失敗時の隔離
+
+Capture では、利用できる場合に Fence で待機スレッドへ通知します。面を返す前には描画と更新の完了を別途確認します。確認結果が `Busy` の間は Direct2D と Direct3D のロックを解放し、間隔を置いて再確認します。直接エンコードの開始後は、同じキューに追加の Fence を置かず、対象の命令列の完了を Event Query で確認します。
+
+送信前に取り消された場合でも、提出済みの GPU 処理の完了確認が必要です。コピー完了が不明ならコピー元とコピー先を、P010 への書き込み完了が不明なら処理中の面と変換器、エンコーダー、関連する予約を隔離します。ワーカーが停止期限を超えても、別スレッドから使用中のエンコーダーを破棄しません。
 
 ## 終了時の受付停止と資源解放
 
@@ -40,8 +57,11 @@ CPU 側のコールバックが終わった時点でも、GPU がまだその画
 
 - **公開 SDK**: [Writer で映像と音声を受け取る](../../sdk/guides/writer.md#映像と音声を受け取る) / [フレームの契約](../../sdk/reference/frame-contract.md)
 - **関連ソース**:
-  - [NativeTimelineCompositionConnection.Reads.cs](../../../src/YMM4ColorManagementPlugin/Integration/Composition/Timeline/NativeTimelineCompositionConnection.Reads.cs)（対象ソースと親の照合）
-  - [NativeTimelineCompositionConnection.SceneBrush.cs](../../../src/YMM4ColorManagementPlugin/Integration/Composition/Timeline/NativeTimelineCompositionConnection.SceneBrush.cs)（子シーンを描くブラシ）
-  - [IColorManagedSourceReads.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Adapters/IColorManagedSourceReads.cs)（内部ソース読取り）
-  - [DirectXCompletionMarker.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Execution/Completion/DirectXCompletionMarker.cs)（GPU 完了マーカー）
+  - [NativeTimelineCompositionConnection.Reads.cs](../../../src/YMM4ColorManagementPlugin/Integration/Sources/TimelineReads/NativeTimelineCompositionConnection.Reads.cs)（対象ソースと親の照合）
+  - [NativeTimelineCompositionConnection.SceneBrush.cs](../../../src/YMM4ColorManagementPlugin/Integration/Composition/Timeline/Brushes/NativeTimelineCompositionConnection.SceneBrush.cs)（子シーンを描くブラシ）
+  - [IColorManagedSourceReads.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/Adapters/IColorManagedSourceReads.cs)（内部ソース読取り）
+  - [DirectXCompletionMarker.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/Execution/Completion/DirectXCompletionMarker.cs)（GPU 完了マーカー）
+  - [DirectXWriterFrameCapture.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/Writers/Capture/DirectXWriterFrameCapture.cs)（書き出し面への描画と完了待ち）
+  - [WriterRgbFramePool.cs](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/FrameHandoff/D3D11/WriterRgbFramePool.cs)（借用中のコピーと返却）
+  - [D3D11HardwareFrames.cs](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/Encoding/Native/D3D11HardwareFrames.cs)（圧縮用の面と参照の管理）
   - [StandardTimelineImageConnection.cs](../../../src/YMM4ColorManagementPlugin/Integration/Ymm4Connections/InternalHooks/TimelineOutput/StandardTimelineImageConnection.cs)（標準画像の取得）

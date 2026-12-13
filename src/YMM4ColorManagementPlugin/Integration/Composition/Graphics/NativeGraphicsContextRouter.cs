@@ -112,7 +112,6 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Graphics
             internal readonly TaskCompletionSource Drain = new(TaskCreationOptions.RunContinuationsAsynchronously);
             internal int Calls;
             internal bool Closing;
-            internal Task? Closure;
         }
         internal IDisposable EnterRoot(HostObjectId root)
         {
@@ -161,18 +160,14 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Graphics
             }
             return ObserveCore(borrowed, false, use);
         }
+        // 戻り値で今回の破棄証明を観測する。終了中の再呼出しは初回のルート退役を待たない。
         internal Task CloseRootAfter(HostObjectId root, Task successfulSourceAndNativeClosure)
         {
             lock (gate)
             {
-                if (!roots.TryGetValue(root, out var use))
+                if (!roots.TryGetValue(root, out var use) || use.Closing)
                 {
-                    return Task.CompletedTask;
-                }
-
-                if (use.Closing)
-                {
-                    return use.Closure!;
+                    return successfulSourceAndNativeClosure;
                 }
 
                 use.Closing = true;
@@ -181,7 +176,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Graphics
                     use.Drain.TrySetResult();
                 }
 
-                return use.Closure = ReleaseRootAsync(root, use, successfulSourceAndNativeClosure);
+                return ReleaseRootAsync(root, use, successfulSourceAndNativeClosure);
             }
         }
         internal void TrackRoot(HostObjectId root, Task proof)

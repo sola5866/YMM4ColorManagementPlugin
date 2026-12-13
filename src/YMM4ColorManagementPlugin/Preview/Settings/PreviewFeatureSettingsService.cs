@@ -19,9 +19,7 @@ namespace YMM4ColorManagementPlugin.Preview.Settings
     // 再生側は設定ページが確定したスナップショットを参照する。別の設定ファイルを読み直す必要はない。
     internal sealed class PreviewFeatureSettingsService(PreviewSettingsService owner)
     {
-#if !INTEGRATION_PREVIEW
         internal static PreviewFeatureSettingsService Current => PreviewSettingsService.Current.Features;
-#endif
         internal PreviewSettingsService Owner => owner;
         internal event Action<PreviewFeatureSnapshot> Changed
         {

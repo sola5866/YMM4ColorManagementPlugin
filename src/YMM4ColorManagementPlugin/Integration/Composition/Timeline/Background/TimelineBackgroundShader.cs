@@ -1,4 +1,4 @@
-using YMM4ColorManagementPlugin.ColorModel.Compilation.Scalar;
+using YMM4ColorManagementPlugin.ColorModel.Mathematics;
 using YMM4ColorManagementPlugin.Rendering.DirectX.ShaderGeneration;
 using YMM4ColorManagementPlugin.ColorPipeline.Input.Placement;
 using YMM4ColorManagementPlugin.PluginApi;
@@ -7,7 +7,6 @@ using YMM4ColorManagementPlugin.ColorModel.Compilation;
 using YMM4ColorManagementPlugin.ColorPipeline.Projects;
 using YMM4ColorManagementPlugin.PluginApi.Color;
 using Vortice;
-using Vortice.D3DCompiler;
 using Vortice.Direct2D1;
 using Vortice.Mathematics;
 using YukkuriMovieMaker.Commons;
@@ -19,7 +18,8 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.Background
     // 描画範囲の被覆と合成は、中核が呼び出す既存の FillRectangle が担当する。
     internal sealed class TimelineBackgroundShader : D2D1CustomShaderEffectBase
     {
-        private static readonly byte[] ShaderBytes = Compile();
+        private static readonly byte[] ShaderBytes = ShaderBytecodeResource.Read(typeof(TimelineBackgroundShader).Assembly,
+            "YMM4ColorManagementPlugin.Integration.Shaders.TimelineBackground.cso");
         private static readonly ColorEncodingPlanCache backgroundPlans = new();
 
         [CustomEffect(0, null, null, null, null)]
@@ -177,20 +177,19 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.Background
                 return value;
             }
 
-            if (curve.Kind != ChannelCurveKind.ScalarAst || curve.DecodeAst is null)
+            if (curve.Kind != ChannelCurveKind.BuiltIn || curve.Function == TransferFunctionKind.Sampled)
             {
                 throw new NotSupportedException("Background transfer requires a scalar curve.");
             }
 
-            ScalarNode Substitute(ScalarAstNode node) => node.Op == "x" ? new("constant", false, value)
-                : new(node.Op, node.Boolean, node.Number, node.Children.Select(Substitute).ToArray());
-            var folded = ScalarConstantFolder.Fold(Substitute(curve.DecodeAst));
-            if (folded.Op != "constant" || !float.IsFinite((float)folded.Number))
+            var linear = TransferCurveFunctions.Decode(curve.Function, value, curve.Gamma ?? 1);
+            var result = (float)(linear * (curve.LinearUnitNits ?? 1));
+            if (!float.IsFinite(result))
             {
                 throw new NotSupportedException("Background color is not representable.");
             }
 
-            return (float)folded.Number;
+            return result;
         }
 
         private static void ValidateInput(Color4 color, double whiteNits)
@@ -225,12 +224,6 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.Background
                 InterpolationMode = InterpolationMode.NearestNeighbor,
             });
             graphics.DeviceContext.FillRectangle(rectangle, brush);
-        }
-
-        private static byte[] Compile()
-        {
-            using var blob = Compiler.Compile(TimelineBackgroundShaderSource.Create(), "main", "TimelineBackgroundShader.hlsl", "ps_5_0");
-            return blob.AsBytes();
         }
     }
 

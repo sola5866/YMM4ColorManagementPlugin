@@ -205,7 +205,6 @@ namespace YMM4ColorManagementPlugin.Integration.Tools.ProjectColorSettings
             }
 
             var applied = ProjectColorSettingsNormalizer.Clone(Draft);
-            applied.SettingsReadError = null;
             applied.ValidateColorSpaces(Definitions);
             if (ProjectOutputIntentEditing.EqualsProjectColor(applied, baseline))
             {

@@ -1,10 +1,5 @@
 // 観測した入出力色とトーン状態を画面に渡す不変値。観測から値が決まらない項目は null のまま保持する。
-#if YMM4_CST_ADAPTER_WIRE
-
-namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorManagement.Adapter.Observations
-#else
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEditors.Observations
-#endif
 {
 
     internal sealed record CstDisplayValues
@@ -113,7 +108,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
         {
             get; init;
         }
-        public string? SourceIccProfileKey { get; init; }
+        public YMM4ColorManagementPlugin.PluginApi.IccRgbProfile? SourceIccProfile { get; init; }
 
         public string? SourceInheritedGamutName
         {

@@ -181,14 +181,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
             get;
         }
         internal InputPlacementPlan InputPlacement => prepared.InputPlacement;
-        internal void RequireExportSettings()
-        {
-            if (settings.SettingsReadError is not null)
-            {
-                throw new InvalidOperationException("Project color settings must be applied before writing: " + settings.SettingsReadError);
-            }
-        }
-
         internal ProjectColorSettings CaptureSettings()
         {
             var copy = CaptureRenderSettings();

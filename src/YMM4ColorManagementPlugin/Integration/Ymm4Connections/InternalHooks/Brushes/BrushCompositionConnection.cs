@@ -25,7 +25,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
         Func<IGpuRgbRead, BrushCompositionConnection.Target, NativeBitmapBrushVideoFrame>? prepareFileBitmap = null,
         Action<NativeBitmapBrushVideoFrame>? holdFileBitmap = null,
         Func<bool>? hasDrawingScope = null,
-        Action<FrameLease>? holdDrawingFrame = null)
+        Func<ID2D1DeviceContext?>? getDrawingContext = null,
+        Action<FrameImageHold>? holdBrushInput = null)
         : IColorManagedBrushTargets, IDisposable
     {
         internal sealed record Target(ResolvedRgbColor Color, double PlacementWhite, bool UseFanFileColor = false,
@@ -34,7 +35,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
         {
             internal Target? ParentTarget;
             internal Target? NotifiedTarget;
-            internal IBrushSource? NotifiedSource;
+            internal IColorBrushSource? NotifiedSource;
             internal Target? StockFanTarget;
         }
 
@@ -48,13 +49,12 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
             [typeof(IBrushSource), typeof(BrushSourceDescription)])!;
         private readonly Harmony harmony = new("YMM4ColorManagementPlugin.Integration.Brush");
         private readonly ConditionalWeakTable<IBrushSource, Selection> selections = new();
-        private readonly ConditionalWeakTable<IBrushSource, object> compatibleSources = new();
+        private readonly ConditionalWeakTable<IColorBrushSource, object> compatibleSources = new();
         private readonly ColorEncodingPlanCache brushPlans = new();
         private readonly IColorManagedFileSourceReads? fileReaderService = fileReads;
         private readonly Func<IGpuRgbRead, Target, NativeBitmapBrushVideoFrame>? prepareFileImage = prepareFileBitmap;
         private readonly Action<NativeBitmapBrushVideoFrame>? retainFileImage = holdFileBitmap;
         private readonly Func<bool>? drawingScopeAvailable = hasDrawingScope;
-        private readonly Action<FrameLease>? retainDrawingFrame = holdDrawingFrame;
         private (MethodInfo Wrapper, MethodInfo Fan)? patches;
         private bool closed;
 
@@ -160,19 +160,12 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
 
             if (source is IColorBrushSource typed)
             {
-                owner.Notify(wrapper, source, isFan);
-                var changed = update(source);
-                if (owner.drawingScopeAvailable?.Invoke() == true && typed.DrawingFrame is { } borrowed)
-                {
-                    owner.retainDrawingFrame?.Invoke(borrowed);
-                }
-                return changed;
+                owner.Notify(wrapper, typed, isFan);
+                using var drawing = new ColorBrushUpdate(owner.DrawingContext, owner.BrushInputOwner);
+                return update(source);
             }
-            if (source is IColorManagedBrushSource)
-            {
-                owner.Notify(wrapper, source, isFan);
-            }
-            else if (owner.CanReadSceneBrush(source))
+
+            if (owner.CanReadSceneBrush(source))
             {
                 if (owner.GetBrushTarget(wrapper, isFan) is { } target)
                 {
@@ -189,6 +182,9 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
             }
             return update(source);
         }
+
+        private ID2D1DeviceContext? DrawingContext => getDrawingContext?.Invoke();
+        private Action<FrameImageHold>? BrushInputOwner => holdBrushInput;
 
         private Target? GetBrushTarget(IBrushSource wrapper, bool isFan)
         {
@@ -289,7 +285,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
             return true;
         }
 
-        private void Notify(IBrushSource wrapper, IBrushSource source, bool isFan)
+        private void Notify(IBrushSource wrapper, IColorBrushSource source, bool isFan)
         {
             if (!selections.TryGetValue(wrapper, out var selection))
             {
@@ -319,16 +315,9 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Br
                     PluginApiContract.RequireCompatibleAssembly(exact.GetType());
                     return new object();
                 });
-                if (source is IColorBrushSource typed)
-                {
-                    var scene = target.PublicTarget ?? new SceneDrawingColor(PublicRgbDescription.TryDescribe(target.Color)
-                        ?? throw new InvalidOperationException("The brush drawing color cannot be represented as public RGB."), target.PlacementWhite);
-                    typed.SetDrawingColorSpace(scene);
-                }
-                else
-                {
-                    ((IColorManagedBrushSource)source).SetDrawingColor(target.Color, target.PlacementWhite);
-                }
+                var scene = target.PublicTarget ?? new SceneDrawingColor(PublicRgbDescription.TryDescribe(target.Color)
+                    ?? throw new InvalidOperationException("The brush drawing color cannot be represented as public RGB."), target.PlacementWhite);
+                source.SetDrawingColorSpace(scene);
                 selection.NotifiedSource = source;
                 selection.NotifiedTarget = target;
             }

@@ -24,7 +24,7 @@ foreach ($path in @($component, $sdkPath)) {
 
 $componentIdentity = [System.Reflection.AssemblyName]::GetAssemblyName($component)
 $apiIdentity = [System.Reflection.AssemblyName]::GetAssemblyName($sdkPath)
-if ($apiIdentity.Name -ne 'YMM4ColorManagementPlugin.PluginApi') {
+if ($apiIdentity.Name -cne 'YMM4ColorManagementPlugin.PluginApi') {
     throw "Plugin API artifact has an unexpected assembly name: $($apiIdentity.Name)"
 }
 if ($apiIdentity.Version -ne [version]'1.0.0.0') {
@@ -32,7 +32,10 @@ if ($apiIdentity.Version -ne [version]'1.0.0.0') {
 }
 
 $assemblyMetadata = [ordered]@{}
+$layout = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '../packaging/PluginComponents.psd1')
+$directXName = 'YMM4ColorManagementPlugin.Rendering.DirectX'
 Add-Type -AssemblyName System.Reflection.Metadata
+. (Join-Path $PSScriptRoot '../packaging/Assert-PluginAssembly.ps1')
 $stream = [System.IO.File]::OpenRead($component)
 try {
     # PowerShell の実行ランタイムにかかわらず、配布 DLL をロードせずにメタデータを読む。
@@ -40,44 +43,7 @@ try {
         $stream, [System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
     try {
         $metadata = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
-        if ($component -ne $sdkPath) {
-            $apiReferenceVersion = $null
-            foreach ($handle in $metadata.AssemblyReferences) {
-                $reference = $metadata.GetAssemblyReference($handle)
-                if ($metadata.GetString($reference.Name) -ceq $apiIdentity.Name) {
-                    $apiReferenceVersion = $reference.Version
-                    break
-                }
-            }
-            if ($null -eq $apiReferenceVersion) {
-                throw "Component does not reference YMM4ColorManagementPlugin.PluginApi: $component"
-            }
-            if ($apiReferenceVersion -ne $apiIdentity.Version) {
-                throw "Component/API assembly version mismatch: $($componentIdentity.Name) references $apiReferenceVersion, artifact is $($apiIdentity.Version)"
-            }
-        }
-
-        foreach ($handle in $metadata.GetAssemblyDefinition().GetCustomAttributes()) {
-            $attribute = $metadata.GetCustomAttribute($handle)
-            if ($attribute.Constructor.Kind -ne 'MemberReference') { continue }
-            $constructor = $metadata.GetMemberReference([System.Reflection.Metadata.MemberReferenceHandle]$attribute.Constructor)
-            if ($constructor.Parent.Kind -ne 'TypeReference') { continue }
-            $type = $metadata.GetTypeReference([System.Reflection.Metadata.TypeReferenceHandle]$constructor.Parent)
-            if ($metadata.GetString($type.Namespace) -cne 'System.Reflection' -or
-                $metadata.GetString($type.Name) -cne 'AssemblyMetadataAttribute') {
-                continue
-            }
-
-            $arguments = $metadata.GetBlobReader($attribute.Value)
-            if ($arguments.ReadUInt16() -ne 1) {
-                throw "Invalid AssemblyMetadataAttribute in $component"
-            }
-            $key = [string]$arguments.ReadSerializedString()
-            $value = [string]$arguments.ReadSerializedString()
-            if (-not [string]::IsNullOrWhiteSpace($key)) {
-                $assemblyMetadata[$key] = $value
-            }
-        }
+        Assert-PluginAssembly $metadata $componentIdentity.Name $layout $assemblyMetadata
     } finally {
         $reader.Dispose()
     }
@@ -90,7 +56,7 @@ $apiVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($sdkPath)
 $directory = Split-Path -Parent $manifest
 New-Item -ItemType Directory -Force -Path $directory | Out-Null
 $document = [ordered]@{
-    schemaVersion = 3
+    schemaVersion = 4
     component = [pscustomobject]@{
         fileName = [System.IO.Path]::GetFileName($component)
         assemblyName = $componentIdentity.Name
@@ -112,4 +78,20 @@ $contract.assemblyName = $apiIdentity.Name
 $contract.major = $apiIdentity.Version.Major
 $contract.minor = $apiIdentity.Version.Minor
 $document.pluginApi = [pscustomobject]$contract
+# 参加 DLL は未使用の AssemblyRef が省略されても、配置する SDK 2 本のハッシュを記録する。
+$product = $componentIdentity.Name.Substring('YMM4ColorManagementPlugin.'.Length)
+if ($product -cnotin $layout.Neutral) {
+    $directXPath = Join-Path (Split-Path -Parent $sdkPath) "$directXName.dll"
+    $directX = [System.Reflection.AssemblyName]::GetAssemblyName($directXPath)
+    if ($directX.Name -cne $directXName -or $directX.Version -ne $apiIdentity.Version) {
+        throw "Component/Rendering.DirectX assembly mismatch: $component"
+    }
+    $document.renderingDirectX = [ordered]@{
+        fileName = [System.IO.Path]::GetFileName($directXPath)
+        assemblyName = $directX.Name
+        assemblyVersion = $directX.Version.ToString()
+        fileVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($directXPath).FileVersion
+        sha256 = (Get-FileHash -LiteralPath $directXPath -Algorithm SHA256).Hash
+    }
+}
 [pscustomobject]$document | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifest -Encoding UTF8

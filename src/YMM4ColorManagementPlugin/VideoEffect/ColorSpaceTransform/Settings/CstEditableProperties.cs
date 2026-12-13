@@ -1,10 +1,5 @@
 // CST 設定の更新として通知されるプロパティ名を、実行計画と表示を無効にする判定に渡す。
-#if YMM4_CST_ADAPTER_WIRE
-
-namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorManagement.Adapter.ColorSettings
-#else
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings
-#endif
 {
     internal static class CstEditableProperties
     {

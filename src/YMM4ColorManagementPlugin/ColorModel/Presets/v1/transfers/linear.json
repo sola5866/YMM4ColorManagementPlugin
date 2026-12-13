@@ -3,11 +3,10 @@
     "kind": "transfer",
     "id": "linear",
     "displayName": "Linear",
-    "expressionLanguage": "scalar-expression-v1",
+    "function": "linear",
     "mathSemanticsVersion": 1,
     "linearUnit": "relative-white",
-    "decode": "x",
-    "encode": "x",
+    "hasInverse": true,
     "parameters": [],
     "domain": {
         "minimum": 0,

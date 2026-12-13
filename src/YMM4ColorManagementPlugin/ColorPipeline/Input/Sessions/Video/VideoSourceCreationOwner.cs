@@ -33,11 +33,10 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
         internal Task Completion => completion.Task;
         internal Task CpuClosure => cpuClosure.Task;
 
-        internal bool TryBegin(object plugin, object adapter, object nativeContext, VideoInputPolicy policy, out Factory? factory,
+        internal bool TryBegin(object plugin, object nativeContext, VideoInputPolicy policy, out Factory? factory,
             Func<bool>? receiverCurrent = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(plugin);
-            ArgumentNullException.ThrowIfNull(adapter);
             ArgumentNullException.ThrowIfNull(nativeContext);
             ArgumentNullException.ThrowIfNull(policy);
             lock (gate)
@@ -49,7 +48,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
                 }
 
                 factories = checked(factories + 1);
-                factory = new(this, plugin, adapter, nativeContext, policy, receiverCurrent ?? AlwaysAccept, cancellation);
+                factory = new(this, plugin, nativeContext, policy, receiverCurrent ?? AlwaysAccept, cancellation);
                 return true;
             }
         }
@@ -160,22 +159,17 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
             internal bool closed;
             private bool adopted;
             private readonly Func<bool> receiverCurrent;
-            internal Factory(VideoSourceCreationOwner owner, object plugin, object adapter, object nativeContext,
+            internal Factory(VideoSourceCreationOwner owner, object plugin, object nativeContext,
                 VideoInputPolicy policy, Func<bool> receiverCurrent, CancellationToken cancellation)
             {
                 this.owner = owner;
                 Plugin = plugin;
-                Adapter = adapter;
                 NativeContext = nativeContext;
                 this.receiverCurrent = receiverCurrent;
                 Context = new(cancellation, task => owner.Track(this, task), owner.memory, policy,
                     (bytes, purpose) => owner.ReserveCpu(this, bytes, purpose));
             }
             internal object Plugin
-            {
-                get;
-            }
-            internal object Adapter
             {
                 get;
             }
@@ -189,15 +183,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
             }
 
             /// <summary>採用に成功した場合、ネイティブ資源の所有権は標準ファクトリーに移ります。この監視側は引き取りません。</summary>
-            internal bool TryAdopt(IColorManagedVideoFileSource source)
-                => Adopt(source, () => source.Completion);
-
-            internal bool TryAdoptStandard(object source, Func<Task> getCompletion)
-                => Adopt(source, getCompletion);
-
-            internal bool ReceiverCurrent => !Context.CancellationToken.IsCancellationRequested && receiverCurrent();
-
-            private bool Adopt(object source, Func<Task> getCompletion)
+            internal bool TryAdopt(object source, Func<Task> getCompletion)
             {
                 ArgumentNullException.ThrowIfNull(source);
                 lock (owner.gate)
@@ -235,6 +221,8 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
                     return ReceiverCurrent;
                 }
             }
+            internal bool ReceiverCurrent => !Context.CancellationToken.IsCancellationRequested && receiverCurrent();
+
             internal void RequireSafeFallback()
             {
                 lock (owner.gate)

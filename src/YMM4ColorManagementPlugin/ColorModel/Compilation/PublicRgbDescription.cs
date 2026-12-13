@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using YMM4ColorManagementPlugin.ColorModel.Catalog;
 using YMM4ColorManagementPlugin.ColorModel.Definitions;
 using YMM4ColorManagementPlugin.ColorModel.Presets;
@@ -10,6 +11,8 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
     /// <summary>受理済みの画素の色を、公開SDKの値として取得します。</summary>
     internal static class PublicRgbDescription
     {
+        private sealed record Description(ColorSpace? Space);
+        private static readonly ConditionalWeakTable<RgbColorDescription, Description> descriptions = new();
         internal static ColorSpace? TryDescribe(ResolvedRgbColor description)
         {
             var plan = description.Plan;
@@ -38,7 +41,11 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
                 : null;
         }
 
+        // 発行済み RGB 記述は定義スナップショットを所有する。同じ記述を読むたびに定義を解析しない。
         internal static ColorSpace? TryDescribe(RgbColorDescription description)
+            => descriptions.GetValue(description, static value => new(DescribeCore(value))).Space;
+
+        private static ColorSpace? DescribeCore(RgbColorDescription description)
         {
             var presets = SharedColorPresetCatalog.GetBuiltIn();
             var root = description.Encoding.Definition ?? presets.GetDocument("bt2020-d65-linear").Reference(DefinitionScope.Catalog);
@@ -55,31 +62,32 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
             var gamut = new RgbGamut(RgbPrimaries.FromXy(Xy(primaries.Red), Xy(primaries.Green), Xy(primaries.Blue)),
                 new WhitePoint(Xy(primaries.White)));
             var parameters = description.Encoding.Parameters;
-            if (transfer.SampledTransfer is { } sampled)
+            if (!transfer.HasInverse || transfer.Extension == ScalarExtensionPolicy.Reject)
             {
-                return Describe(sampled, transfer.SampleUnitNits);
+                return null;
             }
 
-            var preset = transfer.Source.Id;
-            if (!presets.Documents.TryGetValue(preset, out var embedded) || embedded.Digest != transfer.Source.Digest)
+            return transfer.Kind switch
             {
-                return transfer.Decode == "x" && transfer.Encode == "x"
-                    ? Describe(TransferFunction.Linear) : null;
-            }
-
-            return preset switch
-            {
-                "linear" => Describe(TransferFunction.Linear),
-                "srgb" => Describe(TransferFunction.Srgb),
-                "bt709" or "bt709-scene" => Describe(TransferFunction.Bt709),
-                "pq" => Describe(TransferFunction.Pq, 10000),
-                "hlg" when parameters.HlgPeakNits is { } peak && parameters.HlgSystemGamma is { } gamma &&
-                    gamut == new RgbGamut(RgbPrimaries.Bt2020, WhitePoint.D65)
-                    => Describe(TransferFunction.Hlg(peak, gamma), peak),
-                "gamma-2.2" => Describe(TransferFunction.Gamma(2.2)),
-                "gamma-2.4" => Describe(TransferFunction.Gamma(2.4)),
-                "gamma" => Describe(TransferFunction.Gamma(parameters.TransferParameters.GetValueOrDefault("gamma",
-                    transfer.Parameters["gamma"].Default))),
+                TransferFunctionKind.Sampled when transfer.SampledTransfer is { } sampled => Describe(sampled),
+                TransferFunctionKind.Linear => Describe(TransferFunction.Linear),
+                TransferFunctionKind.Srgb => Describe(TransferFunction.Srgb),
+                TransferFunctionKind.Bt709 => Describe(TransferFunction.Bt709),
+                TransferFunctionKind.Pq => Describe(TransferFunction.Pq, 10000),
+                TransferFunctionKind.Hlg when parameters.HlgPeakNits is { } peak && parameters.HlgSystemGamma is { } gamma
+                    => Describe(gamut == new RgbGamut(RgbPrimaries.Bt2020, WhitePoint.D65)
+                        ? TransferFunction.Hlg(peak, gamma)
+                        : TransferFunction.HlgForRgbGamut(peak, gamma), peak),
+                TransferFunctionKind.Gamma => Describe(TransferFunction.Gamma(transfer.FixedGamma ??
+                    parameters.TransferParameters.GetValueOrDefault("gamma", transfer.Parameters["gamma"].Default))),
+                TransferFunctionKind.Bt709Scene => Describe(TransferFunction.Bt709Scene),
+                TransferFunctionKind.HlgScene => Describe(TransferFunction.HlgScene),
+                TransferFunctionKind.SonySLog3 => Describe(TransferFunction.SonySLog3),
+                TransferFunctionKind.FujifilmFLog2 => Describe(TransferFunction.FujifilmFLog2),
+                TransferFunctionKind.AppleLog => Describe(TransferFunction.AppleLog),
+                TransferFunctionKind.NikonNLog => Describe(TransferFunction.NikonNLog),
+                TransferFunctionKind.PanasonicVLog => Describe(TransferFunction.PanasonicVLog),
+                TransferFunctionKind.CanonLog3 => Describe(TransferFunction.CanonLog3),
                 _ => null,
             };
 
@@ -90,7 +98,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
                     return fixedUnit is null ? ColorSpace.Rgb(gamut, curve, LuminanceDefinition.RelativeWhite) : null;
                 }
 
-                var unit = fixedUnit ?? transfer.Unit switch
+                var unit = fixedUnit ?? transfer.LinearUnitNits ?? transfer.Unit switch
                 {
                     ColorLinearUnit.RelativeWhite => parameters.SdrWhiteNits,
                     ColorLinearUnit.AbsoluteNits => 1,

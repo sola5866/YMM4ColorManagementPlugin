@@ -4,12 +4,6 @@ using YukkuriMovieMaker.Plugin;
 
 namespace YMM4ColorManagementPlugin.Rendering.DirectX
 {
-    public enum ColorFeature
-    {
-        Frames,
-        Transforms,
-    }
-
     /// <summary>YMM4 のプラグイン一覧からカラーマネジメントホストを取得します。</summary>
     public static class ColorManagement
     {

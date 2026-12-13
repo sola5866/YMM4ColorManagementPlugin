@@ -10,8 +10,8 @@
 ## プレーヤーが 1 フレームを描く流れ
 
 1. **FP32 画像の準備**: プラグイン本体が YMM4 の標準更新を受け、タイムライン色の FP32 画像を用意します。標準 `Output` は同じ更新の BGRA8 を返しますが、カラーマネジメント表示が有効でプレーヤー所有ソースと一致する場合は、標準画像が要求されるまで BGRA8 の生成を保留できます。
-2. **フレームの借用**: 同梱 Preview は起動時に内部接続の `timeline-rgb-read` 版 1 を解決します。標準 `Draw` の時点で、YMM4 が描くソースと同じ更新の FP32 画像を借ります。
-3. **表示変換と提示**: Preview の `Planning/` が画像の色・範囲と Windows の表示モード・SDR 白・ICC から表示計画を作成します。変換と提示面を用意して YMM4 本体の `DrawImage` へ渡し、YMM4 の描画完了後に借用と GPU 資源を返却します。
+2. **フレームの借用**: 標準 `Draw` の時点で、同梱 Preview は YMM4 が描くソースに接続し、[公開 SDK の外部描画スコープ](../../sdk/guides/preview.md#外側の描画ループに参加する)から同じ更新の FP32 画像を借ります。
+3. **表示変換と提示**: Preview の `Planning/` が画像の色・範囲と Windows の表示モード・SDR 白・ICC から表示計画を作成します。変換と提示面を用意し、YMM4 本体の `DrawImage` へ渡します。標準 `EndDraw` の結果を受け、公開 SDK の `RunDraw` と同じ描画バッチの実装で借用と GPU 資源を返却します。
 
 ### 無効時・失敗時のフォールバック
 
@@ -34,7 +34,7 @@
 | --- | --- |
 | 標準 API の `Output` | その更新のタイムラインカラースペース成分を BGRA8 にした乗算済みアルファ画像。 |
 | `RenderD2D1Bitmap` | 黒下地の所有ビットマップ。 |
-| 公開 SDK の `TryAttachTimeline` | 元の FP32 成分と色を借りられる（詳しくは[タイムラインを読む](../../sdk/guides/frame-access.md#タイムラインを読む)・[外部プレビューで描く](../../sdk/guides/preview.md)）。 |
+| 公開 SDK の `Attach` と `UseOutput` | 元の FP32 成分と色を借りる。 [タイムラインを読む](../../sdk/guides/frame-access.md#タイムラインを読む)・[外部プレビューで描く](../../sdk/guides/preview.md) |
 | 標準 Writer | プロジェクト出力 RGB から量子化した BGRA8。 |
 
 ### モニター移動・ICC 更新・オーバーレイの扱い
@@ -47,4 +47,4 @@
 
 - [PreviewPlayerDrawHooks.cs](../../../src/YMM4ColorManagementPlugin/Preview/Ymm4Connections/InternalHooks/PlayerDraw/PreviewPlayerDrawHooks.cs)（プレーヤーの描画接続）
 - [PreviewDisplayRoutePlanner.cs](../../../src/YMM4ColorManagementPlugin/Preview/Planning/Routes/PreviewDisplayRoutePlanner.cs)（Windows 表示経路の選択）
-- [PreviewDisplayAdapter.cs](../../../src/YMM4ColorManagementPlugin/Preview/ColorManagement/Adapter/PreviewDisplayAdapter.cs)（取得・提示のアダプター）
+- [WindowsPreviewOwner.NativeDraw.cs](../../../src/YMM4ColorManagementPlugin/Preview/Presentation/WindowsPreviewOwner.NativeDraw.cs)（映像の取得と描画後の返却）

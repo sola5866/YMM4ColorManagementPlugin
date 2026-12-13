@@ -90,7 +90,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ho
                 {
                     installed = true;
                     harmony.Patch(ResolveTarget(), transpiler: new HarmonyMethod(transpiler));
-                    NativePreviewOwnerRetirement.Install(harmony);
+                    NativePlayerRetirement.Install(harmony);
                 }
                 catch (Exception error)
                 {

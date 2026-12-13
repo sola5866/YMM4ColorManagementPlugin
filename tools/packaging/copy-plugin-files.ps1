@@ -6,20 +6,29 @@ Release ビルドの成果物を指定先へ配置し、コピー後の SHA-256 
 配布先のプラグインディレクトリ。相対パスは呼び出し元の作業ディレクトリを基準にする。
 
 .PARAMETER Layout
-Managed は中核と SDK を含む。Standalone は単体で動く同梱機能だけを配置する。
+Managed は全製品、Core は SDK と中核、Standalone は SDK と同梱機能を配置する。
+単体配置では公開 SDK 2 本と指定した機能だけを配置する。
+StandaloneVideo は FFmpeg 動画入力、StandaloneImage は WIC 静止画入力、
+StandaloneWriter は FFmpeg Writer、StandaloneCst は CST、StandalonePreview は Preview を含む。
 
 .PARAMETER UpdateExisting
 既存の配置先を更新し、置き換え済みの旧配布ファイルを取り除く。
 
 .PARAMETER ComponentDllsOnly
-.ymme に収録するコンポーネント DLL だけをコピーする。
+配布用 .ymme に収録するコンポーネント DLL だけをコピーする。
 
 .EXAMPLE
 ./tools/packaging/copy-plugin-files.ps1 -PluginDirectory ./artifacts/test-runs/staged-plugin -Layout Managed
+
+.EXAMPLE
+./tools/packaging/copy-plugin-files.ps1 -PluginDirectory ./artifacts/test-runs/writer -Layout StandaloneWriter -ComponentDllsOnly
+
+.EXAMPLE
+./tools/packaging/copy-plugin-files.ps1 -PluginDirectory ./artifacts/test-runs/cst -Layout StandaloneCst -ComponentDllsOnly
 #>
 param(
     [Parameter(Mandatory)][string] $PluginDirectory,
-    [ValidateSet('Managed','Standalone')][string] $Layout = 'Managed',
+    [ValidateSet('Managed','Core','Standalone','StandaloneVideo','StandaloneImage','StandaloneWriter','StandaloneCst','StandalonePreview')][string] $Layout = 'Managed',
     [switch] $UpdateExisting,
     [switch] $ComponentDllsOnly
 )
@@ -28,16 +37,31 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../src/YMM4ColorManagementPlugin')).Path
 $tfm = 'net11.0-windows10.0.19041.0'
 $destination = [IO.Path]::GetFullPath($PluginDirectory)
-$sdkVersion = [version]'1.0.0.0'
-$sdkAssemblies = @('YMM4ColorManagementPlugin.PluginApi', 'YMM4ColorManagementPlugin.Rendering.DirectX')
 Add-Type -AssemblyName System.Reflection.Metadata
+. (Join-Path $PSScriptRoot 'Assert-PluginAssembly.ps1')
 if ((Test-Path -LiteralPath $destination) -and !$UpdateExisting) {
     throw 'Choose a new package directory, or explicitly request an update.'
 }
 
 $componentLayout = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'PluginComponents.psd1')
-$standalone = $componentLayout.Standalone
-$core = $componentLayout.ManagedOnly
+$standalone = $componentLayout.Participants
+$core = $componentLayout.Core
+$single = @{
+    StandaloneVideo = 'FileSource/FFmpeg'
+    StandaloneImage = 'FileSource/WIC'
+    StandaloneWriter = 'FileWriter/FFmpeg'
+    StandalonePreview = 'Preview'
+    StandaloneCst = 'VideoEffect/ColorSpaceTransform'
+}
+$components = if ($single.ContainsKey($Layout)) {
+    $componentLayout.Sdk + @($single[$Layout])
+} elseif ($Layout -eq 'Managed') {
+    $componentLayout.Sdk + $standalone + $core
+} elseif ($Layout -eq 'Core') {
+    $componentLayout.Sdk + $core
+} else {
+    $componentLayout.Sdk + $standalone
+}
 $retired = @(
     'YMM4ColorManagement.FileSource.FFmpegColorManagement'
     'YMM4ColorManagement.FileSource.FFmpegFileRgbAdapter'
@@ -46,14 +70,21 @@ $retired = @(
     'YMM4ColorManagement.Preview.Standard'
     'YMM4ColorManagement.Preview.ColorManagement'
 )
-$retired += ($standalone + $core) | ForEach-Object {
+$retired += ($componentLayout.Sdk + $standalone + $core) | ForEach-Object {
     'YMM4ColorManagement.' + $_.Replace('/', '.')
 }
 if ($Layout -eq 'Standalone') {
     $retired += $core | ForEach-Object { 'YMM4ColorManagementPlugin.' + $_.Replace('/', '.') }
 }
-$components = $standalone
-if ($Layout -eq 'Managed') { $components += $core }
+
+function Assert-ManifestEntry($Entry, [string] $Identity, [string] $Path) {
+    if ($Entry.assemblyName -cne $Identity -or $Entry.fileName -cne "$Identity.dll" -or
+        $Entry.assemblyVersion -cne [Reflection.AssemblyName]::GetAssemblyName($Path).Version.ToString() -or
+        $Entry.fileVersion -cne [Diagnostics.FileVersionInfo]::GetVersionInfo($Path).FileVersion -or
+        $Entry.sha256 -cne (Get-FileHash -LiteralPath $Path).Hash) {
+        throw "Build manifest identity or hash mismatch for $Identity."
+    }
+}
 
 # 既存の配布物を書き換える前に、対象となるビルド成果物をすべて特定する。
 $files = [ordered]@{}
@@ -62,48 +93,32 @@ foreach ($component in $components) {
     $framework = if ($component -in $componentLayout.Neutral) { 'net11.0' } else { $tfm }
     $build = Join-Path $root "$component/bin/Release/$framework"
     $dll = (Get-Item -LiteralPath (Join-Path $build "$identity.dll")).FullName
-    $assembly = [Reflection.AssemblyName]::GetAssemblyName($dll)
-    if ($assembly.Name -cne $identity) {
-        throw "The build artifact has a different assembly identity: $dll"
-    }
-    if ($assembly.Name -in $sdkAssemblies -and $assembly.Version -ne $sdkVersion) {
-        throw "SDK $sdkVersion is required for $dll."
-    }
-
-    # 旧バイナリを含む配置と、単体ビルドのSDK依存をコピー前に拒否する。
     $stream = [IO.File]::OpenRead($dll)
     try {
         $reader = [System.Reflection.PortableExecutable.PEReader]::new($stream,
             [System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
         try {
             $metadata = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
-            foreach ($handle in $metadata.AssemblyReferences) {
-                $reference = $metadata.GetAssemblyReference($handle)
-                $name = $metadata.GetString($reference.Name)
-                if ($name -in $sdkAssemblies -and ($Layout -eq 'Standalone' -or $reference.Version -ne $sdkVersion)) {
-                    throw "Invalid SDK reference in ${identity}: $name $($reference.Version) for $Layout."
-                }
-            }
-            if ($ComponentDllsOnly -and ($component -in $standalone -or $component -eq 'Integration')) {
-                $resources = foreach ($handle in $metadata.ManifestResources) {
-                    $resource = $metadata.GetManifestResource($handle)
-                    if ($resource.Implementation.IsNil) { $metadata.GetString($resource.Name) }
-                }
-                if ('EmbeddedDependencies.ja-JP.resources.dll' -cnotin $resources -or
-                    ($component -in 'Integration', 'Preview' -and 'EmbeddedDependencies.0Harmony.dll' -cnotin $resources)) {
-                    throw "Embedded dependencies are missing in $identity. Rebuild Release before creating a package."
-                }
-            }
+            Assert-PluginAssembly $metadata $identity $componentLayout
         }
         finally { $reader.Dispose() }
     }
     finally { $stream.Dispose() }
     $files.Add("$identity.dll", $dll)
-    if ($ComponentDllsOnly) { continue }
     $manifest = Join-Path $build "$identity.artifact-manifest.json"
-    if (Test-Path -LiteralPath $manifest -PathType Leaf) {
-        $files.Add("$identity.artifact-manifest.json", $manifest)
+    # 同じアセンブリ版の SDK に任意機能が加わるため、ビルド時のバイナリとの一致も必要。
+    $record = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+    $needsDirectX = $component -cnotin $componentLayout.Neutral
+    if ($record.schemaVersion -ne 4 -or $needsDirectX -ne ('renderingDirectX' -cin $record.PSObject.Properties.Name)) {
+        throw "Invalid build manifest for $identity."
     }
+    Assert-ManifestEntry $record.component $identity $dll
+    Assert-ManifestEntry $record.pluginApi 'YMM4ColorManagementPlugin.PluginApi' $files['YMM4ColorManagementPlugin.PluginApi.dll']
+    if ($needsDirectX) {
+        Assert-ManifestEntry $record.renderingDirectX 'YMM4ColorManagementPlugin.Rendering.DirectX' $files['YMM4ColorManagementPlugin.Rendering.DirectX.dll']
+    }
+    if ($ComponentDllsOnly) { continue }
+    $files.Add("$identity.artifact-manifest.json", $manifest)
     foreach ($culture in (Get-ChildItem -LiteralPath $build -Directory)) {
         $satellite = Join-Path $culture.FullName "$identity.resources.dll"
         if (Test-Path -LiteralPath $satellite -PathType Leaf) {
@@ -112,7 +127,7 @@ foreach ($component in $components) {
     }
 }
 
-if (!$ComponentDllsOnly) {
+if (!$ComponentDllsOnly -and 'Preview' -in $components) {
     $harmony = Join-Path $root "Preview/bin/Release/$tfm/0Harmony.dll"
     if (!(Test-Path -LiteralPath $harmony -PathType Leaf)) {
         throw 'The preview build did not provide its Harmony dependency.'
@@ -123,6 +138,25 @@ if (!$ComponentDllsOnly) {
 if ($UpdateExisting -and (Test-Path -LiteralPath $destination) -and
     ((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'The existing package directory must not be a symbolic link.'
+}
+if ($UpdateExisting -and (Test-Path -LiteralPath $destination)) {
+    $label = if ($single.ContainsKey($Layout)) { 'standalone ' + $Layout.Substring('Standalone'.Length) } else { $Layout }
+    # YMM4 はサブディレクトリも探索する。旧版の SDK が別の階層に残っていれば同名でも拒否する。
+    foreach ($item in Get-ChildItem -LiteralPath $destination -Recurse -Force) {
+        $relative = [IO.Path]::GetRelativePath($destination, $item.FullName).Replace('\', '/')
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Unexpected reparse point in the $label directory: $relative."
+        }
+        if (!$item.PSIsContainer -and $item.Extension -ieq '.dll' -and !$files.Contains($relative)) {
+            # 一括更新で除去する旧製品だけを許す。別フォルダーの SDK は上書き対象に含まれない。
+            if (!$single.ContainsKey($Layout) -and
+                (($relative -replace '\.dll$', '') -in $retired -or
+                 ($relative -match '^[^/]+/([^/]+)\.resources\.dll$' -and $Matches[1] -in $retired))) {
+                continue
+            }
+            throw "Unexpected DLL in the $label directory: $relative. Choose a new directory."
+        }
+    }
 }
 # コピーを始める前に、配置先のファイルと親ディレクトリに再解析ポイントがないか確認する。
 foreach ($key in $files.Keys) {

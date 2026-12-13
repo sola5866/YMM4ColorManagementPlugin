@@ -11,9 +11,6 @@ namespace YMM4ColorManagementPlugin.Integration.Localization
 
         internal static string ProjectSavedColorSpace => Get(nameof(ProjectSavedColorSpace));
         internal static string SceneFieldInvalid => Get(nameof(SceneFieldInvalid));
-        public static string WriterFinalizing => Get(nameof(WriterFinalizing));
-        public static string WriterCancelled => Get(nameof(WriterCancelled));
-        public static string WriterFailed => Get(nameof(WriterFailed));
         public static CultureInfo? Culture
         {
             get; set;

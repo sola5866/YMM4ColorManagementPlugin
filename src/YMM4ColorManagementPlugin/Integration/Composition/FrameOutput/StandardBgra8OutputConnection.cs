@@ -16,7 +16,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.FrameOutput
     {
         private CompositeFrameStatus GetFrame(HostObjectId source, out CompositeFrameInfo? info)
         {
-            if (presenter is CompositeFramePresenter native && native.TryGetNativePreviewMetadata(source, out info) == CompositeFrameStatus.Success)
+            if (presenter is CompositeFramePresenter native && native.TryGetNativeGraphMetadata(source, out info) == CompositeFrameStatus.Success)
             {
                 return CompositeFrameStatus.Success;
             }
@@ -24,8 +24,8 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.FrameOutput
             return presenter.TryGetCurrentFrame(source, out info);
         }
         private DirectXCompositeFrameAcquire? NativeAcquire(HostObjectId source, CompositeFrameInfo info)
-            => presenter is CompositeFramePresenter native && native.IsNativePreviewFrame(source, info)
-                ? (Action<ICompositeFrameReadScope> callback, out ICompositeFrameSubmission? value) => native.TryUseNativePreview(source, info.Info.Frame, info.Info.Context, callback, out value) : null;
+            => presenter is CompositeFramePresenter native && native.IsNativeGraphFrame(source, info)
+                ? (Action<ICompositeFrameReadScope> callback, out ICompositeFrameSubmission? value) => native.TryUseNativeGraph(source, info.Info.Frame, info.Info.Context, callback, out value) : null;
         internal CompositeFrameStatus TryDraw(HostObjectId source, TimelineFrameBounds canvas, IGraphicsDevicesAndContext devices,
             Action<ID2D1Image> consumer, out DirectXStandardBgra8Submission? submission, ID2D1Bitmap? writerTarget = null,
             ID2D1Bitmap? snapshotTarget = null)

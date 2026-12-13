@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using HarmonyLib;
-using YMM4ColorManagementPlugin.Integration.FileWriter.Adapters;
 using YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery;
 using YukkuriMovieMaker.Plugin.FileWriter;
 using YukkuriMovieMaker.Plugin;
@@ -16,8 +15,7 @@ using YMM4ColorManagementPlugin.Integration.FileWriter;
 using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.Color;
 using YMM4ColorManagementPlugin.Rendering.DirectX;
-using YMM4ColorManagementPlugin.PluginApi.FileWriter;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
+using ProjectOutputIntent = YMM4ColorManagementPlugin.PluginApi.FileWriter.ProjectOutputIntent;
 
 namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.FileWriter
 {
@@ -108,120 +106,91 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             viewFactoryCallback = created.GetMethod("InvokeView")!;
             writerFactoryCallback = created.GetMethod("InvokeWriter")!;
         }
-        private bool IsSelectionCurrent(IVideoFileWriterPlugin plugin, object adapter, VideoInfo info, ProjectOwnerHandle project)
+        [ThreadStatic]
+        private static SettingsBinding? creatingView;
+
+        private sealed class SettingsBinding(NativeWriterConnection owner, IVideoFileWriterPlugin plugin,
+            VideoInfo info, ProjectOwnerHandle project)
         {
-            lock (gate)
+            private readonly int thread = Environment.CurrentManagedThreadId;
+            private bool closed;
+
+            internal bool Matches(NativeWriterConnection caller, IVideoFileWriterPlugin target, VideoInfo video)
+                => ReferenceEquals(owner, caller) && ReferenceEquals(plugin, target) && ReferenceEquals(info, video);
+
+            internal void Close() => closed = true;
+
+            private bool Current()
             {
-                if (closing)
-                {
-                    return false;
-                }
+                var host = owner.host;
+                var snapshot = host.Registry.CaptureSnapshot();
+                return !closed && ReferenceEquals(snapshot.Host, host.Api) && snapshot.HostGeneration == host.Generation
+                    && PluginLoader.VideoFileWriterPlugins.Any(value => ReferenceEquals(value, plugin))
+                    && owner.IsWriterCurrent(info, project);
             }
 
-            var snapshot = host.Registry.CaptureSnapshot();
-            return ReferenceEquals(snapshot.Host, host.Api) && snapshot.HostGeneration == host.Generation
-                && PluginLoader.VideoFileWriterPlugins.Any(value => ReferenceEquals(value, plugin))
-                && ReferenceEquals(SelectedWriterAdapter.FindWriter(plugin.GetType()), adapter)
-                && host.Policies.TryGetProjectOwner(host.Identities.Get(info), out var current) && ReferenceEquals(current, project);
-        }
-        private UIElement? CreateSettingsView(IVideoFileWriterPlugin plugin, string name, VideoInfo info, int length)
-        {
-            var selected = SelectedWriterAdapter.FindWriter(plugin.GetType());
-            if (selected is null)
+            internal ColorResult<ProjectOutputIntent> Read()
             {
-                return plugin.GetVideoConfigView(name, info, length);
-            }
-
-            if (!host.Projects.TryGetOwner(info, out var project))
-            {
-                throw new InvalidOperationException("Writer Project correspondence absent.");
-            }
-
-            var contextOpen = true;
-            void Require()
-            {
-                lock (gate)
+                if (thread != Environment.CurrentManagedThreadId)
                 {
-                    if (!contextOpen || closing)
-                    {
-                        throw new InvalidOperationException("Writer settings context closed.");
-                    }
+                    return ColorResult<ProjectOutputIntent>.FromStatus(ColorStatus.WrongThread);
                 }
 
-                if (!IsSelectionCurrent(plugin, selected, info, project!))
-                {
-                    throw new InvalidOperationException("Writer settings context closed.");
-                }
-            }
-            var context = new VideoFileWriterSettingsContext(Require,
-                () => WriterInputAgreement.CreateProjectColorContext(host.Projects.CaptureOperation(project!, info, [info])));
-            UIElement? view = null;
-            try
-            {
-                Require();
-                view = (UIElement?)SelectedWriterAdapter.Invoke(selected, plugin, nameof(IColorManagedVideoFileWriterAdapter<IVideoFileWriterPlugin>.GetVideoConfigView), [plugin, name, info, length, context]);
-                Require();
-                if (view is not null)
-                {
-                    return view;
-                }
-
-                lock (gate)
-                {
-                    contextOpen = false;
-                }
-
-                return plugin.GetVideoConfigView(name, info, length);
-            }
-            catch (Exception primary)
-            {
-                lock (gate)
-                {
-                    contextOpen = false;
-                }
-
-                if (view is IDisposable disposable)
+                if (Current())
                 {
                     try
                     {
-                        disposable.Dispose();
+                        var operation = owner.host.Projects.CaptureOperation(project, info, [info]);
+                        var intent = TypedWriterReceiver.DescribeOutput(WriterInputAgreement.CreateProjectColorContext(operation));
+                        if (Current())
+                        {
+                            return ColorResult<ProjectOutputIntent>.Ok(intent);
+                        }
                     }
-                    catch (Exception cleanup) { throw new AggregateException(primary, cleanup); }
+                    catch (InvalidOperationException) when (!Current()) { }
+                    catch (NotSupportedException) { return ColorResult<ProjectOutputIntent>.FromStatus(ColorStatus.Unsupported); }
                 }
 
+                return ColorResult<ProjectOutputIntent>.FromStatus(ColorStatus.StaleUpdate);
+            }
+        }
+
+        internal ColorResult<Func<ColorResult<ProjectOutputIntent>>> BindProjectOutput(IVideoFileWriterPlugin plugin, VideoInfo info)
+            => creatingView is { } binding && binding.Matches(this, plugin, info)
+                ? ColorResult<Func<ColorResult<ProjectOutputIntent>>>.Ok(binding.Read)
+                : ColorResult<Func<ColorResult<ProjectOutputIntent>>>.FromStatus(ColorStatus.WrongSource);
+
+        private UIElement? CreateSettingsView(IVideoFileWriterPlugin plugin, string name, VideoInfo info, int length)
+        {
+            var previous = creatingView;
+            var binding = host.Projects.TryGetOwner(info, out var project) ? new SettingsBinding(this, plugin, info, project!) : null;
+            creatingView = binding;
+            try
+            {
+                var view = plugin.GetVideoConfigView(name, info, length);
+                if (binding is not null && view is FrameworkElement element)
+                {
+                    element.Unloaded += (_, _) => binding.Close();
+                }
+                else
+                {
+                    binding?.Close();
+                }
+                return view;
+            }
+            catch
+            {
+                binding?.Close();
                 throw;
             }
+            finally { creatingView = previous; }
         }
+
         private IVideoFileWriter CreateWriter(IVideoFileWriterPlugin plugin, string path, VideoInfo info)
         {
-            var connected = TryCreateManagedWriter(plugin, path, info);
-            if (connected is not null)
-            {
-                return AttachWriter(connected, plugin, info);
-            }
-
             var standard = plugin.CreateVideoFileWriter(path, info);
-            return standard is IColorVideoFileWriter
-                && host.Exports.TryGetCurrent(out _) ? AttachWriter(standard, plugin, info) : standard;
-        }
-
-        internal IVideoFileWriter? TryCreateManagedWriter(IVideoFileWriterPlugin plugin, string path, VideoInfo info)
-        {
-            if (!host.Exports.TryGetCurrent(out var operation)
-                || SelectedWriterAdapter.FindWriter(plugin.GetType()) is not { } selected)
-            {
-                return null;
-            }
-
-            if (!host.Projects.TryGetOwner(info, out var project) || !ReferenceEquals(operation.ProjectOwner, project)
-                || !IsSelectionCurrent(plugin, selected, info, project!))
-            {
-                throw new InvalidOperationException("Writer output does not match its selected project and plugin.");
-            }
-
-            return (IVideoFileWriter?)SelectedWriterAdapter.Invoke(selected, plugin,
-                nameof(IColorManagedVideoFileWriterAdapter<IVideoFileWriterPlugin>.CreateVideoFileWriter), [plugin, path, info])
-                ?? throw new InvalidOperationException("Writer adapter returned no writer.");
+            return standard is IColorVideoFileWriter && host.Exports.TryGetCurrent(out _)
+                ? AttachWriter(standard, plugin, info) : standard;
         }
 
         private IVideoFileWriter AttachWriter(IVideoFileWriter native, IVideoFileWriterPlugin plugin, VideoInfo info)
@@ -254,7 +223,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                     throw new NotSupportedException("The Writer input must be Timeline or ProjectOutput.");
                 }
 
-                receiver = TypedWriterReceiver.For(writer, input);
+                receiver = TypedWriterReceiver.For(writer, input, info.FPS);
             }
             catch (Exception primary)
             {
@@ -269,8 +238,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             var member = host.Identities.Get(info);
             var session = host.Exports.AttachCurrentWriter(receiver, info.Width, info.Height, () => IsWriterCurrent(info, project!),
                 savesOnDispose: false, useProjectOutput: input == TimelineRgbSpace.ProjectOutput,
-                withCurrentProject: accept => host.Policies.WithCurrentProject(member, project!, accept),
-                resourceMemory: host.Api as IResourceMemoryHost);
+                withCurrentProject: accept => host.Policies.WithCurrentProject(member, project!, accept));
             var facade = new WriterNativeFacade(native, session, receiver);
             nativeFacades.Add(session, facade);
             return facade;

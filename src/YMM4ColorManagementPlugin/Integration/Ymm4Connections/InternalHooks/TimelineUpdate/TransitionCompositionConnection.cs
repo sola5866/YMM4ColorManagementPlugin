@@ -14,7 +14,6 @@ using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.ColorModel.Compilation;
 using YMM4ColorManagementPlugin.Rendering.DirectX;
 using YMM4ColorManagementPlugin.PluginApi.Color;
-using YMM4ColorManagementPlugin.PluginApi.Effects;
 
 namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.TimelineUpdate
 {
@@ -27,7 +26,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
     {
         INativeTransitionBranchScope BeginBranch(object native);
         void JoinBranches();
-        void BeforeSourceUpdate(ITransitionSource source);
+        void BeforeSourceUpdate(IColorTransitionSource source);
     }
 
     /// <summary>ネイティブのトランジションの親・分岐の呼び出しを対象に接続します。
@@ -44,7 +43,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private readonly ThreadLocal<INativeTransitionScope?> branchParent = new();
         private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<(MethodBase Target, MethodInfo Callback)> patches = []; private readonly List<Exception> failures = [];
-        private readonly ConditionalWeakTable<object, WorkingColorNotice> colorNotices = new();
+        private readonly ConditionalWeakTable<IColorTransitionSource, WorkingColorNotice> colorNotices = new();
         private bool closing, installing, unpatched; private int calls;
         private MethodInfo read = null!, runEffects = null!;
         internal Task CpuClosure => completion.Task;
@@ -108,7 +107,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             internal double PlacementWhiteNits;
         }
 
-        internal void NotifyWorkingColor(object source, RgbColorDescription color, double placementWhiteNits)
+        internal void NotifyWorkingColor(IColorTransitionSource source, RgbColorDescription color, double placementWhiteNits)
         {
             var notice = colorNotices.GetValue(source, static selected =>
             {
@@ -124,17 +123,9 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                     return;
                 }
 
-                if (source is IColorTransitionSource typed)
-                {
-                    var space = PublicRgbDescription.TryDescribe(color)
-                        ?? throw new InvalidOperationException("The transition working color cannot be represented as public RGB.");
-                    typed.SetWorkingColorSpace(new(space, placementWhiteNits));
-                }
-                else
-                {
-                    ((IColorManagedTransitionSource)source).SetWorkingColor(
-                        color.Resolved ?? throw new InvalidOperationException("Transition working color was not resolved."), placementWhiteNits);
-                }
+                var space = PublicRgbDescription.TryDescribe(color)
+                    ?? throw new InvalidOperationException("The transition working color cannot be represented as public RGB.");
+                source.SetWorkingColorSpace(new(space, placementWhiteNits));
                 notice.Color = color;
                 notice.PlacementWhiteNits = placementWhiteNits;
             }
@@ -357,7 +348,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
 
         private static void UpdateSelectedSource(ITransitionSource source, TimelineItemSourceDescription description)
         {
-            if (source is IColorTransitionSource or IColorManagedTransitionSource)
+            if (source is IColorTransitionSource typed)
             {
                 TransitionCompositionConnection owner;
                 lock (nativeGate)
@@ -368,7 +359,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                 if (owner.current.Value?.Scope is INativeTransitionScope scope)
                 {
                     owner.Check();
-                    scope.BeforeSourceUpdate(source);
+                    scope.BeforeSourceUpdate(typed);
                     owner.Check();
                 }
             }

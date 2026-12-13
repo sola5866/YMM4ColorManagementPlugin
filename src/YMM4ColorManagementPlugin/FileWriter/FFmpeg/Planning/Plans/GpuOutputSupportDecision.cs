@@ -1,3 +1,4 @@
+using YMM4ColorManagementPlugin.PluginApi;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Plans
 {
@@ -30,8 +31,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Plans
             if (plan.WhitePoint != "D65"
                 || plan.Primaries != expectedPrimaries
                 || plan.ReferenceWhiteNits != transform.White
-                || plan.TargetPeakNits != transform.Peak
-                || plan.ColorTransformIdentity != transform.Identity)
+                || plan.TargetPeakNits != transform.Peak)
             {
                 return Unsupported("color-transform", "unsupported-color-transform");
             }
@@ -58,11 +58,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Plans
                 return Unsupported("color-transform", "unsupported-color-transform");
             }
 
-            if (plan.Mapping.Tone != transform.Tone || plan.Mapping.Gamut != transform.Gamut
-                || plan.Mapping.Domain != WriterOutputMappingPlan.ProcessingDomain
-                || plan.Mapping.Identity != transform.Identity
-                || plan.Mapping.Tone is not "mobius" and not "clip"
-                || plan.Mapping.Gamut is not "clip" and not "luminance-soft")
+            if (transform.Mapping.Tone.Kind is not (ToneMappingKind.Mobius or ToneMappingKind.RgbClip)
+                || transform.Mapping.Gamut.Kind is not (GamutMappingKind.RgbClip or GamutMappingKind.LuminancePreservingSoftCompression))
             {
                 return Unsupported("output-mapping", "unsupported-output-mapping", profile);
             }

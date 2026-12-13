@@ -7,8 +7,8 @@ WIC 入力は、PNG などの元画素と、その数値の意味を決める埋
 
 ## ファイルを開いてから合成へ渡すまで
 
-1. **接続の確定と読込み開始**: YMM4 が `IImageFileSourcePlugin` として WIC を選ぶと `CreateBitmap(devices, filePath)` が呼ばれます。WIC は起動時に `image-input` と ICC 変換の接続を個別に確定し、初回生成から使います（詳しくは[接続に参加する条件](../architecture/ymm4-integration.md#接続に参加する条件)を参照）。
-2. **形式判定と原画取得**: ファイル先頭から読める形式かを判定します（対象外なら YMM4 が次候補を選択）。管理入力では接続先へ描画デバイスとパスを渡し、プラグイン本体が WIC 原画リーダーで寸法・チャンネル構成・元ビット深度・アルファ・サンプル値・ICC を同じ読み込みから取得します。その原画から標準 sRGB・BGRA8 ビットマップを作って `CreateBitmap` の戻り値とし、採用済みビットマップと原画を対応付けます。
+1. YMM4 が WIC を選ぶと、中核が `IOriginalImageFileSource.TryAcquireOriginalImage` に読み込みを要求します。中核がない場合は `CreateBitmap` が標準画像を作ります。
+2. WIC は同じ読み込みで寸法、チャンネル構成、元ビット深度、アルファ、標本、ICC を取得します。中核がこの原画を検証して標準 sRGB・BGRA8 ビットマップを作り、標準ファクトリーが採用した画像と原画を対応付けます。
 3. **アイテム更新時の FP32 生成と色割り当て**: プラグイン本体は対応付けから合成用 FP32 画像を取得します（準備済みの面を再利用できる場合は再利用し、それ以外は保持原画から生成するため標準 BGRA8 への丸めが入りません）。色の割り当ては素材種別ごとに次のとおりです。
    - **対応する RGB ICC 付き画像**: 復号した符号値とプロファイルをそのままエフェクト列へ渡す。
    - **対応する CMYK ICC 付き画像**: K を含めて sRGB へ変換し、独立したアルファを適用する。
@@ -22,8 +22,8 @@ WIC 入力は、PNG などの元画素と、その数値の意味を決める埋
 ## 標準入力と受付条件
 
 - **プラグイン本体がない／標準経路の場合**: WIC 自身が原画を読み、対応する ICC を解釈して YMM4 用の標準ビットマップを作ります。
-- **公開共通変換が無効な場合**: エフェクト列での RGB ICC 受け渡し自体は引き続き利用できます。公開画像リーダーが数値 RGB を必要とする場合は、読取り経路で埋め込み ICC を変換します。
-- **YMM4 標準の WIC が選ばれた場合**: その標準ビットマップを使い、条件を満たす場合にプラグイン本体が対応する原画を取得します。
+- **公開共通変換が無効な場合**: エフェクト列での RGB ICC 受け渡し自体は引き続き利用できます。公開 SDK の借用でも対応する原画の RGB ICC を取得できます。
+- **YMM4 標準の WIC が選ばれた場合**: 標準ビットマップに対応する原画を提供できる入力を `IStandardWicOriginalImageSource` で識別します。原画の提供がなければ、そのまま標準ビットマップを使用します。
 
 ### 受け付ける ICC プロファイルと拒否条件
 
@@ -38,12 +38,12 @@ WIC 入力は、PNG などの元画素と、その数値の意味を決める埋
 
 ### 内部接続と公開 SDK の違い
 
-原画リーダーおよび作成済み画像をファイル読取りへ渡す `IColorManagedImageFileRgbSource` は内部接続です。外部プラグインから標準画像ソースを読む場合は、公開 SDK の `TryAttachImage` を使ってください（対応原画を取得した場合も、リーダーが ICC を変換して数値 RGB を返します。詳しくは[静止画・動画を読む](../../sdk/guides/frame-access.md#静止画動画を読む)を参照）。
+中核は、標準ビットマップの生成時に取得した原画を `StockOriginalFileReader` で読み取ります。外部プラグインは、標準画像ソースに公開 SDK の `Attach` で接続し、`UseOutput` で画像と色情報を借ります。数値 RGB が必要な場合は、取得した画像を借用中に変換します。 [静止画・動画を読む](../../sdk/guides/frame-access.md#静止画動画を読む)
 
 ## 関連ソース
 
-- [ImageInputConnection.cs](../../../src/YMM4ColorManagementPlugin/FileSource/WIC/Connection/ImageInputConnection.cs)（WIC の接続選択）
+- [WICImageFileSourcePlugin.cs](../../../src/YMM4ColorManagementPlugin/FileSource/WIC/WICImageFileSourcePlugin.cs)（WIC の接続選択）
 - [ImageColorInterpretation.cs](../../../src/YMM4ColorManagementPlugin/FileSource/WIC/Planning/ImageColorInterpretation.cs)（画像と ICC の受付条件）
-- [DirectXImageFrameFactory.Original.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Frames/Acquisition/DirectXImageFrameFactory.Original.cs)（原画の出力色）
+- [DirectXImageFrameFactory.Original.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/Frames/Acquisition/DirectXImageFrameFactory.Original.cs)（原画の出力色）
 - [StockWicBitmapConnection.cs](../../../src/YMM4ColorManagementPlugin/Integration/Ymm4Connections/InternalHooks/FileSources/StockWicBitmapConnection.cs)（標準ビットマップと原画の対応付け）
 - [SelectedOriginalImageSource.cs](../../../src/YMM4ColorManagementPlugin/Integration/Sources/FileInputs/SelectedOriginalImageSource.cs)（本体からの原画取得）

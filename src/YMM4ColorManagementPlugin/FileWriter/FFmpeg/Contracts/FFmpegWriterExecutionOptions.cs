@@ -152,6 +152,18 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Contracts
             return c;
         }
     }
+    /// <summary>パスの解決やコマンドの正規化で失われる指定を、今回のジョブだけに保持します。</summary>
+    [Flags]
+    internal enum WriterExecutionOrigin
+    {
+        Unknown = 0,
+        DefaultExecutable = 1,
+        ExplicitExecutable = 2,
+        CommandOnly = 4,
+        AdditionalArguments = 8,
+        ExternalJob = 16
+    }
+
     internal sealed class WriterFactoryOptions
     {
         internal string OutputPath
@@ -179,7 +191,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Contracts
             get;
         }
         internal string OperationId { get; } = Guid.NewGuid().ToString("N");
-        internal WriterFactoryOptions(string outputPath, WriterInputVideoInfo input, FFmpegWriterExecutionOptions options)
+        internal WriterExecutionOrigin Origin { get; }
+        internal WriterFactoryOptions(FFmpegWriterJob job)
+            : this(job.OutputPath, job.Input, job.Options, WriterExecutionOrigin.ExternalJob) { }
+
+        internal WriterFactoryOptions(string outputPath, WriterInputVideoInfo input, FFmpegWriterExecutionOptions options,
+            WriterExecutionOrigin origin = WriterExecutionOrigin.Unknown)
         {
             if (string.IsNullOrWhiteSpace(outputPath) || !Path.IsPathFullyQualified(outputPath))
             {
@@ -187,6 +204,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Contracts
             }
 
             OutputPath = Path.GetFullPath(outputPath);
+            Origin = origin;
             Input = input ?? throw new FormatException("Missing writer input.");
             Options = options ?? throw new FormatException("Missing writer options.");
             Configuration = Options.CreateConfiguration(Input);

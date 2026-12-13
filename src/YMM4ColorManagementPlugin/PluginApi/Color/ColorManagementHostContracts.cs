@@ -1,7 +1,6 @@
 using YMM4ColorManagementPlugin.PluginApi.Effects;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.PluginApi.FileSource;
-using YMM4ColorManagementPlugin.PluginApi.Preview;
 using YMM4ColorManagementPlugin.PluginApi.Color;
 using YMM4ColorManagementPlugin.PluginApi.FileWriter;
 namespace YMM4ColorManagementPlugin.PluginApi.Color
@@ -10,10 +9,6 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
     internal interface IColorManagementHost
     {
         HostDescriptor Descriptor
-        {
-            get;
-        }
-        IPreviewHost? Preview
         {
             get;
         }

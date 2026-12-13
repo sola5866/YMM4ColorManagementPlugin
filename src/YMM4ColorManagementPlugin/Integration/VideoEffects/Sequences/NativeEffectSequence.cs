@@ -31,12 +31,9 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Sequences
         private static readonly FieldInfo warmResources = WarmResources();
         private static readonly Type warmRow = warmResources.FieldType.GetGenericArguments()[0];
         private static readonly PropertyInfo warmProcessor = WarmProperty("Effect", typeof(IVideoEffectProcessor)),
-            warmEffect = WarmProperty("EffectItem", typeof(IVideoEffect)), warmTime = WarmProperty("TimeSource", typeof(IItem)),
-            warmIndex = WarmProperty("GroupIndex", typeof(int)), warmCount = WarmProperty("GroupCount", typeof(int));
+            warmEffect = WarmProperty("EffectItem", typeof(IVideoEffect));
         private static readonly Func<object, IVideoEffectProcessor> readWarmProcessor = Getter<IVideoEffectProcessor>(warmProcessor);
         private static readonly Func<object, IVideoEffect> readWarmEffect = Getter<IVideoEffect>(warmEffect);
-        private static readonly Func<object, IItem> readWarmTime = Getter<IItem>(warmTime);
-        private static readonly Func<object, int> readWarmIndex = Getter<int>(warmIndex), readWarmCount = Getter<int>(warmCount);
         // 対象バージョンに固定された内部レコードのメタデータだけを読むデリゲートを一度だけコンパイルする。
         // 公開ゲッターが返す正確な型を使い、リフレクションによるボックス化を避ける。
         private static Func<object, T> Getter<T>(PropertyInfo property)
@@ -63,30 +60,15 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Sequences
             var property = warmRow.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
             return property is { CanRead: true } && property.PropertyType == exact ? property : throw new NotSupportedException("Native warm effect property changed: " + name);
         }
-        internal ManagedProcessorBinding? TryGetWarmManaged(object? owner, int position)
-        {
-            RequireCurrent();
-            WarmProbeForTests?.Invoke("lookup owner=" + owner?.GetType().FullName + " position=" + position + " entries=" + Entries.Count);
-            var processor = ReadWarmProcessor(owner, position, requireSameTiming: true);
-            if (processor is null)
-            {
-                return null;
-            }
-
-            RequireCurrent();
-            WarmProbeForTests?.Invoke("processor=" + processor.GetType().FullName);
-            return (processor as OrdinaryEffectProcessorAdapter)?.ManagedBinding;
-        }
-
         // 処理器の種別は YMM4 の再利用条件であるエフェクトのインスタンスと位置に従う。
         // 呼び出し側はメタデータを読む前後で順序を検証する。
         internal OrdinaryEffectProcessorAdapter? TryGetWarmProcessor(object? owner, int position)
         {
             CheckOpen();
-            return ReadWarmProcessor(owner, position, requireSameTiming: false) as OrdinaryEffectProcessorAdapter;
+            return ReadWarmProcessor(owner, position) as OrdinaryEffectProcessorAdapter;
         }
 
-        private IVideoEffectProcessor? ReadWarmProcessor(object? owner, int position, bool requireSameTiming)
+        private IVideoEffectProcessor? ReadWarmProcessor(object? owner, int position)
         {
             if ((uint)position >= (uint)Entries.Count)
             {
@@ -100,19 +82,13 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Sequences
 
             var expected = Entries[position];
             var row = FindReusableRow(owner, position, expected.Effect);
-            if (row is null || requireSameTiming && (!ReferenceEquals(readWarmTime(row), expected.TimeSource)
-                || readWarmIndex(row) != expected.GroupIndex || readWarmCount(row) != expected.GroupCount))
+            if (row is null)
             {
                 return null;
             }
 
             return readWarmProcessor(row);
         }
-
-        internal static OrdinaryEffectProcessorAdapter? TryGetWarmProcessor(object? owner, int position, IVideoEffect effect)
-            => FindReusableRow(owner, position, effect) is { } row
-                ? readWarmProcessor(row) as OrdinaryEffectProcessorAdapter
-                : null;
 
         private static object? FindReusableRow(object? owner, int position, IVideoEffect effect)
         {
@@ -184,7 +160,6 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Sequences
             return entry.IsNonCompositeGroup && !ReferenceEquals(entry.TimeSource, item)
                 && (position == 0 || !ReferenceEquals(entry.TimeSource, Entries[position - 1].TimeSource));
         }
-        internal static Action<string>? WarmProbeForTests;
         private static PropertyInfo Property(string name, Type type)
         {
             var p = pairType.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
@@ -325,17 +300,6 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Sequences
             }
 
             return binding.Execution(input, presentation, context);
-        }
-        internal void RequireBinding(int position, ManagedProcessorBinding binding, HostObjectIdentityMap identities)
-        {
-            RequireCurrent();
-            if ((uint)position >= (uint)Entries.Count || identities.Get(Entries[position].Effect) != binding.Effect)
-            {
-                throw new InvalidOperationException("Managed native factory differs from its ordered source Update.");
-            }
-
-            _ = binding.Execution(1, 1, 1);
-            RequireCurrent();
         }
         private void CheckOpen()
         {

@@ -5,7 +5,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
 {
     internal enum PluginRole
     {
-        Writer = 1, VideoInput, Preview, Transform, Effect, ImageSource
+        Writer = 1, VideoInput, Transform = 4, Effect, ImageSource
     }
 
     internal sealed record ParticipantIdentity

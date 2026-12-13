@@ -34,6 +34,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
             internal FieldInfo? Empty { get; } = itemType == typeof(TachieItem) ? Field(type, "isEmptyOutput", typeof(bool)) : null;
             internal FieldInfo? ShapeImage { get; } = itemType == typeof(ShapeItem) ? Field(type, "currentSourceOutput", typeof(ID2D1Image)) : null;
             internal FieldInfo? Path { get; } = itemType == typeof(ImageItem) ? Field(type, "filePath", typeof(string)) : null;
+            internal FieldInfo? ImageCommands { get; } = itemType == typeof(ImageItem) ? Field(type, "commandList", typeof(ID2D1CommandList)) : null;
             internal MethodInfo Update { get; } = Method(type, "Update", typeof(TimelineItemSourceDescription));
             internal MethodInfo Dispose { get; } = Method(type, "Dispose", typeof(bool));
         }
@@ -106,6 +107,18 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
         {
             get;
         }
+        internal ID2D1Bitmap RequirePublishedFileBitmap()
+        {
+            RequireCurrent();
+            // ImageSource は選択したビットマップを原点調整付きで記録し、その命令リストを標準出力にする。
+            if (boundary.ImageCommands?.GetValue(owner) is not ID2D1CommandList commands || commands.NativePointer != image)
+            {
+                throw new InvalidOperationException("The published file image does not belong to the native image drawing.");
+            }
+
+            return ImageProvider.Output;
+        }
+
         // 対応を確認済みの ImageSource は、CreateEmptyBitmap を呼ぶときだけ非キャッシュ型を使用する。
         internal bool IsEmptyImage => !IsTachie && provider.GetType() == typeof(ImageFileSource)
             && provider is IImageFileSource source && source.Output.PixelSize.Width == 1 && source.Output.PixelSize.Height == 1;
@@ -165,19 +178,19 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
         }
 
         internal static SpectrumPublication CompleteSpectrumUpdate(IShapeSource wrapper, IAudioSpectrumSource source,
-            GeneratedUpdate previous, Action<FrameLease>? retain = null)
+            GeneratedUpdate previous)
         {
             if (RequireCompatibleGeneratedSource(source) is not { } provider || !ReferenceEquals(previous.Provider, provider))
             {
                 throw new InvalidOperationException("Native spectrum source changed during Update.");
             }
 
-            return new(wrapper, ReadCompletedGenerated(provider, previous.Revision, source.Output, suppressed: false, retain));
+            return new(wrapper, ReadCompletedGenerated(provider, previous.Revision, source.Output, suppressed: false));
         }
 
         internal static NativeStockLeafObservation? Capture(object owner, NativeTimelineRootScopeConnection.Scope root,
             GeneratedUpdate previous = default, SpectrumPublication? spectrum = null, SourceRgbDescription? fanColor = null,
-            long fanRevision = 0, Func<ID2D1Image, ID2D1Image>? encodeFanDrawing = null, Action<FrameLease>? retain = null)
+            long fanRevision = 0, Func<ID2D1Image, ID2D1Image>? encodeFanDrawing = null)
         {
             var boundary = For(owner);
             root.RequireCurrent();
@@ -221,7 +234,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
                 if (directSource is not null)
                 {
                     var minimumRevision = ReferenceEquals(previous.Provider, directSource) ? previous.Revision : 0;
-                    generated = ReadCompletedGenerated(directSource, minimumRevision, ReadGeneratedImage(source), suppressed, retain);
+                    generated = ReadCompletedGenerated(directSource, minimumRevision, ReadGeneratedImage(source), suppressed);
                 }
             }
             if (suppressed || boundary.ShapeImage is not null && generated is null)
@@ -247,11 +260,11 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
         }
 
         internal static GeneratedRgbSourceOutput ReadCompletedGenerated(IGeneratedRgbSource provider, long minimumRevision,
-            ID2D1Image? image, bool suppressed, Action<FrameLease>? retain = null)
+            ID2D1Image? image, bool suppressed)
         {
             if (provider is TypedGeneratedSource typed)
             {
-                typed.Complete(image, suppressed, retain);
+                typed.Complete(image, suppressed);
             }
 
             return RequireCompletedGenerated(provider.CurrentRgbOutput, minimumRevision, image, suppressed);

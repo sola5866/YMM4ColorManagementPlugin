@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using SharpGen.Runtime;
 using System.Collections.Concurrent;
 using Vortice.Direct3D11;
@@ -15,80 +16,171 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Memory
     // セッションの容量を管理する。容量の確保とフレームを借用してアクセスする権限は別に扱う。
     internal sealed class WriterMemoryServices
     {
-        private readonly Func<long, long, string, (Action Commit, Action Isolate, Action Dispose)> reserveGpu;
-        private readonly Func<long, string, (Action Commit, Action Isolate, Action Dispose)> reserveCpu;
-        private readonly Func<int, string, byte[]> allocateBytes;
-        internal WriterMemoryServices(object[] callbacks)
+        private readonly Lock gate = new();
+        private long gpuBytes, cpuBytes;
+        internal Func<long, string, IResourceMemoryAllocation>? ReserveForTests { get; init; }
+
+        internal IResourceMemoryAllocation Reserve(long local, long staging, string purpose)
+            => Reserve(checked(local + staging), purpose, gpu: true);
+
+        internal IResourceMemoryAllocation ReserveCpu(long bytes, string purpose)
+            => Reserve(bytes, purpose, gpu: false);
+
+        private IResourceMemoryAllocation Reserve(long bytes, string purpose, bool gpu)
         {
-            if (callbacks.Length != 3)
+            ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+            if (ReserveForTests is not null)
             {
-                throw new InvalidDataException("Writer memory contract shape differs.");
+                return ReserveForTests(bytes, purpose);
             }
 
-            reserveGpu = (Func<long, long, string, (Action, Action, Action)>)callbacks[0];
-            reserveCpu = (Func<long, string, (Action, Action, Action)>)callbacks[1];
-            allocateBytes = (Func<int, string, byte[]>)callbacks[2];
+            var lease = new Lease(this, bytes, gpu);
+            lock (gate)
+            {
+                ref var used = ref (gpu ? ref gpuBytes : ref cpuBytes);
+                used = checked(used + bytes);
+            }
+
+            return lease;
         }
-        internal IResourceMemoryAllocation Reserve(long local, long staging, string purpose) => new Lease(reserveGpu(local, staging, purpose));
-        internal WriterMemoryServices Cpu => this;
-        internal IResourceMemoryAllocation Reserve(long bytes, string purpose) => new Lease(reserveCpu(bytes, purpose));
-        internal byte[] AllocateBytes(int length, string purpose) => allocateBytes(length, purpose);
-        private sealed class Lease((Action Commit, Action Isolate, Action Dispose) callbacks) : IResourceMemoryAllocation
+
+        private sealed class Lease(WriterMemoryServices owner, long bytes, bool gpu) : IResourceMemoryAllocation
         {
-            private int disposed;
-            public void Commit() => callbacks.Commit();
-            public void Isolate() => callbacks.Isolate();
+            private bool isolated, disposed;
+            public void Commit() { }
+            public void Isolate()
+            {
+                lock (owner.gate)
+                {
+                    isolated = true;
+                }
+            }
+
             public void Dispose()
             {
-                if (Interlocked.Exchange(ref disposed, 1) == 0)
+                lock (owner.gate)
                 {
-                    callbacks.Dispose();
+                    if (disposed || isolated)
+                    {
+                        return;
+                    }
+
+                    disposed = true;
+                    ref var used = ref (gpu ? ref owner.gpuBytes : ref owner.cpuBytes);
+                    used -= bytes;
                 }
             }
         }
+
         private static readonly ConditionalWeakTable<byte[], ArrayClaim> arrays = new();
-        private sealed class ArrayClaim(IResourceMemoryAllocation claim)
+        // 送信中の配列は I/O が最後の参照を手放すまで予約を保つ。未送信・返却済みの配列は即時に戻せる。
+        private sealed class ArrayClaim(IResourceMemoryAllocation claim) : IDisposable
         {
+            public void Dispose()
+            {
+                GC.SuppressFinalize(this);
+                claim.Dispose();
+            }
+
             ~ArrayClaim()
+            {
+                try { claim.Dispose(); }
+                catch (Exception) { /* 終了したジョブの解放失敗でホストを停止させない。 */ }
+            }
+        }
+
+        internal byte[] AllocateBytes(int length, string purpose)
+        {
+            var reservation = ReserveCpu(length, purpose);
+            try
+            {
+                byte[] bytes;
+                try
+                {
+                    bytes = new byte[length];
+                }
+                catch (OutOfMemoryException error)
+                {
+                    // 要求サイズの配列そのものが取得できなかった場合だけ、容量不足と分類する。
+                    throw new InsufficientMemoryException(purpose, error);
+                }
+
+                reservation.Commit();
+                arrays.Add(bytes, new(reservation));
+                return bytes;
+            }
+            catch (Exception error)
+            {
+                try { reservation.Dispose(); }
+                catch (Exception cleanup) { throw new AggregateException(error, cleanup); }
+                throw;
+            }
+        }
+
+        internal static void ReleaseArray(byte[] bytes)
+        {
+            if (arrays.TryGetValue(bytes, out var claim) && arrays.Remove(bytes))
             {
                 claim.Dispose();
             }
         }
-        internal static WriterMemoryServices Standalone(ID3D11Device device)
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MemoryStatus
         {
-            ArgumentNullException.ThrowIfNull(device);
-            var gate = new object();
-            long gpuUsed = 0, cpuUsed = 0;
-            (Action, Action, Action) Reserve(long bytes, bool gpu)
+            internal uint Length, Load;
+            internal ulong TotalPhysical, AvailablePhysical, TotalCommit, AvailableCommit, TotalVirtual, AvailableVirtual, AvailableExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+        private static FrameMemoryBudget? ObserveSystemMemory()
+        {
+            var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+            if (!GlobalMemoryStatusEx(ref status))
             {
-                if (bytes < 0)
+                return null;
+            }
+
+            // CPU はホストの予算と同じ比率で見積もる。UMA でも収まるよう全資源を一度ずつ数える。
+            ulong cpu = Math.Min(status.TotalPhysical / 8, Math.Min(status.AvailablePhysical, status.AvailableCommit) / 4);
+            return FrameMemoryBudget.SystemMemoryOnly((long)cpu);
+        }
+
+        internal static FrameMemoryBudget? ObserveBudget(ID3D11Device device)
+        {
+            var system = ObserveSystemMemory();
+            try
+            {
+                using var dxgi = device.QueryInterface<IDXGIDevice>();
+                using var adapter = dxgi.GetAdapter();
+                using var modern = adapter.QueryInterfaceOrNull<IDXGIAdapter3>();
+                var options = new FeatureDataD3D11Options2();
+                if (modern is null || !device.CheckFeatureSupport(Vortice.Direct3D11.Feature.D3D11Options2, ref options))
                 {
-                    throw new ArgumentOutOfRangeException(nameof(bytes));
+                    device.DeviceRemovedReason.CheckError();
+                    return system;
                 }
 
-                lock (gate)
+                var local = modern.QueryVideoMemoryInfo(0, MemorySegmentGroup.Local);
+                var nonLocal = modern.QueryVideoMemoryInfo(0, MemorySegmentGroup.NonLocal);
+                bool uma = options.UnifiedMemoryArchitecture;
+                if (local.Budget == 0 || !uma && nonLocal.Budget == 0)
                 {
-                    if (gpu)
-                    {
-                        gpuUsed = checked(gpuUsed + bytes);
-                    }
-                    else
-                    {
-                        cpuUsed = checked(cpuUsed + bytes);
-                    }
+                    return system;
                 }
-                bool isolated = false, returned = false;
-                return (() => { }, () => { lock (gate) { isolated = true; } }, () => { lock (gate) { if (returned || isolated) { return; } returned = true; if (gpu) { gpuUsed -= bytes; } else { cpuUsed -= bytes; } } }
-                );
+
+                return new(checked((long)local.Budget), checked((long)local.CurrentUsage),
+                    checked((long)nonLocal.Budget), checked((long)nonLocal.CurrentUsage), uma, system?.CpuAvailable ?? long.MaxValue);
             }
-            var gpu = (Func<long, long, string, (Action, Action, Action)>)((local, staging, _) => Reserve(checked(local + staging), true));
-            var cpu = (Func<long, string, (Action, Action, Action)>)((bytes, _) => Reserve(bytes, false));
-            return new([gpu,cpu,(Func<int,string,byte[]>)((length,purpose)=>
+            catch (Exception error) when (error is SharpGenException or NotSupportedException or OverflowException)
             {
-                var reservation=new Lease(cpu(length,purpose));
-                try{var bytes=new byte[length];reservation.Commit();arrays.Add(bytes,new(reservation));return bytes;}
-                catch{reservation.Dispose();throw;}
-            })]);
+                // 予算照会がない機種では最小構成まで確保を試す。デバイス喪失なら処理を中断する。
+                device.DeviceRemovedReason.CheckError();
+                return system;
+            }
         }
     }
 

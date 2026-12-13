@@ -10,12 +10,6 @@ namespace YMM4ColorManagementPlugin.PluginApi.FileWriter
     internal sealed class VideoFileWriterColorContext
     {
         internal VideoFileWriterColorContext(string operationToken, ProjectColorContext projectColor, int width, int height)
-            : this(operationToken, projectColor, width, height, null)
-        {
-        }
-
-        internal VideoFileWriterColorContext(string operationToken, ProjectColorContext projectColor, int width, int height,
-            IResourceMemoryHost? resourceMemory)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(operationToken);
             ArgumentNullException.ThrowIfNull(projectColor);
@@ -24,15 +18,10 @@ namespace YMM4ColorManagementPlugin.PluginApi.FileWriter
                 throw new ArgumentOutOfRangeException(nameof(width));
             }
 
-            ResourceMemory = resourceMemory;
             OperationToken = operationToken;
             ProjectColor = projectColor;
             Width = width;
             Height = height;
-        }
-        internal IResourceMemoryHost? ResourceMemory
-        {
-            get;
         }
         public string OperationToken
         {

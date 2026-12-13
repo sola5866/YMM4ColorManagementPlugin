@@ -19,6 +19,17 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.Updates
                 Abort();
                 return CompositeFrameStatus.Cancelled;
             }
+            return EnqueueNativeCompletion();
+        }
+
+        // コピーせずに公開した画像とは別に、先行する Update の GPU 完了を記録する。
+
+        private CompositeFrameStatus EnqueueNativeCompletion()
+        {
+            if (Read.Thread != Environment.CurrentManagedThreadId)
+            {
+                return CompositeFrameStatus.WrongThread;
+            }
             lock (gate)
             {
                 if (unknownRequested || phase is Phase.Unknown or Phase.Ending)

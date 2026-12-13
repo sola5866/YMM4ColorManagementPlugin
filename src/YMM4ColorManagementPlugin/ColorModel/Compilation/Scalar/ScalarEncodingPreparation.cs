@@ -1,12 +1,13 @@
 using YMM4ColorManagementPlugin.PluginApi.Color;
 using YMM4ColorManagementPlugin.ColorModel.Definitions;
 using YMM4ColorManagementPlugin.ColorModel.Mathematics;
+using YMM4ColorManagementPlugin.ColorModel.Presets;
 using YMM4ColorManagementPlugin.PluginApi;
 
 namespace YMM4ColorManagementPlugin.ColorModel.Compilation.Scalar
 {
-    /// <summary>伝達関数の構文木、基準カラースペースとの変換行列、100 nit 単位への倍率を組み立てます。</summary>
-    internal sealed record ScalarEncodingPreparation(ScalarExpression Decode, ScalarExpression? Encode,
+    /// <summary>伝達関数の係数、基準カラースペースとの変換行列、100 nit 単位への倍率を組み立てます。</summary>
+    internal sealed record ScalarEncodingPreparation(ChannelCurvePlan Curve,
         float[] RgbToCanonical, float[] CanonicalToRgb, float Scale, HlgOotfParameters? Hlg,
         float DomainMinimum, float DomainMaximum, bool RejectOutsideDomain)
     {
@@ -22,23 +23,18 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation.Scalar
                 throw ColorEncodingCompiler.Error("inverse-unavailable");
             }
 
-            var values = transfer.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value.Default, StringComparer.Ordinal);
-            foreach (var (name, value) in parameters.TransferParameters)
+            var exponent = SharedColorPresetCatalog.ResolveParameters(transfer, parameters.TransferParameters);
+            var samples = transfer.SampledTransfer;
+            if (samples is not null)
             {
-                if (!transfer.Parameters.TryGetValue(name, out var declaration))
+                if (transfer.LinearUnitNits is { } unit)
                 {
-                    throw ColorEncodingCompiler.Error("parameter-unknown:" + name);
+                    samples = TransferFunction.FromDecodeSamples(samples.DecodeSamples.Select(point => point with { Linear = point.Linear * unit }));
                 }
-
-                if (value < declaration.Minimum || value > declaration.Maximum)
-                {
-                    throw ColorEncodingCompiler.Error("parameter-range:" + name);
-                }
-
-                values[name] = value;
+                RgbTransferPreparation.ValidateConstants(samples);
             }
-            var decode = ScalarExpression.Parse(transfer.Decode, values);
-            var encode = transfer.Encode is { } expression ? ScalarExpression.Parse(expression, values) : null;
+            var curve = new ChannelCurvePlan(ChannelCurveKind.BuiltIn, transfer.Kind, transfer.HasInverse, exponent,
+                linearUnitNits: samples is null ? transfer.LinearUnitNits : null, sampledTransfer: samples);
             if (transfer.Unit != ColorLinearUnit.SceneRelative && parameters.SceneUnitNits is not null)
             {
                 throw ColorEncodingCompiler.Error("scene-unit-unexpected");
@@ -82,12 +78,15 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation.Scalar
                 throw ColorEncodingCompiler.Error("domain-float32-collapse");
             }
 
-            return new(decode, encode, forward, inverse, scale, hlg, minimum, maximum,
+            return new(curve, forward, inverse, scale, hlg, minimum, maximum,
                 transfer.Extension == ScalarExtensionPolicy.Reject);
         }
         internal static float Float(double value)
         {
-            ScalarParser.RequireFloat(value);
+            if (!float.IsFinite((float)value) || value != 0 && (float)value == 0)
+            {
+                throw new FormatException("color-expression-constant-outside-float32");
+            }
             return (float)value;
         }
         internal static float PositiveFloat(double value)
@@ -111,9 +110,12 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation.Scalar
 
         // BT.2020 と BT.709 には、原色行列の Y 係数とは別に既定の丸め済み係数を使う。
         private static (double Red, double Green, double Blue) HlgWeights(RgbPrimariesDefinition primaries)
-            => primaries.Primaries == CanonicalPrimaries ? (.2627, .6780, .0593)
-                : primaries.Primaries == Bt709Primaries ? (.2126, .7152, .0722)
-                : (primaries.RgbToXyz[3], primaries.RgbToXyz[4], primaries.RgbToXyz[5]);
+            => HlgWeights(primaries.Primaries, Matrix(primaries.RgbToXyz));
+
+        internal static (double Red, double Green, double Blue) HlgWeights(TransformPrimaries primaries, Matrix3x3 matrix)
+            => primaries == CanonicalPrimaries ? (.2627, .6780, .0593)
+                : primaries == Bt709Primaries ? (.2126, .7152, .0722)
+                : (matrix.M21, matrix.M22, matrix.M23);
 
         internal static Matrix3x3 Matrix(IReadOnlyList<double> values) => new(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8]);
         internal static (float[] Forward, float[] Inverse) PrepareMatrices(RgbPrimariesDefinition primaries)

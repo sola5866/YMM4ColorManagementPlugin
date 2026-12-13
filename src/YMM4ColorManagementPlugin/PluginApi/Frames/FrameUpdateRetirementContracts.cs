@@ -83,6 +83,17 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
     internal sealed record FrameUpdateReference(ITransformOutputLease Output, IFrameUpdateHold Hold,
         ColorFrameInfo Info, IFrameUseOwner Owner);
 
+    /// <summary>最終描画で実際に観測した GPU 完了と、その描画が借りた更新を結び付けます。</summary>
+    internal readonly record struct GraphDrawCompletion(FrameStamp Frame, ExecutionContextStamp IssuedContext,
+        ExecutionContextStamp CompletedQueue)
+    {
+        internal bool Matches(FrameStamp frame, ExecutionContextStamp context) =>
+            Frame == frame && IssuedContext == context && CompletedQueue.IsValid
+            // 描画と更新は独立した所有者から発行されるため、実際の COM インターフェースを照合する。
+            && CompletedQueue.ContextId == context.ContextId && CompletedQueue.DeviceId == context.DeviceId
+            && CompletedQueue.QueueId == context.QueueId;
+    }
+
     /// <summary>Rendering が実装し、ホストが渡します。Create はネイティブ資源と供給元の所有権を独立して保持し、
     /// 借用が終わる前に Info、Use、対応する読取り許可を再確認します。
     /// 失敗時は取得した参照を後片付けするか安全に引き渡します。呼び出し元の借用は引き取りません。</summary>
@@ -110,6 +121,8 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
         /// <summary>この処理口に対応する実際のクエリで完了を確認した場合だけ成功を返します。Busy は保留中です。
         /// 登録前や、コンテキストまたはデバイスの世代が違う場合は成功を返しません。</summary>
         CompositeFrameStatus PollCompletion(ExecutionContextStamp exactContext);
+        /// <summary>全借用を閉じ、確認済みの描画完了点で返却します。対象外なら Unavailable を返します。</summary>
+        CompositeFrameStatus TryCompleteFromDraw(GraphDrawCompletion completion) => CompositeFrameStatus.Unavailable;
         // 完了を証明した後の Dispose では通常どおりネイティブ参照を解放する。作成直後や完了待ちの Dispose は
         // 完了不明として引き渡しを始める。通常のプール返却や上流の Dispose は行わない。
     }

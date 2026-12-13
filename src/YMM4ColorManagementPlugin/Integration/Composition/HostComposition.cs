@@ -1,4 +1,5 @@
 using YMM4ColorManagementPlugin.Integration.Composition.FrameOutput;
+using YMM4ColorManagementPlugin.Integration.Sources.TimelineReads;
 using YMM4ColorManagementPlugin.Integration.Composition.Graphics;
 using YMM4ColorManagementPlugin.ColorPipeline.Frames.State;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
@@ -182,7 +183,8 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
         {
             get;
         }
-        internal YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.TimelineUpdate.TimelineReprocessConnection Reprocess { get; } = new();
+        internal PreDrawReaders PreDrawReaders { get; } = new();
+        internal YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.TimelineUpdate.TimelineReprocessConnection Reprocess { get; }
         internal HostComposition(ParticipantRegistry registry) : this(registry, new NativeGraphicsContextRouter()) { }
         private HostComposition(ParticipantRegistry registry, NativeGraphicsContextRouter graphics) : this(registry, graphics, graphics)
         {
@@ -199,11 +201,11 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
             {
                 if (!graphics.TryBorrowIssued(scope.Context, out var route, out var use))
                 {
-                    throw new InvalidOperationException("Preview context is unavailable.");
+                    throw new InvalidOperationException("Composite context is unavailable.");
                 }
 
                 using var borrowed = use;
-                return new DirectXPreviewFrameAccess(scope, route!.Identity, route.Context);
+                return new DirectXCompositeFrameAccess(scope, route!.Identity, route.Context);
             };
             var nativeCapture = new NativeCompositeCaptureConnection(graphics, Presenter);
             CompositeFrames = PipelineComposition.CreateCompositeFrameProvider(Frames, Presenter, nativeCapture.Capture, cpuMemory: CpuMemory);
@@ -211,6 +213,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
         }
         internal HostComposition(ParticipantRegistry registry, IFrameUpdateRetirementFactory update, IFrameDrawRetirementFactory draw)
         {
+            Reprocess = new(playerClosing: PreDrawReaders.PlayerClosing);
             this.registry = registry ?? throw new ArgumentNullException(nameof(registry));
             Generation = checked(registry.CaptureSnapshot().HostGeneration + 1);
             Identities = new(Generation);
@@ -488,6 +491,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
 
                 return; // このルートと依存する所有者をすべて強参照で保持する。
             }
+            Run(PreDrawReaders.Close);
             Run(Assignments.Dispose);
             Run(Projects.Dispose);
             Run(Policies.Dispose);

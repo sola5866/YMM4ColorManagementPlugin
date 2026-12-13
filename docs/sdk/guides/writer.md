@@ -1,68 +1,82 @@
 # カラーマネジメント対応 Writer を作る
 
-YMM4 の標準 `CreateVideoFileWriter` から `IColorVideoFileWriter` を実装した Writer を返すことで、乗算済み FP32 の映像フレームと色情報を受け取ってファイルへ書き出せます。
+YMM4 の標準 `CreateVideoFileWriter` から `IColorVideoFileWriter` を実装した Writer を返すと、選択した色空間の乗算済み FP32 映像とメタデータを受け取れます。
 
 ## 書き出しの入力色を選ぶ
 
-`IColorVideoFileWriter.VideoInput` で受け取りたい色空間を指定します。
+`VideoInput` に、合成用の作業色で受け取る `TimelineRgbSpace.Timeline`、または納品用の出力色で受け取る `TimelineRgbSpace.ProjectOutput` を指定します。
 
-- `TimelineRgbSpace.Timeline`: 合成に使う作業色（タイムラインカラースペース）の画素を受け取ります。
-- `TimelineRgbSpace.ProjectOutput`: プロジェクト出力色へ変換済みの画素を受け取ります。
-
-書き出し開始時にプラグイン本体が入力色と経路を確定し、`PrepareColor(ColorWriterSessionInfo info, CancellationToken cancellationToken)` で実際の入力色とプロジェクトの出力意図を渡します。ファイルに記録する色空間・レンジ・コーデックは、その入力に合わせて Writer 側が決定します。
+ホストは書き出し開始時に `PrepareColor` で実際の入力色とプロジェクトの出力意図を通知します。ファイルに記録する色とレンジ、コーデックは Writer 側で決め、通知された色と実際に保存した画素に対応する色タグを設定します。
 
 ## 映像と音声を受け取る
 
-- **映像（`WriteColorManagedVideo`）**: 引数の `ColorBitmapView` は、**このコールバックの実行中かつ同じスレッドでのみ**有効な乗算済み FP32 画像です。
-  - コールバック終了後も画素を使う場合は、戻る前に Writer 自身の GPU/CPU リソースへコピーし、コピーの完了を確認してください。
-  - `session.TryBorrowWriterFrame(frame)` で `FrameLease` として借り直した画像も、同じコールバック内での色変換や同期読み戻しにのみ使用できます。
-- **音声（`WriteAudio`）**: YMM4 標準の `WriteAudio` で受け取ります。
+`WriteColorManagedVideo` が受け取る `ColorBitmapView` には、`Bitmap`、描画環境の `GraphicsDevices`、面の `Description`、更新と色情報の `Info` がそろっています。数値 RGB の色空間は `frame.Info.ImageInfo.Color` の `RgbFrameColor.ColorSpace` から読み取れます。
+
+ビューとそのビットマップは、コールバック中かつ同じスレッドで借ります。非同期で使う画素は Writer 自身の GPU・CPU リソースにコピーし、コールバックから戻る前にコピーの完了を確認します。音声は標準の `WriteAudio` で受け取ります。
+
+コピーを提出した後に完了を確認できない場合、コピー先と関連資源を再利用・解放せず隔離し、同じコールバックから例外を返します。ホストは例外を受けて貸出元を隔離します。コールバックが成功するとホストは貸出元を再利用できます。
+
+## 設定画面から出力色を読む
+
+`GetVideoConfigView` の実行中に、ホストが `IProjectOutputReader` を実装していれば `BindProjectOutput(this, videoInfo)` を呼べます。返された読み取り関数をその画面のスレッドで呼び出すと、同じプロジェクトの現在の `ProjectOutputIntent` が得られます。画面を閉じるかプロジェクトを切り替えると `StaleUpdate` になります。読み取れない場合は標準の設定表示を使います。実際の書き出しには `PrepareColor` の値を使います。
+
+## D3D11 のテクスチャを変換する
+
+ホストが `IColorTextureTransforms` を実装していれば、`Prepare` にデバイス、寸法、入力と出力の `ColorSpace`、`ColorMapping`、SDR 白と出力ピークを指定できます。入力は絶対輝度が決まった乗算済み FP32、出力は黒背景の不透明な FP32 です。出力は D65 の BT.709 または BT.2020 のガンマ 2.4、sRGB、BT.2100 PQ、BT.2100 HLG（1000 nit、ガンマ 1.2）に対応します。SDR のピークは白と同じ値にします。
+
+`Dispatch` には同じデバイスの即時コンテキストと、単一面・単一ミップ・非 MSAA の `R32G32B32A32_FLOAT` 入力 SRV を渡します。ワーカーでも処理器とコンテキストを直列化してください。出力の `EncodedView` は次の書き込みか破棄まで借用できます。GPU の最終使用を確認してから入力を再利用し、処理器を破棄します。`submitted` が真で完了が不明なときは、入力側も隔離し、処理器に `IsolateMemory()` を呼んでから破棄します。
 
 ## 確定・中止・終了
 
-書き出しの終了処理は次のメソッドで区別されます。
-
-| メソッド / プロパティ | 役割 |
+| メソッド / プロパティ | 使用する条件 |
 | --- | --- |
-| `CompleteInput()` | 通常終了時に映像・音声の入力を締め切り、出力を仕上げる。 |
-| `CommitOutput()` | 仕上げ済みのファイルを確定する（失敗時は既存の出力を保持する）。 |
-| `AbortOutput(Exception? error)` | 確定前の失敗やユーザーキャンセル時に呼ばれる。 |
-| `Completion` | `Dispose` の後、Writer が所有する処理とリソースの返却がすべて完了したときに終了する `Task`。 |
+| `CompleteInput()` | 通常終了時に映像と音声の受付を締め、確定前の出力を仕上げます。 |
+| `CommitOutput()` | 仕上げ済みの出力を確定します。失敗時には既存の出力を保持します。 |
+| `AbortOutput(Exception? error)` | 確定前に失敗したときや、ユーザーが取り消したときに処理を中断します。 |
+| `Completion` | `Dispose` の後に、Writer が所有する処理とリソース返却が完了した時点で終了する `Task` です。 |
 
 ### 実装スケルトン
 
+次の抽象クラスはプロジェクト出力色を選び、画像の実体と同じ更新のメタデータを Writer 固有の処理へ渡します。サブクラスでエンコード、コピーの完了確認、各終了処理を実装します。
+
 ```csharp
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Vortice.Direct2D1;
 using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.FileWriter;
 using YMM4ColorManagementPlugin.Rendering.DirectX;
+using YukkuriMovieMaker.Plugin.FileWriter;
 
-public sealed class MyColorVideoWriter : IColorVideoFileWriter
+public abstract class ProjectOutputWriter : IColorVideoFileWriter
 {
     public TimelineRgbSpace VideoInput => TimelineRgbSpace.ProjectOutput;
+    public abstract VideoFileWriterSupportedStreams SupportedStreams { get; }
+    public abstract Task Completion { get; }
 
-    public void PrepareColor(ColorWriterSessionInfo info, CancellationToken cancellationToken)
+    public abstract void PrepareColor(ColorWriterSessionInfo info, CancellationToken cancellationToken);
+
+    public void WriteColorManagedVideo(scoped ColorBitmapView frame)
     {
-        // info の入力色とプロジェクト出力意図をもとに、エンコーダーと色タグを準備する
+        WriteBorrowedBitmap(frame.Bitmap, frame.Description, frame.Info);
     }
 
-    public void WriteColorManagedVideo(ColorBitmapView frame)
-    {
-        // frame.Bitmap / frame.ColorSpace はこの呼び出し中のみ有効
-        // 後段で非同期エンコードする場合は、戻る前に Writer 所有の面へコピーを完了させる
-    }
+    // コールバックから戻るまでに読み取り、または所有資源へのコピーを完了します。
+    protected abstract void WriteBorrowedBitmap(ID2D1Bitmap1 bitmap,
+        ColorSurfaceDescription description, ColorGraphInfo info);
 
-    public void CompleteInput() { /* 入力を締め切る */ }
-    public void CommitOutput() { /* 出力ファイルを確定する */ }
-    public void AbortOutput(Exception? error) { /* 中止・後始末を行う */ }
-
-    public Task Completion => Task.CompletedTask;
-
-    // IVideoFileWriter（WriteAudio / WriteVideo / Dispose 等）の実装は省略
+    public abstract void WriteVideo(byte[] frame);
+    public abstract void WriteAudio(float[] samples);
+    public abstract void CompleteInput();
+    public abstract void CommitOutput();
+    public abstract void AbortOutput(Exception? error);
+    public abstract void Dispose();
 }
 ```
 
 ## 関連ドキュメント・ソース
 
-- **公開仕様**: [フレームの所有権と有効期間](../reference/frame-contract.md#所有権と有効期間)
-- **公開型ソース**: [IColorVideoFileWriter.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Writers/IColorVideoFileWriter.cs)
-- **内部仕様（参考）**: [同梱 FFmpeg 出力](../../internals/components/ffmpeg-writer.md)
+- [フレームの所有権と有効期間](../reference/frame-contract.md#所有権と有効期間)
+- [Writer の公開型](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Writers/IColorVideoFileWriter.cs)
+- [同梱 FFmpeg 出力](../../internals/components/ffmpeg-writer.md)

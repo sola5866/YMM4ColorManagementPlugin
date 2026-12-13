@@ -1,66 +1,55 @@
 # YMM4 向け公開 SDK
 
-SDK 1.0.0 を使うと、YMM4 の標準の生成・更新・描画・書き出しの流れの中で、同じ更新の画素と色情報を外部プラグインから扱えます。
+SDK 1.0.0 を使うと、YMM4 の標準の生成・更新・描画・書き出しの流れの中で、同じ更新の Direct2D 画像と色情報を外部プラグインから扱えます。
 
 ## 参照する DLL
 
 `.ymme` ファイルを ZIP として展開し、外部プラグインのプロジェクトから次の 2 つの DLL を参照してください。
 
-| DLL | 含まれる公開型 |
-| --- | --- |
-| `YMM4ColorManagementPlugin.PluginApi.dll` | 数値の色定義、変換条件、画素形式、`ColorResult<T>`、更新 ID など |
-| `YMM4ColorManagementPlugin.Rendering.DirectX.dll` | YMM4 の描画環境につなぐホスト・描画セッション・フレーム借用・Writer などの型 |
+| DLL | ターゲット | 含まれる公開契約 |
+| --- | --- | --- |
+| `YMM4ColorManagementPlugin.PluginApi.dll` | `net11.0` | 色・画素の値、変換計画、結果と更新 ID |
+| `YMM4ColorManagementPlugin.Rendering.DirectX.dll` | `net11.0-windows10.0.19041.0` | ホスト、描画セッション、グラフの借用と変換、YMM4 の標準入口に添えるインターフェース |
 
-> [!NOTE]
-> ビルド時に参照する YMM4 本体の DLL は、製品と同じ対応バージョンを使用してください。実行時は、対応するカラーマネジメントプラグイン本体と SDK が YMM4 に読み込まれている環境が必要です。
+ビルドでは製品と同じ対応バージョンの YMM4 参照 DLL を使います。実行時は対応するカラーマネジメントプラグインと SDK を YMM4 が読み込みます。
+
+## SDK の配置
+
+単体動作を提供する場合は、プラグインと一緒に同じ配布物から取り出した SDK 2 本を配置します。中核の導入を前提にする場合は、中核と一緒に配置された SDK を参照できます。YMM4 の通常の読み込みに任せ、プラグインごとに独自のロードコンテキストへ SDK を読み込まないでください。
+
+複数のフォルダーに SDK を配置する場合は、各 DLL の内容をそろえてください。バージョン番号が同じでも内容が異なるコピーがあると、中核は起動時に競合したパスをログに記録し、管理処理を開始しません。関連するプラグインの SDK を一緒に更新して YMM4 を再起動してください。
 
 ## ホストと描画環境につなぐ
 
-外部プラグインから SDK を使う基本手順は次の 3 ステップです。
-
-1. YMM4 のプラグイン一覧が公開された後で `ColorManagement.TryGetHost()` を呼び、ホストを取得します。
-2. 取得した `IColorManagementHost` に、実際に使う `IGraphicsDevicesAndContext` を `TryBind(devices)` で渡して描画セッションを作ります。
-3. 各メソッドが返す `ColorResult<T>` は `TryGet(out var value)` で取り出します。取得できない場合は `Status` と `Detail` で理由を確認します。
+1. YMM4 のプラグイン一覧が公開された後で `ColorManagement.TryGetHost()` を呼びます。
+2. ホストの `TryBind(devices)` に、使用する `IGraphicsDevicesAndContext` を渡します。
+3. `ColorResult<T>.TryGet` で結果を取得します。失敗の種類は `Status`、補足は `Detail` から確認できます。
 
 ```csharp
 using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.Rendering.DirectX;
+using YukkuriMovieMaker.Commons;
 
-var hostResult = ColorManagement.TryGetHost();
-if (!hostResult.TryGet(out var host))
+public static class ColorConnection
 {
-    // hostResult.Status / hostResult.Detail で理由を確認し、標準経路へフォールバックする
-    return;
-}
-
-// フレーム機能と共通変換機能の利用可否は個別に確認できる
-var framesStatus = host.GetFeatureStatus(ColorFeature.Frames);
-var transformsStatus = host.GetFeatureStatus(ColorFeature.Transforms);
-
-var sessionResult = host.TryBind(devices);
-if (!sessionResult.TryGet(out var session))
-{
-    return;
-}
-
-// 共通のカラースペース変換を使う場合
-if (session.TryGetTransforms().TryGet(out var transforms))
-{
-    // transforms を使って変換を実行する
+    public static ColorResult<IColorGraphicsSession> Bind(IGraphicsDevicesAndContext devices)
+    {
+        var result = ColorManagement.TryGetHost();
+        return result.TryGet(out var host)
+            ? host.TryBind(devices)
+            : ColorResult<IColorGraphicsSession>.FromStatus(result.Status, result.Detail);
+    }
 }
 ```
 
-> [!IMPORTANT]
-> `IColorGraphicsSession` は取得した描画スレッド専用です。描画デバイスやコンテキストが変わったときは、リーダーとセッションを作り直してください。
+戻されたセッションは呼び出し側が所有します。`GetFeatureStatus(ColorFeature feature)` で機能ごとの利用可否を確認でき、色変換ノードは `session.Transforms.CreateGraphTransform()` で作成できます。利用を終えたら変換ノード、ソースへの接続、セッションの順に破棄します。デバイスやコンテキストを作り直した場合は、新しい描画環境で接続し直します。
 
 ## 用途別ガイド
 
-作りたいプラグインの種類に応じて、次のガイドを参照してください。
-
 | 作りたいもの | ガイド |
 | --- | --- |
-| 静止画・動画を使うプロセッサ、ブラシ、タイムライン読取りツール | [フレームの取得と借用](guides/frame-access.md) |
-| 図形、立ち絵、外部文字、場面切り替え | [生成画像に色情報を付ける](guides/generated-sources.md#生成画像と描画色の通知) |
+| 静止画・動画を使う処理、ブラシ、タイムライン読取りツール | [フレームの取得と借用](guides/frame-access.md) |
+| 図形、立ち絵、外部文字、ブラシ、場面切り替え | [生成画像と描画色の通知](guides/generated-sources.md#生成画像と描画色の通知) |
 | 色付き入力を処理する映像エフェクト | [外部の映像エフェクトで画素と色を渡す](guides/video-effects.md) |
 | 画像のカラースペースを変換する処理 | [共通のカラースペース変換を使う](guides/color-transforms.md) |
 | モニターに合わせて表示するプレビュー | [外部プレビューで描く](guides/preview.md) |
@@ -68,14 +57,12 @@ if (session.TryGetTransforms().TryGet(out var transforms))
 
 ## 共通仕様（リファレンス）
 
-- [色と画素の契約](reference/color-and-pixel-contract.md): カラースペース、輝度、画素形式、アルファ、値域、拡張符号値の定義
-- [フレームの契約](reference/frame-contract.md): 更新 ID、所有権、借用期間、描画完了の条件
+- [色と画素の契約](reference/color-and-pixel-contract.md)
+- [フレームの契約](reference/frame-contract.md)
 
 ## 関連ドキュメント・ソース
 
-- **公開型ソース**:
-  - [ColorManagement.cs](../../src/YMM4ColorManagementPlugin/Rendering/DirectX/ColorManagement.cs)（ホストの公開型）
-  - [ColorGraphicsSession.cs](../../src/YMM4ColorManagementPlugin/Rendering/DirectX/ColorGraphicsSession.cs)（描画セッションの公開型）
-- **環境構築**:
-  - [Windows でのビルドと試験](../internals/development/build-and-tests.md)（対応する YMM4 バージョンとビルド手順）
-  - [インストール方法](../user-guide/installation.md)
+- [ホストの公開型](../../src/YMM4ColorManagementPlugin/Rendering/DirectX/ColorManagement.cs)
+- [描画セッションの公開型](../../src/YMM4ColorManagementPlugin/Rendering/DirectX/IColorGraphicsSession.cs)
+- [Windows でのビルドと試験](../internals/development/build-and-tests.md)
+- [インストール方法](../user-guide/installation.md)

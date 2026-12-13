@@ -3,30 +3,26 @@ using Microsoft.Win32.SafeHandles;
 using Vortice.Direct2D1;
 using YukkuriMovieMaker.Plugin.FileWriter;
 using Vortice.Direct3D11;
-using YukkuriMovieMaker.Commons;
-using System.Text.Json;
+using YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Native;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
 {
-    internal sealed class FfmpegWriterSession : IVideoFileWriter3
+    internal sealed partial class FfmpegWriterSession : IVideoFileWriter3, IColorVideoFileWriter
     {
-        private readonly object gate = new();
-        private readonly object terminalGate = new();
+        private readonly Lock gate = new();
+        private readonly Lock terminalGate = new();
         private readonly WriterFactoryOptions snapshot;
+        private readonly WriterPipelineMetrics? metrics = WriterPipelineMetrics.TryCreate();
         private FFmpegWriterExecutionPlan? plan;
         private SafeFileHandle? executable;
         private FfmpegEncodingSession? encoder;
-        private WriterFrameQueue? frameQueue;
-        private WriterOutputRouteRuntime? outputRoute;
-        private ResolvedOutputImagePlan? outputImagePlan;
-        private GpuOutputSupportDecision? gpuOutputSupport;
-        private readonly bool standardInput;
-        private readonly Func<ID3D11Device, int, int, string, object[]>? projectOutputTransform;
-        private StandardFrameUpload? standardUpload;
-        private Func<ID3D11Device, int, int, object[]>? colorFactory;
-        private Func<ID3D11Device, object[]>? memoryFactory;
+        private WriterOutputRouteRuntime? pipeline;
+        private IWriterFramePipeline? cleanupPipelineForTests;
+        private IWriterFramePipeline? FrameWorkers => pipeline?.Workers ?? cleanupPipelineForTests;
+        private readonly IColorManagementHost? host;
+        private Func<ID3D11Device, int, int, IColorTextureTransform>? colorFactory;
         private long sequence;
-        private int queueDepth;
         private int abortStarted;
         private bool closed, terminal, cleaned, cleanupDeferred;
         private int disposeStarted;
@@ -37,33 +33,44 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
         private readonly TaskCompletionSource<bool> cleanupTerminal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TimeSpan deferredCleanupWaitTimeout = TimeSpan.FromSeconds(10);
         private Action? cleanupProbeForTests;
-        private string? outputProfile;
-        private ResolvedEncodingPlan? encodingPlan;
         private readonly CancellationTokenSource cancellation = new();
         private readonly CancellationToken ownedCancellationToken;
-        private readonly object cancellationGate = new();
+        private readonly Lock cancellationGate = new();
         private bool cancellationDisposed;
-        internal FfmpegWriterSession(WriterFactoryOptions snapshot, bool standardInput = false,
-            Func<ID3D11Device, int, int, string, object[]>? projectOutputTransform = null)
+        internal FfmpegWriterSession(WriterFactoryOptions snapshot, IColorManagementHost? host = null)
         {
-            this.standardInput = standardInput;
-            this.projectOutputTransform = projectOutputTransform;
+            this.host = host;
             this.snapshot = snapshot;
             ownedCancellationToken = cancellation.Token;
         }
-        public (int Width, int Height, int FPS) GetInputInfo() => (snapshot.Input.Width, snapshot.Input.Height, snapshot.Input.FPS);
+
+        internal static FfmpegWriterSession CreateStandard(WriterFactoryOptions options)
+        {
+            var session = new FfmpegWriterSession(options);
+            session.AttachStandard();
+            return session;
+        }
+
+        // 管理書き出し以外の標準呼び出しでは PrepareColor が来ない。最初の音声または映像で一度だけ決める。
+        private void AttachStandard()
+        {
+            if (inputAttached == 0)
+            {
+                Attach("sdr-bt709", WriterConfiguration.DefaultReferenceWhiteNits, WriterConfiguration.DefaultTargetPeakNits, default);
+            }
+        }
+
         public Task Completion => cleanupTerminal.Task;
         public VideoFileWriterSupportedStreams SupportedStreams => (snapshot.Configuration.VideoEnabled ? VideoFileWriterSupportedStreams.Video : VideoFileWriterSupportedStreams.None) | (snapshot.Configuration.AudioEnabled ? VideoFileWriterSupportedStreams.Audio : VideoFileWriterSupportedStreams.None);
-        public bool IsGpuFrameSupported => !standardInput;
+        public bool IsGpuFrameSupported => inputColor is not null;
         private int inputAttached;
         internal Action<CancellationToken>? BeforeAttachPublishForTests
         {
             get; set;
         }
-        public void Attach(int width, int height, string projectProfile, double white, double? peak, CancellationToken nativeToken,
-            Func<ID3D11Device, int, int, string, object[]>? createColor, Func<ID3D11Device, object[]>? createMemory)
+        private void Attach(string projectProfile, double white, double? peak, CancellationToken nativeToken,
+            IColorTextureTransforms? transforms = null)
         {
-
             try
             {
                 lock (gate)
@@ -80,26 +87,17 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                         throw new InvalidOperationException("Writer input was already attached.");
                     }
 
-                    if (width != snapshot.Input.Width || height != snapshot.Input.Height)
-                    {
-                        throw new InvalidDataException("Writer input dimensions differ.");
-                    }
-
-                    var prepared = FFmpegWriterExecutionPlan.Create(snapshot, projectProfile, white, peak);
-                    executable = FfmpegBinaryProbe.OpenExecutable(snapshot.Configuration.FfmpegPath);
+                    using var preflight = metrics?.Measure(WriterStage.Preflight);
+                    var prepared = FFmpegWriterExecutionPlan.Create(snapshot, projectProfile, white, peak,
+                        managed: transforms is not null);
+                    metrics?.Configure(prepared.Video, prepared.Audio?.Encoder);
+                    var ffmpeg = prepared.Factory.Configuration.FfmpegPath;
+                    executable = FfmpegBinaryProbe.OpenExecutable(ffmpeg);
                     using var probeCancellation = CancellationTokenSource.CreateLinkedTokenSource(nativeToken, ownedCancellationToken);
                     try
                     {
-                        if (prepared.Video is { } video)
-                        {
-                            FfmpegBinaryProbe.RequireFormat(video, cancellation: probeCancellation.Token);
-                        }
-                        else
-                        {
-                            var config = snapshot.Configuration;
-                            FfmpegBinaryProbe.RequireSelected(config.FfmpegPath, null, EncodingPlanResolver.ResolveOutputTarget(config),
-                                AudioControl.Encoder(config), cancellation: probeCancellation.Token);
-                        }
+                        FfmpegBinaryProbe.RequireSelected(ffmpeg, prepared.Video?.Encoder,
+                            prepared.Target, prepared.Audio?.Encoder, prepared.Video?.InputPixelFormat, cancellation: probeCancellation.Token);
                     }
                     catch (OperationCanceledException)
                     {
@@ -123,158 +121,101 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                         }
 
                         plan = prepared;
-                        outputProfile = prepared.Output?.Display.EffectiveOutputColorSpaceId ?? "sdr-bt709";
-                        encodingPlan = prepared.Video;
-                        outputImagePlan = prepared.Image;
-                        gpuOutputSupport = prepared.Support;
-                        memoryFactory = createMemory;
-                        var prepareColor = projectOutputTransform ?? createColor;
-                        if (prepareColor is not null && prepared.Image is { } image)
+                        if (transforms is not null && prepared.Image is { } image)
                         {
-                            var spec = JsonSerializer.Serialize(image.ColorTransform.Description);
-                            colorFactory = (device, w, h) => prepareColor(device, w, h, spec);
+                            var output = image.ColorTransform;
+                            colorFactory = (device, width, height) => transforms.Prepare(device, width, height, inputColor!,
+                                output.Space, output.Mapping, output.White, output.Peak);
                         }
                     }
                 }
             }
             catch (Exception error) { AbortOutput(error); throw; }
         }
-        public void WriteVideo(byte[] frame)
-        {
-            if (!standardInput)
-            {
-                RejectStandardVideo();
-                return;
-            }
-            try
-            {
-                lock (gate)
-                {
-                    EnsureActive();
-                    standardUpload ??= new StandardFrameUpload(snapshot.Input.Width, snapshot.Input.Height);
-                    var bitmap = standardUpload.Upload(frame);
-                    WriteNativeFrame(bitmap, checked((int)sequence), sequence, 1, standardUpload.Isolate);
-                }
-            }
-            catch (Exception error) { AbortOutput(error); throw; }
-        }
-        public void WriteVideo(ID2D1Bitmap1 frame)
-        {
-            if (!standardInput)
-            {
-                RejectStandardVideo();
-                return;
-            }
-            try
-            {
-                if (frame.PixelFormat.Format != Vortice.DXGI.Format.B8G8R8A8_UNorm || frame.PixelFormat.AlphaMode != Vortice.DCommon.AlphaMode.Premultiplied || frame.PixelSize.Width != snapshot.Input.Width || frame.PixelSize.Height != snapshot.Input.Height || !frame.Options.HasFlag(BitmapOptions.CpuRead))
-                {
-                    throw new InvalidDataException("Standard input requires a CPU-readable BGRA8 premultiplied bitmap.");
-                }
 
-                WriteVideo(frame.ToBytes());
-            }
-            catch (Exception error) { AbortOutput(error); throw; }
-        }
-        private void RejectStandardVideo()
-        {
-            var error = new NotSupportedException("Managed output requires synchronous FP32 RGB.");
-            AbortOutput(error);
-            throw error;
-        }
-        public void WriteNativeFrame(ID2D1Bitmap1 bitmap, int frameIndex, long frameSequence, long deviceGeneration, Action abandon)
+        public void WriteVideo(byte[] frame) => WriteStandardFrame(new(frame, null));
+        public void WriteVideo(ID2D1Bitmap1 frame) => WriteStandardFrame(new(null, frame));
+
+        private void WriteStandardFrame(StandardFrameUpload source)
         {
             try
             {
                 lock (gate)
                 {
-                    EnsureActive();
-                    if (!snapshot.Configuration.VideoEnabled)
+                    if (inputColor is not null)
                     {
-                        throw new InvalidOperationException("Video output is disabled.");
+                        throw new NotSupportedException("Managed output requires synchronous FP32 RGB.");
                     }
 
-                    if (frameSequence != sequence)
+                    AttachStandard();
+                    var job = ActivePlan();
+                    var input = job.Factory.Input;
+                    if (source.Pixels is { } pixels)
                     {
-                        throw new InvalidDataException("Writer sequence differs.");
+                        if (job.Video is null || pixels.Length != checked(input.Width * input.Height * 4))
+                        {
+                            throw new InvalidDataException("Standard video input is disabled or has invalid dimensions.");
+                        }
+                    }
+                    else if (source.Bitmap is not { } frame || frame.PixelFormat.Format != Vortice.DXGI.Format.B8G8R8A8_UNorm
+                        || frame.PixelFormat.AlphaMode != Vortice.DCommon.AlphaMode.Premultiplied || frame.PixelSize.Width != input.Width
+                        || frame.PixelSize.Height != input.Height || !frame.Options.HasFlag(BitmapOptions.CpuRead))
+                    {
+                        throw new InvalidDataException("Standard input requires a CPU-readable BGRA8 premultiplied bitmap.");
                     }
 
-                    if (frameQueue is null)
-                    {
-                        queueDepth = WriterFrameQueue.DefaultDepth;
-                        outputRoute = new(outputImagePlan!, gpuOutputSupport!, queueDepth, cancellation.Token);
-                        outputRoute.Initialize(bitmap, deviceGeneration, colorFactory, memoryFactory);
-                    }
-                    EnsureEncoder();
-                    frameQueue ??= CreateFrameQueue();
-                    WriterFrameQueue.SlotHandle? slot = frameQueue.Rent();
-                    WriterRgbFramePool.Frame? ownedFrame = null;
-                    try
-                    {
-                        ownedFrame = outputRoute!.Acquire(bitmap, frameSequence + 1, deviceGeneration, null, abandon);
-                        frameQueue.Submit(slot, frameSequence, new QueuedFrame(frameSequence, ownedFrame));
-                        ownedFrame = null;
-                        slot = null;
-                    }
-                    finally { ownedFrame?.Dispose(); slot?.Return(); }
-                    sequence++;
+                    WriteFrame(job, source, null);
                 }
             }
             catch (Exception error) { AbortOutput(error); throw; }
         }
-        private WriterFrameQueue CreateFrameQueue() => new(queueDepth, 0, (pixels, item) =>
+
+        private void WriteFrame(FFmpegWriterExecutionPlan job, StandardFrameUpload source, ID2D1Bitmap1? bitmap,
+            FrameMemoryBudget? budget = null)
         {
-            var queued = (QueuedFrame)item.State;
-            if (queued.Sequence != item.Sequence)
+            if (job.Video is null)
             {
-                throw new InvalidDataException("Queued Writer frame sequence changed.");
+                throw new InvalidOperationException("Video output is disabled.");
             }
 
-            var packed = outputRoute!.Process(queued.GpuFrame ?? throw new InvalidOperationException("Queued GPU frame is unavailable."), null);
-            encoder!.WriteVideo(packed);
-        });
-        private sealed class QueuedFrame(long sequence, WriterRgbFramePool.Frame? gpuFrame) : IDisposable
-        {
-            private WriterRgbFramePool.Frame? ownedGpuFrame = gpuFrame;
-            internal long Sequence { get; } = sequence;
-            internal WriterRgbFramePool.Frame? GpuFrame => Volatile.Read(ref ownedGpuFrame);
-            public void Dispose() => Interlocked.Exchange(ref ownedGpuFrame, null)?.Dispose();
+            long repeat = job.Schedule.RepeatCount(sequence);
+            var observer = repeat == 0 ? null : metrics?.Frame(sequence);
+            if (pipeline is null)
+            {
+                using var initialization = observer?.Measure(WriterStage.Initialize);
+                pipeline = WriterOutputRouteRuntime.Open(job, Encoder(job), bitmap, colorFactory, budget,
+                    job.Candidate.IsNative ? FfmpegNativeRuntime.Factory : null, metrics, ownedCancellationToken);
+            }
+
+            pipeline.Enqueue(source, bitmap, sequence, repeat, observer);
+            encoder!.AcceptInput(sequence);
+            sequence++;
         }
+
         public void WriteAudio(float[] samples)
         {
             try
             {
                 lock (gate)
                 {
-                    EnsureActive();
-                    EnsureEncoder();
-                    encoder!.WriteAudio(samples);
+                    AttachStandard();
+                    Encoder(ActivePlan()).WriteAudio(samples);
                 }
             }
             catch (Exception error) { AbortOutput(error); throw; }
         }
-        private void EnsureActive()
-        {
-            // 入力側でキャンセルされても、Writer が引き受けた処理は継続する。
-            if (closed || terminal || outputProfile is null)
-            {
-                throw new InvalidOperationException("Writer input is not active.");
-            }
-        }
-        private void EnsureEncoder()
-        {
-            if (encoder is not null)
-            {
-                return;
-            }
 
-            var outputTarget = encodingPlan?.OutputTarget ?? EncodingPlanResolver.ResolveOutputTarget(snapshot.Configuration);
-            encoder = new(snapshot.Configuration, snapshot.Media, outputProfile!, snapshot.OutputPath, encodingPlan, outputTarget, cancellation.Token, plan?.Audio);
-        }
+        private FFmpegWriterExecutionPlan ActivePlan() => !closed && !terminal && plan is not null
+            ? plan : throw new InvalidOperationException("Writer input is not active.");
 
-        public void InputClosed()
+        private FfmpegEncodingSession Encoder(FFmpegWriterExecutionPlan job) =>
+            encoder ??= new(job.Factory.Configuration, job.Factory.Media, job.Video?.ColorSpace ?? "sdr-bt709",
+                job.Factory.OutputPath, job.Video, job.Target, ownedCancellationToken, job.Audio, metrics);
+
+        public void FinalizeOutput()
         {
-            WriterFrameQueue? queue;
+            IWriterFramePipeline? workers;
+            FfmpegEncodingSession? sender;
             lock (gate)
             {
                 if (closed)
@@ -283,23 +224,27 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                 }
 
                 closed = true;
-                queue = frameQueue;
+                workers = FrameWorkers;
+                sender = encoder;
             }
+
             try
             {
-                queue?.CompleteAndWait();
-                lock (gate)
+                using (metrics?.Measure(WriterStage.Drain))
                 {
-                    encoder?.CloseInput();
+                    workers?.CompleteAndWait();
                 }
+
+                if (sender is null)
+                {
+                    throw new InvalidDataException(snapshot.Configuration.VideoEnabled ? "No frames were delivered." : "No audio was delivered.");
+                }
+
+                sender.FinalizeOutput();
             }
             catch (Exception error) { AbortOutput(error); throw; }
         }
-        public void FinalizeOutput()
-        {
-            InputClosed();
-            (encoder ?? throw new InvalidDataException("No frames were delivered.")).FinalizeOutput();
-        }
+
         public void CommitOutput()
         {
             encoder!.Commit();
@@ -335,7 +280,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
             catch (Exception ex) { failure ??= ex; }
             try
             {
-                frameQueue?.CancelAndWait();
+                FrameWorkers?.CancelAndWait();
             }
             catch (Exception ex) { failure ??= ex; }
             finally
@@ -356,16 +301,6 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                 RecordTerminalFailure(error, failure);
             }
         }
-        internal void DisposeManaged()
-        {
-            // 管理付きの確定は CommitOutput だけが行う。未確定の出力は片付ける。
-            if (!terminal)
-            {
-                AbortOutput(null);
-            }
-
-            Dispose();
-        }
 
         public void Dispose()
         {
@@ -374,7 +309,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                 return;
             }
 
-            if (!terminal && outputProfile is null)
+            // 管理接続はホストの CommitOutput でのみ確定する。未確定なら破棄する。
+            if (!terminal && inputColor is not null)
             {
                 AbortOutput(null);
             }
@@ -388,12 +324,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                 }
                 catch (Exception error) { AbortOutput(error); throw; }
             }
-            Exception? inputFailure = null;
-            try
-            {
-                InputClosed();
-            }
-            catch (Exception ex) { inputFailure = ex; }
+
             var waitForDeferredCleanup = false;
             lock (gate)
             {
@@ -403,22 +334,19 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                     {
                         Cleanup();
                     }
-                    catch (Exception ex) { RecordTerminalFailure(primaryFailure ?? inputFailure, ex); }
+                    catch (Exception ex) { RecordTerminalFailure(primaryFailure, ex); }
                     waitForDeferredCleanup = cleanupDeferred;
                 }
             }
 
             if (waitForDeferredCleanup && !cleanupTerminal.Task.Wait(deferredCleanupWaitTimeout))
             {
-                RecordTerminalFailure(primaryFailure ?? inputFailure, new WriterDeferredCleanupTimeoutException(deferredCleanupWaitTimeout));
+                RecordTerminalFailure(primaryFailure, new WriterDeferredCleanupTimeoutException(deferredCleanupWaitTimeout));
             }
 
             ThrowTerminalFailureOnce();
-            if (inputFailure is not null)
-            {
-                throw inputFailure;
-            }
         }
+
         private void Cleanup()
         {
             if (cleaned)
@@ -438,9 +366,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
             var failures = new List<Exception>();
             try
             {
-                frameQueue?.Dispose();
+                FrameWorkers?.Dispose();
             }
-            catch (TimeoutException ex) when (frameQueue is { } queue)
+            catch (TimeoutException ex) when (FrameWorkers is { } queue)
             {
                 cleanupDeferred = true;
                 _ = queue.Completion.ContinueWith(_ => CompleteDeferredCleanup(queue),
@@ -450,11 +378,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
             catch (Exception ex) { failures.Add(ex); }
             CompleteOwnedCleanup(failures);
         }
-        private void CompleteDeferredCleanup(WriterFrameQueue queue)
+        private void CompleteDeferredCleanup(IWriterFramePipeline queue)
         {
             lock (gate)
             {
-                if (cleaned || !ReferenceEquals(frameQueue, queue))
+                if (cleaned || !ReferenceEquals(FrameWorkers, queue))
                 {
                     return;
                 }
@@ -469,11 +397,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
         }
         private void CompleteOwnedCleanup(List<Exception> failures)
         {
-            frameQueue = null;
-            TryCleanup(() => { outputRoute?.Dispose(); }, failures);
-            outputRoute = null;
-            TryCleanup(() => standardUpload?.Dispose(), failures);
-            standardUpload = null;
+            var cleanup = metrics?.Measure(WriterStage.Cleanup);
+            long inputFrames = metrics is null ? 0 : encoder?.InputFrames ?? 0;
+            long outputFrames = metrics is null ? 0 : encoder?.Frames ?? 0;
+            int quarantined = metrics is null ? 0 : pipeline?.GpuQuarantinedCount ?? 0;
+            TryCleanup(() => pipeline?.Dispose(), failures);
+            pipeline = null;
+            cleanupPipelineForTests = null;
             TryCleanup(() => encoder?.Dispose(), failures);
             encoder = null;
             TryCleanup(() => executable?.Dispose(), failures);
@@ -481,6 +411,15 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
             TryCleanup(() => { lock (cancellationGate) { cancellationDisposed = true; cancellation.Dispose(); } }, failures);
             TryCleanup(() => Interlocked.Exchange(ref cleanupProbeForTests, null)?.Invoke(), failures);
             cleaned = true;
+            cleanup?.Dispose();
+            if (metrics is not null)
+            {
+                string result = failures.Count != 0 || terminalFailure is not null ? "failed"
+                    : primaryFailure is OperationCanceledException ? "cancelled"
+                    : primaryFailure is not null ? "failed" : "completed";
+                metrics.Finish(result, inputFrames, outputFrames, quarantined);
+            }
+
             if (failures.Count != 0)
             {
                 cleanupFailure = new AggregateException("Writer cleanup failed.", failures);
@@ -497,18 +436,18 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                 cleanupTerminal.TrySetResult(true);
             }
         }
-        internal void ConfigureCleanupForTests(WriterFrameQueue queue, Action cleanupProbe, TimeSpan? terminalWaitTimeout = null)
+        internal void ConfigureCleanupForTests(IWriterFramePipeline queue, Action cleanupProbe, TimeSpan? terminalWaitTimeout = null)
         {
             ArgumentNullException.ThrowIfNull(queue);
             ArgumentNullException.ThrowIfNull(cleanupProbe);
             lock (gate)
             {
-                if (frameQueue is not null || cleaned || cleanupDeferred)
+                if (FrameWorkers is not null || cleaned || cleanupDeferred)
                 {
                     throw new InvalidOperationException("Writer cleanup test owner is already configured.");
                 }
 
-                frameQueue = queue;
+                cleanupPipelineForTests = queue;
                 cleanupProbeForTests = cleanupProbe;
                 if (terminalWaitTimeout is { } timeout)
                 {

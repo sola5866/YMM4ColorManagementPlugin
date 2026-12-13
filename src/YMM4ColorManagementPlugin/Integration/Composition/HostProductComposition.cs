@@ -2,7 +2,6 @@ using YMM4ColorManagementPlugin.Integration.Composition.Timeline;
 using YMM4ColorManagementPlugin.PluginApi.Registration;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.FileWriter;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.FrameCapture;
-using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.HostLifecycle;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Projects;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.TimelineOutput;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.PublicApi;
@@ -33,7 +32,6 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
         private NativeTimelineOutputConnection? nativeOutput;
         private NativeWriterConnection? writer;
         private NativeSnapshotConnection? snapshots;
-        private BundledInputStartupConnection? inputStartup;
         internal HostProductComposition(NewProjectColorSettings newProjectSettings, bool fileReadsEnabled = true, bool commonColorTransformsEnabled = true)
         {
             this.fileReadsEnabled = fileReadsEnabled;
@@ -89,26 +87,10 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
                 drainUpdates: () => generated?.StopRootUpdates() ?? Task.CompletedTask,
                 commonColorTransformsEnabled: commonColorTransformsEnabled);
         }
-        internal void InstallInputStartup()
-        {
-            if (generated is not { } connection)
-            {
-                return;
-            }
-
-            inputStartup = new(connection.PrepareInputAdapters);
-            inputStartup.Install();
-        }
-
         private Task CloseConnections()
         {
             // 途中の受付終了処理に失敗しても、残りの受付をすべて閉じる。
             var proofs = new List<Task>();
-            try
-            {
-                inputStartup?.Dispose();
-            }
-            catch (Exception error) { proofs.Add(Task.FromException(error)); }
             try
             {
                 standardImage?.Dispose();

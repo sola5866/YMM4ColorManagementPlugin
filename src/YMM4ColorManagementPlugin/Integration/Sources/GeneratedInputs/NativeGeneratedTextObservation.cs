@@ -90,7 +90,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.GeneratedInputs
             return new(native, item, source, before, observeItemResource);
         }
 
-        internal void Complete(Action<FrameLease>? retain = null)
+        internal void Complete()
         {
             RequireSelected();
             var outputs = source.Outputs;
@@ -101,7 +101,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.GeneratedInputs
                 _ => throw new InvalidOperationException("generated-rgb-text-output-ambiguous"),
             };
             var publication = NativeStockLeafObservation.ReadCompletedGenerated(before.Provider!, before.Revision,
-                output?.Output, suppressed: output is null, retain);
+                output?.Output, suppressed: output is null);
             RequireSelected();
             Output = output;
             Publication = publication;

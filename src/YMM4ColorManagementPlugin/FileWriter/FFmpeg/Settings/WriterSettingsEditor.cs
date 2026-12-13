@@ -56,6 +56,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         private readonly TextBlock status = new() { Name = "WriterValidationError", TextWrapping = TextWrapping.Wrap, Margin = new(0, 6, 0, 6), Visibility = Visibility.Collapsed };
         private readonly TextBlock command = new() { Name = "WriterVideoPreview", TextWrapping = TextWrapping.Wrap, MinHeight = 26, VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock muxCommand = new() { Name = "WriterAudioPreview", TextWrapping = TextWrapping.Wrap, MinHeight = 26, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock gpuEncodingHint = new() { Name = "WriterGpuEncodingHint", TextWrapping = TextWrapping.Wrap, Text = TextResource("GpuEncodingHint") };
         private string previewColorSpace = "sdr-bt709";
         private readonly TextBlock ffmpegFolder = new()
         {
@@ -81,6 +82,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         internal static string ErrorText(Exception error)
         {
             string message = error.Message;
+            // この診断では、どちらの言語でも設定を戻す手順を補う。
+            if (message == "HEVC AMF B-frame control has not been verified.")
+            {
+                return TextResource("ErrorHEVCAMFBFrameControlHasNot");
+            }
+
             // 既存の例外メッセージで診断の種類を判定し、画面に表示する文言を取得する。
             if ((Localization.WriterResources.Culture ?? CultureInfo.CurrentUICulture).TwoLetterISOLanguageName != "ja")
             {
@@ -114,7 +121,6 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 "VBR maximum bitrate must exceed the target and be at most 1000 Mbps." => TextResource("ErrorVBRMaximumBitrateMustExceedTheTarget"),
                 "Video bitrate must be 0.001 to 1000 Mbps." => TextResource("ErrorVideoBitrateMustBe0001To"),
                 "VBV buffer must be positive and fit a 32-bit integer." => TextResource("ErrorVBVBufferMustBePositiveAndFit"),
-                "HEVC AMF B-frame control has not been verified." => TextResource("ErrorHEVCAMFBFrameControlHasNot"),
                 "This settings view is stale. Reopen the output settings." => TextResource("ErrorSettingsViewStale"),
                 "Invalid quality value for this rate control." => TextResource("ErrorInvalidQualityValueForThisRateControl"),
                 "Project audio frequency is unsupported; select a fixed supported frequency." => TextResource("ErrorProjectAudioFrequencyIsUnsupportedSelectA"),
@@ -257,6 +263,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             PairNumbers("FpsNumerator", "FpsDenominator", "WriterFrameRateInputs", TextResource("NumeratorDenominator"), "/");
             Choice("Container", TextResource("Container"), initial.Container, WriterFormatCatalog.Containers.Select(x => new ChoiceValue(x.Token, x.Token.ToUpperInvariant())).ToArray());
             Choice("EncodingMode", TextResource("EncodingMethod"), selectedBackend, BackendChoices());
+            panel.Children.Add(gpuEncodingHint);
             Choice("Codec", TextResource("VideoCodec"), initial.Codec, CodecChoices(selectedBackend));
             Choice("QualityMode", TextResource("RateControl"), selectedMode, ModeChoices(selectedBackend));
             Number("Crf", QualityLabel(selectedMode), initial.Crf, 0, 51, 3);
@@ -322,8 +329,10 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             Row(TextResource("Preview"), muxCommand);
             AutomationProperties.SetName(command, TextResource("VideoCommandPreview"));
             AutomationProperties.SetName(muxCommand, TextResource("AudioCommandPreview"));
-            command.ToolTip = TextResource("VideoCommandPreviewHelp");
-            muxCommand.ToolTip = TextResource("AudioCommandPreviewHelp");
+            AutomationProperties.SetHelpText(command, TextResource("VideoCommandPreviewHelp"));
+            AutomationProperties.SetHelpText(muxCommand, TextResource("AudioCommandPreviewHelp"));
+            command.ToolTip = AutomationProperties.GetHelpText(command);
+            muxCommand.ToolTip = AutomationProperties.GetHelpText(muxCommand);
             string help = TextResource("VideoCommandHelp");
             controls["VideoCommand"].ToolTip = help;
             AutomationProperties.SetHelpText(controls["VideoCommand"], help);
@@ -1282,6 +1291,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             UpdateMappingEnabled(gui, video);
             string mode = Get<string>("QualityMode"), backend = Get<string>("EncodingMode"), codec = Get<string>("Codec"), profile = Get<string>("Profile");
             bool rate = mode is "abr" or "vbr" or "cbr", vbv = mode is "vbr" or "cbr", customSize = Get<string>("ResolutionMode") == "custom", customFps = Get<string>("FrameRateMode") == "custom";
+            gpuEncodingHint.Visibility = video && gui && readProjectColor is not null && backend == "nvenc" && codec is "libx265" or "av1"
+                && string.IsNullOrWhiteSpace(ffmpegPath) && string.IsNullOrWhiteSpace(Get<string>("VideoCommand")) && string.IsNullOrWhiteSpace(Get<string>("AudioCommand"))
+                ? Visibility.Visible : Visibility.Collapsed;
             ShowRow("Crf", video && !rate);
             ShowRow("Bitrate", video && rate);
             ShowRow("MaximumBitrate", video && mode == "vbr");

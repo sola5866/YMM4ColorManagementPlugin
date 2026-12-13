@@ -27,7 +27,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Preflight
 
             if (!snapshot.VideoPixelFormats.TryGetValue(videoEncoder, out var pixels))
             {
-                throw new IOException($"FFmpeg lacks the selected {videoEncoder} video encoder.");
+                throw new IOException(Localization.WriterResources.Get("VideoEncoderMissing", null, videoEncoder));
             }
 
             if (inputPixelFormat is not null && !pixels.Contains(inputPixelFormat))

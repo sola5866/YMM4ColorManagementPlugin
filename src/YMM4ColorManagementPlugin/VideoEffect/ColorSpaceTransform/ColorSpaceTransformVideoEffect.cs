@@ -3,7 +3,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.ComponentModel.DataAnnotations;
 using System.Runtime.Serialization;
-using YMM4ColorManagementPlugin.Integration.Ymm4Connections.Features;
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Connection;
 using System.ComponentModel;
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Localization;
@@ -22,9 +21,7 @@ using YukkuriMovieMaker.Player.Video;
 using YukkuriMovieMaker.Player.Video.Effects;
 using YukkuriMovieMaker.Plugin.Effects;
 
-using ToneSnapshot = (long Revision, bool HasAccepted, bool InvalidSaved, bool PreviewRejected, string? Error,
-    (float Peak, float Output, float Knee, float Scale, float Coefficient, float Mix, int Mode)? Tone,
-    (long Host, long Project)? Project);
+using YMM4ColorManagementPlugin.PluginApi;
 
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
 {
@@ -35,12 +32,13 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
         true,
         false,
         ResourceType = typeof(ColorSpaceTransformResources))]
-    public sealed class ColorSpaceTransformVideoEffect : VideoEffectBase
+    public sealed class ColorSpaceTransformVideoEffect : VideoEffectBase, IColorEffectPlacementObserver
     {
+        private readonly Lazy<CstManagedState> managedState;
+        internal CstManagedState ManagedState => managedState.Value;
         private readonly CstEditableSettings editable;
         private readonly CstExecutionSettings executionSettings;
         private readonly CstDisplayObservations observations;
-        private readonly CstHostConnection hostConnection;
         private JObject? unsupportedSavedSettings;
         private bool readCurrentSettings;
         private bool skipSavedEffect;
@@ -65,8 +63,8 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
             };
             executionSettings = new CstExecutionSettings(this, toneGate);
             observations = new CstDisplayObservations(this, toneGate, name => OnPropertyChanged(name));
-            hostConnection = new CstHostConnection(this, toneGate);
             PropertyChanged += OnSettingsPropertyChanged;
+            managedState = new(() => new(this));
         }
 
         internal bool PreserveInputEncoding { get; }
@@ -107,7 +105,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
 
         protected override IEnumerable<IAnimatable> GetAnimatables() => [];
 
-        internal static void PrepareConnection() => CstProcessorConnection.PrepareConnection();
 
         internal static bool AssumeManagedEditorForTests
         {
@@ -117,13 +114,10 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
 
         internal void InitializeEditorAvailability() => CstProcessorConnection.InitializeEditorAvailability(this);
 
-        // この境界は BCL 型だけを使うため、中核がない配布でも本体をロードできます。
-        [EditorBrowsable(EditorBrowsableState.Never)]
-        public (
-            Func<(long SettingsRevision, long ToneRevision, string Settings, ToneSnapshot Tone, bool Standard, Func<string, object?> Plan)> Capture,
-            Action<string, string?> PublishDisplay,
-            Action<bool> RequireCommonTransform) BindColorManagedCst()
-            => hostConnection.BindColorManagedCst();
+        bool IColorEffectPlacementObserver.MayChangeOutput(string propertyName) => CstEditableProperties.Names.Contains(propertyName);
+
+        void IColorEffectPlacementObserver.OnPlacementChanged(ColorEffectPlacement? placement)
+            => CstManagedState.For(this).OnPlacementChanged(placement);
 
         [Display(Name = nameof(ColorSpaceTransformResources.UseInputContextName), GroupName = nameof(ColorSpaceTransformResources.InputSection), Description = nameof(ColorSpaceTransformResources.UseInputContextDescription), ResourceType = typeof(ColorSpaceTransformResources), Order = 90)]
         [InputContextChoice(PropertyEditorSize = PropertyEditorSize.FullWidth)]
@@ -1137,14 +1131,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
         internal CstSettingsDocument CaptureExecutionSettings(out long revision)
             => executionSettings.CaptureExecutionSettings(out revision);
 
-        internal (long SettingsRevision, long ToneRevision, CstSettingsDocument Settings) CaptureManagedSettings()
-            => executionSettings.CaptureManagedSettings();
-
-        internal ((long SettingsRevision, long ToneRevision, CstSettingsDocument Settings) Settings,
-            (long Revision, bool HasAccepted, bool InvalidSaved, bool PreviewRejected, string? Error,
-             (float Peak, float Output, float Knee, float Scale, float Coefficient, float Mix, int Mode)? Tone,
-             (long Host, long Project)? Project) Tone, bool Standard) CaptureManagedExecution()
-            => executionSettings.CaptureManagedExecution();
+        internal CstExecutionSnapshot CaptureManagedExecution() => executionSettings.CaptureManagedExecution();
 
         private void InvalidateExecutionSettings(string? property)
             => executionSettings.InvalidateExecutionSettings(property);
@@ -1160,7 +1147,10 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
             => executionSettings.CaptureExecutionState();
 
         public bool AcceptCstTone(long revision, (long Host, long Project)? project, (float Peak, float Output, float Knee, float Scale, float Coefficient, float Mix, int Mode)? tone)
-            => executionSettings.AcceptCstTone(revision, project, tone);
+            => executionSettings.TryAcceptCstTone(revision, project, tone, out var changed) && changed;
+
+        internal bool AcceptManagedTone(long revision, (long Host, long Project)? project, CstPreparedTone? tone, ToneMapping mapping)
+            => executionSettings.TryAcceptCstTone(revision, project, tone, out var changed, mapping) && changed;
 
         public bool RejectCstTone(long revision, string error, bool previewRejected)
             => executionSettings.RejectCstTone(revision, error, previewRejected);
@@ -1187,7 +1177,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
             => observations.UpdateRoutedColorDisplay(value, requiresStandard: false, notification);
 
         internal string EditorAxis(bool source, bool transfer) => observations.EditorAxis(source, transfer);
-        internal string? SourceIccProfileKey => observations.SourceIccProfileKey;
+        internal YMM4ColorManagementPlugin.PluginApi.IccRgbProfile? SourceIccProfile => observations.SourceIccProfile;
 
         internal string? TimelineAxisDisplayName(bool source, bool transfer, string id)
             => observations.TimelineAxisDisplayName(source, transfer, id);

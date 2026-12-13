@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <CompatibilityToneCubeDirectory>$(MSBuildThisFileDirectory)../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Luts</CompatibilityToneCubeDirectory>
-    <CompatibilityToneLutDirectory>$(MSBuildThisFileDirectory)../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/obj/$(Configuration)/CompatibilityToneLuts</CompatibilityToneLutDirectory>
+    <CompatibilityToneLutDirectory>$(MSBuildThisFileDirectory)../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/obj/$(Configuration)/CompatibilityToneLuts</CompatibilityToneLutDirectory>
     <CompatibilityToneLutPacker>$(MSBuildThisFileDirectory)ToneLutPacker/bin/$(Configuration)/net11.0/YMM4ColorManagementPlugin.ToneLutPacker.dll</CompatibilityToneLutPacker>
   </PropertyGroup>
   <ItemGroup>

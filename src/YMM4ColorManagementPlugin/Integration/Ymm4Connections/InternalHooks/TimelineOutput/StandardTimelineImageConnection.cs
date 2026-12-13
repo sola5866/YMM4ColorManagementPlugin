@@ -6,6 +6,7 @@ using Vortice;
 using Vortice.Direct2D1;
 using YMM4ColorManagementPlugin.Integration.Composition;
 using YMM4ColorManagementPlugin.Integration.Composition.Timeline;
+using YMM4ColorManagementPlugin.Integration.Sources.TimelineReads;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames.Presentation;
@@ -27,6 +28,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         internal Action<TimelineSourceAndDevices>? BeforeCaptureForTests;
 
         private sealed record CachedImage(FrameStamp Frame, ID2D1Image Image);
+        private sealed record SourceChange(SourceState State, IDisposable NativeChange);
         private sealed class SourceState
         {
             internal CachedImage? Output;
@@ -65,7 +67,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
 
                 installed = true;
                 active = this;
-                harmony.Patch(bitmap, prefix: Prefix(nameof(RenderBitmap)));
+                harmony.Patch(bitmap, prefix: Prefix(nameof(RenderBitmap)), finalizer: Prefix(nameof(EndBitmapEvaluation)));
                 harmony.Patch(output, prefix: Prefix(nameof(ReadOutput)));
                 var beginChange = Prefix(nameof(BeginSourceChange));
                 var endChange = Prefix(nameof(EndSourceChange));
@@ -107,8 +109,11 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             return true;
         }
 
-        private static bool RenderBitmap(TimelineSourceAndDevices __instance, ref RawRectF __0, ref ID2D1Bitmap1 __result)
+        private static bool RenderBitmap(TimelineSourceAndDevices __instance, ref RawRectF __0, ref ID2D1Bitmap1 __result,
+            out IDisposable? __state)
         {
+            __state = EvaluationOf(__instance).EnterStandardRead()
+                ?? throw new InvalidOperationException("The standard bitmap cannot be evaluated during a timeline change.");
             if (!TryEnterSource(__instance, out var owner, out var state))
             {
                 return true;
@@ -129,9 +134,13 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             finally { Monitor.Exit(state); }
         }
 
+        private static void EndBitmapEvaluation(IDisposable? __state) => __state?.Dispose();
+
         private static bool ReadOutput(TimelineSourceAndDevices __instance, ref ID2D1Image __result)
         {
-            if (!TryEnterSource(__instance, out var owner, out var state))
+            // 生の画像取得は親の並列 Update からも呼べる。ここでは変更を待たず標準 getter に任せる。
+            using var evaluation = EvaluationOf(__instance).TryEnterRead();
+            if (evaluation is null || !TryEnterSource(__instance, out var owner, out var state))
             {
                 return true;
             }
@@ -170,35 +179,53 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                 }
 
                 BeforeCaptureForTests?.Invoke(source);
-                return DirectXStandardBgra8Submission.CaptureWorking(host.Presenter, frame, canvas, route.Identity, route.Context, bitmap);
+                var header = frame.Info;
+                DirectXCompositeFrameAcquire? acquire = host.Presenter.IsNativeGraphFrame(header.Frame.Source, frame)
+                    ? (Action<ICompositeFrameReadScope> consume, out ICompositeFrameSubmission? submission) =>
+                        host.Presenter.TryUseNativeGraph(header.Frame.Source, header.Frame, header.Context, consume, out submission)
+                    : null;
+                return DirectXStandardBgra8Submission.CaptureWorking(host.Presenter, frame, canvas, route.Identity, route.Context, bitmap, acquire);
             }
         }
 
-        private static void BeginSourceChange(TimelineSourceAndDevices __instance, out SourceState? __state)
+        private static TimelineEvaluationGate EvaluationOf(TimelineSourceAndDevices source)
+            => TimelineEvaluationGate.For(NativeTimelineCompositionConnection.FindNativeTimeline(source) ?? source);
+
+        private static void BeginSourceChange(TimelineSourceAndDevices __instance, out SourceChange? __state)
         {
             __state = null;
-            if (!TryEnterSource(__instance, out _, out var state))
-            {
-                return;
-            }
-
+            var change = EvaluationOf(__instance).EnterChange();
             try
             {
-                state.Invalidate();
-                __state = state;
+                if (TryEnterSource(__instance, out _, out var state))
+                {
+                    try
+                    {
+                        state.Invalidate();
+                        __state = new(state, change);
+                    }
+                    catch
+                    {
+                        Monitor.Exit(state);
+                        throw;
+                    }
+                }
             }
-            catch
+            finally
             {
-                Monitor.Exit(state);
-                throw;
+                if (__state is null)
+                {
+                    change.Dispose();
+                }
             }
         }
 
-        private static void EndSourceChange(SourceState? __state)
+        private static void EndSourceChange(SourceChange? __state)
         {
             if (__state is not null)
             {
-                Monitor.Exit(__state);
+                Monitor.Exit(__state.State);
+                __state.NativeChange.Dispose();
             }
         }
 

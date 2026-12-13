@@ -1,15 +1,10 @@
-#if YMM4_CST_SHADER_GENERATOR || YMM4_CST_ADAPTER_WIRE
+#if YMM4_CST_SHADER_GENERATOR
 using YMM4ColorManagementPlugin.ColorModel.Presets;
 #else
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing;
 #endif
 
-#if YMM4_CST_ADAPTER_WIRE
-
-namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorManagement.Adapter.ColorSettings
-#else
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Color
-#endif
 {
 
     internal enum CstTransferRole
@@ -71,7 +66,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Col
 
         private static bool SupportsHlg(string gamut)
         {
-#if YMM4_CST_SHADER_GENERATOR || YMM4_CST_ADAPTER_WIRE
+#if YMM4_CST_SHADER_GENERATOR
             return SharedColorPresetCatalog.SupportsHlg(gamut);
 #else
             return CstCoefficients.Shared.Value.Gamuts.TryGetValue(gamut, out var coefficients)
@@ -82,7 +77,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Col
         internal static string? DisplayName(string id)
         {
             var definition = Gamuts.Concat(Transfers).FirstOrDefault(x => x.Id == id);
-#if YMM4_CST_SHADER_GENERATOR || YMM4_CST_ADAPTER_WIRE
+#if YMM4_CST_SHADER_GENERATOR
             return definition?.Name;
 #else
             return definition is null ? null : definition.Localized ? Localization.ColorSpaceTransformResources.Get(definition.Name) : definition.Name;

@@ -97,7 +97,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
             }
 
             var preparation = ScalarEncodingPreparation.Create(primaries, transfer, vector, parameters, requireInverse);
-            var curve = new ChannelCurvePlan(ChannelCurveKind.ScalarAst, preparation.Decode.Ast, preparation.Encode?.Ast);
+            var curve = preparation.Curve;
             var transferPlan = new TransferPlan(
                 curve, curve, curve,
                 preparation.DomainMinimum,
@@ -106,20 +106,11 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
                 preparation.RejectOutsideDomain ? ExtensionMode.Reject : ExtensionMode.ExpressionDefined,
                 hlg: preparation.Hlg);
 
-            if (transfer.SampledTransfer is { } samples)
-            {
-                if (transfer.SampleUnitNits is { } unit)
-                {
-                    samples = TransferFunction.FromDecodeSamples(samples.DecodeSamples.Select(point => point with { Linear = point.Linear * unit }));
-                }
-                transferPlan = RgbTransferPreparation.Create(samples);
-            }
-
             return new(
                 reference,
                 parameters,
                 new Lazy<string>(() => EncodingProgramIdentity.Create(reference, parameters)),
-                preparation.Encode is not null,
+                curve.HasInverse,
                 new(preparation.RgbToCanonical),
                 new(preparation.CanonicalToRgb),
                 preparation.Scale,

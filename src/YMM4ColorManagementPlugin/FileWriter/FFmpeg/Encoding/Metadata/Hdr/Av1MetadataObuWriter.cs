@@ -92,10 +92,32 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
         }
         internal static byte[] Normalize(ReadOnlySpan<byte> input, HdrMetadata metadata, bool allowFinalWithoutSize = false)
         {
-            byte[] requested = Write(metadata);
-            var desired = Read(requested).ToDictionary(x => x.MetadataType, x => SemanticPayload(requested, x));
-            var obus = Read(input, allowFinalWithoutSize);
             using var result = new MemoryStream();
+            new Normalizer(metadata).WriteTo(result, input, allowFinalWithoutSize);
+            return result.ToArray();
+        }
+
+        /// <summary>同じ出力内で量子化済みの OBU を共有し、各サンプルを直接出力へ書きます。</summary>
+        internal sealed class Normalizer
+        {
+            private readonly byte[] requested;
+            private readonly Dictionary<ulong, byte[]> desired;
+
+            internal Normalizer(HdrMetadata metadata)
+            {
+                requested = Write(metadata);
+                desired = Read(requested).ToDictionary(x => x.MetadataType, x => SemanticPayload(requested, x));
+            }
+
+            internal void WriteTo(Stream result, ReadOnlySpan<byte> input, bool allowFinalWithoutSize)
+            {
+                var obus = Read(input, allowFinalWithoutSize);
+                WriteNormalized(result, input, obus, requested, desired);
+            }
+        }
+
+        private static void WriteNormalized(Stream result, ReadOnlySpan<byte> input, List<Obu> obus, byte[] requested, Dictionary<ulong, byte[]> desired)
+        {
             bool inserted = false;
             foreach (var obu in obus)
             {
@@ -140,7 +162,6 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                 result.Write(requested);
             }
 
-            return result.ToArray();
         }
         internal static void VerifyRaw(string path, HdrMetadata metadata, CancellationToken cancellation)
         {

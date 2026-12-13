@@ -7,11 +7,7 @@ namespace YMM4ColorManagementPlugin.Preview.Planning.Routes
     internal static class PreviewDisplayRoutePlanner
     {
         internal static PreviewDisplayRouteDecision Resolve(WindowsDisplayObservation observation)
-            => Resolve(observation.Snapshot, observation.MonitorProfile, observation.NumberFormat, observation.ManagedRoute) with
-            {
-                Planner = observation.Planner,
-                PlanObservation = observation.PlanObservation
-            };
+            => Resolve(observation.Snapshot, observation.MonitorProfile, observation.NumberFormat);
 
         internal static PreviewDisplayRouteDecision Resolve(
             PreviewDisplaySnapshot snapshot,
@@ -21,20 +17,13 @@ namespace YMM4ColorManagementPlugin.Preview.Planning.Routes
         private static PreviewDisplayRouteDecision Resolve(
             PreviewDisplaySnapshot snapshot,
             MonitorColorProfileDescriptor? monitorProfile,
-            IFormatProvider numberFormat, string? integratedRoute = null)
+            IFormatProvider numberFormat)
         {
-            var route = integratedRoute switch
+            var route = snapshot.ActiveMode switch
             {
-                "sdr-icc" => PreviewDisplayRouteKind.MonitorIccSdrIcc,
-                "sdr-acm-scrgb" => PreviewDisplayRouteKind.SdrAcmScRgb,
-                "hdr-scrgb" => PreviewDisplayRouteKind.HdrScRgb,
-                null => snapshot.ActiveMode switch
-                {
-                    PreviewDisplayModeKind.MonitorIccSdr => PreviewDisplayRouteKind.MonitorIccSdrIcc,
-                    PreviewDisplayModeKind.SdrAcm => PreviewDisplayRouteKind.SdrAcmScRgb,
-                    PreviewDisplayModeKind.Hdr => PreviewDisplayRouteKind.HdrScRgb,
-                    _ => PreviewDisplayRouteKind.Unavailable,
-                },
+                PreviewDisplayModeKind.MonitorIccSdr => PreviewDisplayRouteKind.MonitorIccSdrIcc,
+                PreviewDisplayModeKind.SdrAcm => PreviewDisplayRouteKind.SdrAcmScRgb,
+                PreviewDisplayModeKind.Hdr => PreviewDisplayRouteKind.HdrScRgb,
                 _ => PreviewDisplayRouteKind.Unavailable,
             };
             var fp16 = route is PreviewDisplayRouteKind.SdrAcmScRgb

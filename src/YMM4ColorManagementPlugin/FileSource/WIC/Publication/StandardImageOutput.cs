@@ -1,4 +1,3 @@
-using YMM4ColorManagementPlugin.FileSource.WIC.Decoding;
 using System.Diagnostics;
 using SharpGen.Runtime;
 using Vortice.Direct2D1;
@@ -22,11 +21,13 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Publication
         internal static TimeSpan CompletionTimeoutForTests = TimeSpan.FromSeconds(10);
         internal static ID2D1Bitmap? Create(IGraphicsDevicesAndContext devices, string path, InputMemoryHost? capacityHost = null)
         {
-            using var reader = new OriginalImageReader();
+            var host = capacityHost ?? new InputMemoryHost();
+            using var reader = new WicImageReader();
             OriginalImagePixels original;
             try
             {
-                original = (OriginalImagePixels)reader.Acquire(path, CancellationToken.None, null);
+                using var lease = reader.AcquireFile(path, budget: host.CpuMemory);
+                original = lease.AcquireOriginal();
             }
             catch (System.IO.FileNotFoundException) { return null; }
             catch (System.IO.DirectoryNotFoundException) { return null; }
@@ -44,7 +45,6 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Publication
                 var work = new Direct2DOriginalImageConversion();
                 ID2D1Bitmap? bitmap = null;
                 var failures = new List<Exception>();
-                var host = capacityHost ?? new InputMemoryHost();
                 var bytes = checked((long)original.Width * original.Height * 16);
                 var icc = !original.Icc.IsEmpty;
                 var unknown = false;

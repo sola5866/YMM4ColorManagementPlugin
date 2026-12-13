@@ -12,6 +12,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         bool InvokeOriginal => true; void Complete(); void Fault(Exception error);
     }
 
+    internal sealed class NativeVideoOutputBorrowedException() : InvalidOperationException("Video graph is still borrowed.");
+
     /// <summary>標準 VideoSource とキャッシュの Update の CPU スコープ、および Dispose 通知を扱います。
     /// 導入時に固定したコールバックは、後続の中核には接続できません。</summary>
     internal sealed class VideoSourceUpdateConnection : IDisposable
@@ -125,7 +127,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             body.Emit(OpCodes.Callvirt, endType.GetMethod("Invoke")!);
             body.Emit(OpCodes.Ret);
             var created = type.CreateType()!;
-            created.GetField("Run")!.SetValue(null, new Func<object?, bool>(state => (state as Invocation)?.Scope?.InvokeOriginal != false));
+            created.GetField("Run")!.SetValue(null, new Func<object?, bool>(state => state is not Invocation invocation
+                || !invocation.RejectDispose && invocation.Scope?.InvokeOriginal != false));
             created.GetField("Video")!.SetValue(null, new Func<object, object, object?>((native, arg) => Begin(id, native, arg, false)));
             created.GetField("Cached")!.SetValue(null, new Func<object, object, object?>((native, arg) => Begin(id, native, arg, false)));
             created.GetField("Dispose")!.SetValue(null, new Func<object, object, object?>((native, arg) => Begin(id, native, arg, true)));
@@ -135,6 +138,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         private sealed class Invocation(VideoSourceUpdateConnection owner, bool dispose)
         {
             internal readonly VideoSourceUpdateConnection Owner = owner; internal readonly bool Dispose = dispose; internal readonly int Thread = Environment.CurrentManagedThreadId; internal INativeVideoUpdateScope? Scope; internal Exception? ObserverFailure; internal bool Closed;
+            internal bool RejectDispose;
         }
         private static Invocation? Begin(long id, object native, object argument, bool dispose)
         {
@@ -187,6 +191,12 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                         ObjectDisposedException.ThrowIf(owner.closing, owner);
                     }
                 }
+                return state;
+            }
+            catch (NativeVideoOutputBorrowedException error) when (dispose)
+            {
+                state.RejectDispose = true;
+                state.ObserverFailure = error;
                 return state;
             }
             catch (Exception error)

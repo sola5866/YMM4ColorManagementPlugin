@@ -7,6 +7,13 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
     internal sealed partial class FrameStateOwner
     {
         internal bool TryBeginRead(FrameSourceHandle handle, FrameStamp frame, ExecutionContextStamp context, out FrameSourceRead? read, bool allowUnavailable = false)
+            => TryBeginReadCore(handle, frame, context, out read, allowUnavailable);
+
+        internal bool TryBeginCompletedItemImport(FrameItemUpdateBatch batch, FrameSourceHandle handle, FrameExecutionToken token, out FrameSourceRead? read)
+            => TryBeginReadCore(handle, token.Frame, token.Context, out read, allowUnavailable: false, batch, token);
+
+        private bool TryBeginReadCore(FrameSourceHandle handle, FrameStamp frame, ExecutionContextStamp context, out FrameSourceRead? read,
+            bool allowUnavailable, FrameItemUpdateBatch? batch = null, FrameExecutionToken? itemToken = null)
         {
             read = null;
             Holder holder;
@@ -22,17 +29,25 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                 holder = Require(handle);
                 if (holder.Updating || holder.InFlight != 0 || holder.Readers.Any(value => value.Thread == Environment.CurrentManagedThreadId)
                     || holder.CurrentSet is not { IsPublished: true } set || holder.SetToken is not { } token
-                    || token.Frame != frame || token.Context != context || token.IsFaulted || token.RetirementSucceeded is false)
+                    || token.Frame != frame || token.Context != context || token.IsFaulted || token.RetirementSucceeded is false
+                    || batch is not null && (!ReferenceEquals(itemToken, token) || !CanImportCompletedItem(batch, holder, token)))
                 {
                     return false;
                 }
 
-                reserved = new(this, handle, set, token);
+                reserved = new(this, handle, set, token, readTicketsOnDemand: batch is not null);
+                // 後発の読取りが始まった時点で、先の描画完了点は退役には使えない。
+                holder.DrawCompletion = null;
+                holder.GraphDrawRead = holder.Readers.Count == 0 ? reserved : null;
                 holder.Readers.Add(reserved);
             }
             try
             {
-                reserved.Set.AcquireReadTickets(frame, context, reserved.OwnedTickets.Add);
+                // 並列ワーカーの合流では、実際に親へ渡す FP32 出力にだけ、借用時に許可を発行する。
+                if (batch is null)
+                {
+                    reserved.Set.AcquireReadTickets(frame, context, reserved.OwnedTickets.Add);
+                }
                 lock (gate)
                 {
                     reserved.Ready = true;
@@ -104,6 +119,11 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                     return;
                 }
 
+                if (ReferenceEquals(holder.GraphDrawRead, read))
+                {
+                    holder.GraphDrawRead = null;
+                }
+
                 read.Ended = true;
             }
             var errors = new List<Exception>();
@@ -162,7 +182,8 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
 
     /// <summary>取得したスレッドが行う一回の CPU 読取りです。すべての論理チケットが閉じるまでソースの保持元に残ります。
     /// ネイティブ参照の保持と GPU 完了の確認は、後続の描画側の利用者が担当します。</summary>
-    internal sealed class FrameSourceRead(FrameStateOwner owner, FrameSourceHandle source, PreparedTransformFrameSet set, FrameExecutionToken token) : IDisposable, IFrameDrawReadAuthority
+    internal sealed class FrameSourceRead(FrameStateOwner owner, FrameSourceHandle source, PreparedTransformFrameSet set, FrameExecutionToken token,
+        bool readTicketsOnDemand = false) : IDisposable, IFrameDrawReadAuthority
     {
         internal FrameStateOwner Owner { get; } = owner;
         internal FrameSourceHandle Source { get; } = source;
@@ -182,21 +203,16 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
             }
 
             var output = Set.BorrowPublished(use, exactHeader) ?? throw new InvalidOperationException("Published input is outside the exact source set.");
-            var matches = OwnedTickets.Where(owner.IsReadTicketOpen).ToArray();
-            if (matches.Length != 1)
-            {
-                throw new InvalidOperationException("Published input has no unique owned read ticket.");
-            }
-
+            var ticket = RequirePublishedInputTicket(owner);
             var retained = RetainedSharedFrameInput.Acquire(output, exactHeader, use);
             try
             {
-                if (!owner.IsReadTicketOpen(matches[0]) || !CanCommitNative)
+                if (!owner.IsReadTicketOpen(ticket) || !CanCommitNative)
                 {
                     throw new InvalidOperationException("Published input changed during retention.");
                 }
 
-                borrowedTicket = matches[0];
+                borrowedTicket = ticket;
                 return retained;
             }
             catch (Exception primary)
@@ -208,6 +224,48 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                 catch (Exception cleanup) { throw new AggregateException(primary, cleanup); }
                 throw;
             }
+        }
+        private IFrameReadTicket RequirePublishedInputTicket(IFrameUseOwner use)
+        {
+            IFrameReadTicket? ticket = null;
+            foreach (var owned in OwnedTickets)
+            {
+                if (!use.IsReadTicketOpen(owned))
+                {
+                    continue;
+                }
+
+                if (ticket is not null)
+                {
+                    throw new InvalidOperationException("Published input has more than one owned read ticket.");
+                }
+
+                ticket = owned;
+            }
+
+            if (ticket is null && readTicketsOnDemand)
+            {
+                bool accepted;
+                try
+                {
+                    accepted = use.TryBeginRead(Token.Frame, Token.Context, out ticket);
+                }
+                finally
+                {
+                    // 照合で拒否した場合も、発行済みの許可は読み取りスコープが返却する。
+                    if (ticket is not null)
+                    {
+                        OwnedTickets.Add(ticket);
+                    }
+                }
+
+                if (!accepted || ticket is null || ticket.Frame != Token.Frame || ticket.Context != Token.Context || !use.IsReadTicketOpen(ticket))
+                {
+                    throw new InvalidOperationException("Item output did not issue its exact read ticket.");
+                }
+            }
+
+            return ticket ?? throw new InvalidOperationException("Published input has no owned read ticket.");
         }
         FrameStamp IFrameNativeReadAuthority.Frame => Token.Frame;
         ExecutionContextStamp IFrameNativeReadAuthority.Context => Token.Context;

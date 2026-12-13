@@ -90,6 +90,9 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
 
             using var frame = decoder.GetFrame(0);
             frame.GetSize(out var width, out var height);
+            frame.GetResolution(out var dpiX, out var dpiY);
+            PluginApi.ColorDpi? dpi = (float)dpiX > 0 && (float)dpiY > 0 && float.IsFinite((float)dpiX) && float.IsFinite((float)dpiY)
+                ? new((float)dpiX, (float)dpiY) : null;
             var count = checked((long)width * height);
             if (width < 1 || height < 1 || count > Array.MaxLength / 4 || (long)width * 8 > int.MaxValue)
             {
@@ -141,6 +144,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
                 return new(width, height, device, new(storage.Container, default,
                     profile, "native CMYK integer components; no RGB storage conversion", sourceFormat, depth, alpha, acquisitionId)
                 {
+                    Dpi = dpi,
                     ColorModel = ImageDeviceColorModel.Cmyk,
                     Declarations = declarations
                 }, separateAlpha: separate);
@@ -162,6 +166,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
                 acquisitionId)
             {
                 Declarations = declarations,
+                Dpi = dpi,
                 OriginalIndexDepth = storage.OriginalIndexDepth > 0 ? storage.OriginalIndexDepth : indexed,
                 OriginalGray = storage.OriginalGray || sourceFormat == PixelFormat.Format8bppGray || sourceFormat == PixelFormat.Format16bppGray
             });

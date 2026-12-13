@@ -4,33 +4,36 @@ using Vortice.Direct2D1;
 using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Plugin;
 using YukkuriMovieMaker.Plugin.FileSource;
-using YMM4ColorManagementPlugin.FileSource.WIC.Connection;
+using YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic;
+using YMM4ColorManagementPlugin.FileSource.WIC.Execution.Memory;
+using YMM4ColorManagementPlugin.FileSource.WIC.Publication;
+using YMM4ColorManagementPlugin.PluginApi.FileSource;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 using YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts;
 
 namespace YMM4ColorManagementPlugin.FileSource.WIC
 {
     [PluginOrder(int.MaxValue)]
-    public sealed class WICImageFileSourcePlugin : IImageFileSourcePlugin, ILocalizePlugin
+    public sealed class WICImageFileSourcePlugin : IStandardWicOriginalImageSource, ILocalizePlugin
     {
         public static string DisplayName => FileSourceResources.PluginName;
         public string Name => DisplayName;
         public void SetCulture(CultureInfo cultureInfo)
         {
             FileSourceResources.Culture = cultureInfo ?? throw new ArgumentNullException(nameof(cultureInfo));
-            ImageInputConnection.Prepare();
         }
 
         public ID2D1Bitmap? CreateBitmap(IGraphicsDevicesAndContext devices, string filePath)
         {
             ArgumentNullException.ThrowIfNull(devices);
-            if (!Decoding.Wic.OriginalImageMetadataReader.IsSupportedFile(filePath))
+            if (!OriginalImageMetadataReader.IsSupportedFile(filePath))
             {
                 return null;
             }
 
             try
             {
-                return ImageInputConnection.Create(this, devices, filePath);
+                return StandardImageOutput.Create(devices, filePath);
             }
             catch (Exception error) when (WicImageReadFailure.IsUnavailableFile(error) ||
                 WicImageReadFailure.RequiresStandardWic(error))
@@ -39,8 +42,31 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC
             }
         }
 
-        // 画像入力の接続を閉じると新規取得を止める。取得済みの原画は、それぞれの借用が返るまで有効。
-        public string OriginalImageReaderContract => "ymm4-wic-original-acquisition-v2";
-        public object CreateOriginalImageReader() => new Decoding.OriginalImageReader(ImageInputConnection.Plan);
+        public bool TryAcquireOriginalImage(OriginalImageReadRequest request, out IOriginalImageLease? image)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            image = null;
+            request.Cancellation.ThrowIfCancellationRequested();
+            if (!OriginalImageMetadataReader.IsSupportedFile(request.FilePath))
+            {
+                return false;
+            }
+
+            try
+            {
+                using var reader = new WicImageReader();
+                using var lease = reader.AcquireFile(request.FilePath, request.Cancellation, new InputMemoryHost().CpuMemory);
+                image = lease.TransferOriginal(request);
+                return true;
+            }
+            catch (Exception error) when (WicImageReadFailure.IsUnavailableFile(error))
+            {
+                return false;
+            }
+            catch (Exception error) when (WicImageReadFailure.RequiresStandardWic(error))
+            {
+                throw new OriginalImageRequiresStandardDecoderException(error.Message, error);
+            }
+        }
     }
 }

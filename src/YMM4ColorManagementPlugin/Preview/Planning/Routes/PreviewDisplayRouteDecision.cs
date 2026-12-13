@@ -13,14 +13,6 @@ namespace YMM4ColorManagementPlugin.Preview.Planning.Routes
         string Generation,
         string Reason)
     {
-        internal ManagedPreviewPlanner? Planner
-        {
-            get; init;
-        }
-        internal object? PlanObservation
-        {
-            get; init;
-        }
         internal bool IsAvailable => Route != PreviewDisplayRouteKind.Unavailable;
     }
 }

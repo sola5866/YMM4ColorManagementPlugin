@@ -11,13 +11,12 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Export.Negotiation
         internal static ProjectColorContext CreateProjectColorContext(ProjectColorOperationSnapshot operation)
         {
             ArgumentNullException.ThrowIfNull(operation);
-            operation.RequireExportSettings();
             var project = operation.ProjectOwner ?? throw new ArgumentException("A store-issued Project operation is required.");
             return EffectProcessingProjection.GetFrameColorContext(operation.GetEffectColor(project))
                 ?? throw new InvalidOperationException("The writer's frozen project output color is unavailable.");
         }
         internal static VideoFileWriterColorContext CreateContext(ProjectColorOperationSnapshot operation, string token,
-            int width, int height, IResourceMemoryHost? resourceMemory = null)
-            => new(token, CreateProjectColorContext(operation), width, height, resourceMemory);
+            int width, int height)
+            => new(token, CreateProjectColorContext(operation), width, height);
     }
 }

@@ -32,10 +32,10 @@
     <value>AAC追記: -aac_coder twoloop|fast、-cutoff Hz。MP4追記: -movflags +faststart。コマンドのみ: -c:a aac|libopus|flac|pcm_s16le|pcm_s24le|pcm_f32le、-b:a、-ac 1|2、--cm-audio-hz、--cm-audio-rate abr|vbr|cvbr|cbr、--cm-audio-format s16|s24|f32、--cm-audio-compression、--cm-audio-dither auto|none|tpdf、-f mp4|matroska、-an。ファイル形式は映像側と一致させてください。</value>
   </data>
   <data name="AudioCommandPreview" xml:space="preserve">
-    <value>音声コマンドのプレビュー</value>
+    <value>別プロセスで実行するFFmpegの音声引数</value>
   </data>
   <data name="AudioCommandPreviewHelp" xml:space="preserve">
-    <value>音声のエンコードと最終ファイル形式に使用する出力引数です。入力ファイル、内部の結合・同期処理は省略しています。</value>
+    <value>別プロセスのFFmpegに渡す音声と最終ファイル形式の出力引数です。入力ファイル、内部の結合・同期処理は省略しています。</value>
   </data>
   <data name="AudioRateControl" xml:space="preserve">
     <value>音声の制御方法</value>
@@ -507,7 +507,7 @@
     <value>HEVC Main10</value>
   </data>
   <data name="Preview" xml:space="preserve">
-    <value>プレビュー</value>
+    <value>FFmpegプロセスの引数</value>
   </data>
   <data name="PreviousValidPreviewNotice" xml:space="preserve">
     <value>
@@ -667,10 +667,10 @@
     <value>GUI追記: -x265-params（GOP・Bフレームの上書き不可）、-movflags。コマンドのみ: -c:v、-pix_fmt、-color_range、-s、-r、-crf／-cq／-global_quality／--cm-qp、--cm-rate-control crf|icq|cq|cqp|abr|vbr|cbr、-b:v、-maxrate、-bufsize（bit）、-g、-bf、--cm-speed。Writer専用: --cm-color-space project|sdr-bt709|sdr-bt2020|srgb|hdr-bt2100-pq|hdr-bt2100-hlg、--cm-reference-white、--cm-target-peak、--cm-tone clip|auto、--cm-gamut clip、--cm-mastering Rx,Ry,Gx,Gy,Bx,By,Wx,Wy,minNits,maxNits、--cm-max-cll MaxCLL,MaxFALL。映像なし: -vn。省略値は既定値、寸法・FPS・カラースペースはプロジェクトに合わせます。</value>
   </data>
   <data name="VideoCommandPreview" xml:space="preserve">
-    <value>映像コマンドのプレビュー</value>
+    <value>別プロセスで実行するFFmpegの映像引数</value>
   </data>
   <data name="VideoCommandPreviewHelp" xml:space="preserve">
-    <value>映像のエンコードに使用する出力引数です。内部の中間ファイルはMP4です。最終ファイル形式は音声側のプレビューにも表示します。</value>
+    <value>FFmpegを別プロセスで実行する場合の映像出力引数です。中間ファイルはMP4です。最終ファイル形式は音声側にも表示します。</value>
   </data>
   <data name="VideoSettings" xml:space="preserve">
     <value>映像設定</value>
@@ -698,4 +698,13 @@
   <data name="ErrorOutputDimensionsOutOfRange" xml:space="preserve"><value>解像度の各辺は1～16384ピクセルで指定してください。</value></data>
   <data name="FrameRateValue" xml:space="preserve"><value>{0} fps</value></data>
   <data name="WriterConnectionNotReady" xml:space="preserve"><value>カラーマネジメント対応の書き出し機能に接続できていません。</value></data>
+  <data name="GpuEncodingHint" xml:space="preserve">
+    <value>設定と環境が対応している場合は、GPU上で映像を直接エンコードします。</value>
+  </data>
+  <data name="HardwareEncoderOpenFailed" xml:space="preserve">
+    <value>{0} を開始できませんでした。映像設定と、対応するGPUとドライバーがあるかを確認してください。選択中のFFmpegで使える場合は、ソフトウェア方式も選べます。</value>
+  </data>
+  <data name="VideoEncoderMissing" xml:space="preserve">
+    <value>選択中のFFmpegに {0} が含まれていません。このエンコーダーを含むFFmpegか、別のエンコード方式を選んでください。</value>
+  </data>
 </root>

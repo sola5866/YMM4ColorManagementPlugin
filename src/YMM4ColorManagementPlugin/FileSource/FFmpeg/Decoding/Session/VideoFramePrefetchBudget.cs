@@ -27,7 +27,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
                 required++;
             }
 
-            return new ReturnOnce(() => { lock (Gate) { required--; } });
+            return new RequiredWork();
         }
 
         internal static Reservation? TryBeginSpeculation()
@@ -42,6 +42,22 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
                 speculative++;
             }
             return new Reservation(() => { lock (Gate) { speculative--; } });
+        }
+
+        private sealed class RequiredWork : IDisposable
+        {
+            private bool disposed;
+            public void Dispose()
+            {
+                lock (Gate)
+                {
+                    if (!disposed)
+                    {
+                        disposed = true;
+                        required--;
+                    }
+                }
+            }
         }
 
         internal sealed class Account
@@ -121,12 +137,16 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
 
         internal static IDisposable? RetainForPending(Reservation? memory, Reservation? admission)
         {
-            if (memory is null || admission is null)
+            if (memory is null)
             {
                 return null;
             }
 
             var heldMemory = memory.Retain();
+            if (admission is null)
+            {
+                return heldMemory;
+            }
             var heldAdmission = admission.Retain();
             return new ReturnOnce(() => { try { heldMemory.Dispose(); } finally { heldAdmission.Dispose(); } });
         }

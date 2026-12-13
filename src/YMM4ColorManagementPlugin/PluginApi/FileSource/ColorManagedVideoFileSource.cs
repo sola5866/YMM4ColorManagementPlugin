@@ -39,7 +39,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.FileSource
             => PrefetchFrameIndex(position, cancellation);
     }
 
-    internal sealed record VideoColorAxis<T>(T Frame, T Codec, T Effective, SourceColorAxisProvenance Provenance)
+    public sealed record VideoColorAxis<T>(T Frame, T Codec, T Effective, SourceColorAxisProvenance Provenance)
         where T : struct, Enum
     {
         public bool Conflict => !EqualityComparer<T>.Default.Equals(Frame, default)
@@ -47,14 +47,14 @@ namespace YMM4ColorManagementPlugin.PluginApi.FileSource
             && !EqualityComparer<T>.Default.Equals(Frame, Codec);
     }
 
-    internal sealed record VideoSourceColorInfo(string StorageId, int BitDepth,
+    public sealed record VideoSourceColorInfo(string StorageId, int BitDepth,
         VideoColorAxis<ColorPrimaries> Primaries, VideoColorAxis<ColorTransfer> Transfer,
         VideoColorAxis<ColorMatrix> Matrix, VideoColorAxis<ColorRange> Range,
         double? MaxCllNits = null, double? MasteringDisplayPeakNits = null);
 
-    internal sealed record VideoFrameTiming(long SourceTimestamp, TimeSpan PresentationTime, TimeSpan Duration);
+    public sealed record VideoFrameTiming(long SourceTimestamp, TimeSpan PresentationTime, TimeSpan Duration);
 
-    internal sealed record VideoFrameGeometry(int CodedWidth, int CodedHeight, Matrix3x2 Transform)
+    public sealed record VideoFrameGeometry(int CodedWidth, int CodedHeight, Matrix3x2 Transform)
     {
         internal bool IsValid => CodedWidth > 0 && CodedHeight > 0
             && float.IsFinite(Transform.M11) && float.IsFinite(Transform.M12)
@@ -113,7 +113,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.FileSource
                     || info.Frame != context.Frame || info.Binding != context.Binding || info.Context != context.Context
                     || info.Stage != FrameStage.SourceRgb
                     || info.PixelFormat != PixelFormat.Rgba32Float || info.Precision != DrawPrecision.Float32
-                    || info.SurfaceFormat != SurfaceFormat.R32G32B32A32Float || info.Transport != ImageTransport.MaterializedSurface
+                    || info.SurfaceFormat != SurfaceFormat.R32G32B32A32Float || info.Transport != FrameStorageKind.MaterializedSurface
                     || !info.IsPremultiplied || info.ColorOrNull is null
                     || !VideoSourceColorValidation.TryValidate(sourceColor, context.Resolution.Request, out _)
                     || !context.ValidateColor(info, sourceColor))

@@ -1,8 +1,9 @@
+using YMM4ColorManagementPlugin.PluginApi;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
+using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEditors.Observations;
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing;
-using YMM4ColorManagementPlugin.Integration.Ymm4Connections.Features;
 using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Player.Video;
-using YukkuriMovieMaker.Plugin.Effects;
 
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Connection
 {
@@ -14,18 +15,18 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Connection
             var standard = new ColorSpaceTransformStandardProcessor(effect, devices);
             try
             {
-                var feature = managedConnection.Current;
-                if (feature.Status is "pending" or "blocked")
-                {
-                    throw new InvalidOperationException(feature.Reason ?? "Color management effect processing is not available yet.");
-                }
-
-                if (feature.Status != "ready")
+                var status = ColorManagement.TryGetHost().Status;
+                if (status is ColorStatus.Unavailable or ColorStatus.Unsupported)
                 {
                     standard.ActivateStandard();
                 }
+                else if (status != ColorStatus.Success)
+                {
+                    throw new InvalidOperationException($"Color management effect processing is not available ({status}).");
+                }
 
-                return standard;
+                return new ColorSpaceTransformVideoEffectProcessor(CstManagedState.For(effect), devices, standard,
+                    managed: status == ColorStatus.Success);
             }
             catch
             {
@@ -33,12 +34,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Connection
                 throw;
             }
         }
-
-        private static readonly OptionalColorManagementFeature<
-            Func<IVideoEffect, IGraphicsDevicesAndContext, IVideoEffectProcessor, IVideoEffectProcessor?>> managedConnection =
-            new("video-effect", 1, "ymm4");
-
-        internal static void PrepareConnection() => managedConnection.Prepare();
 
         internal static bool AssumeManagedEditorForTests
         {
@@ -52,8 +47,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Connection
                 return;
             }
 
-            var feature = managedConnection.Current;
-            if (feature.Status is "unavailable" or "unsupported")
+            if (ColorManagement.TryGetHost().Status is ColorStatus.Unavailable or ColorStatus.Unsupported)
             {
                 effect.ActivateStandardObservation();
             }

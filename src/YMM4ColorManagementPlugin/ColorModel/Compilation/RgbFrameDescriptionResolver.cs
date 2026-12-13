@@ -73,7 +73,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
 
             var reference = encoding.Definition ?? SharedColorPresetCatalog.GetBuiltIn().GetDocument("bt2020-d65-linear").Reference(DefinitionScope.Catalog);
             var root = TypedColorDefinition.Read(snapshot.Resolve(reference));
-            // テーブルの出力は相対白として扱う。式による伝達関数は定義から単位を読む。
+            // テーブルの出力は相対白として扱う。伝達関数は定義から単位を読む。
             var unit = ColorLinearUnit.RelativeWhite;
             double? sceneUnit = null;
             TransferDefinition? transfer = null;
@@ -143,9 +143,8 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
                 pixels.ReferenceWhite, pixels.NominalPeak, pixels.Alpha, requireInverse);
             return pixels == expected.Pixels && semantics == expected.Semantics;
         }
-        private static bool Identity(ChannelCurvePlan curve) => curve.Kind == ChannelCurveKind.Identity ||
-            curve.Kind == ChannelCurveKind.ScalarAst && curve.DecodeAst?.Op == "x" ||
-            curve.Kind == ChannelCurveKind.Gamma && curve.Gamma == 1 ||
-            curve.Kind == ChannelCurveKind.Parametric && curve.ParametricType == 0 && curve.Parameters[0] == 1;
+        private static bool Identity(ChannelCurvePlan curve) =>
+            curve.Kind == ChannelCurveKind.Identity ||
+            curve.Kind == ChannelCurveKind.BuiltIn && curve.Function == TransferFunctionKind.Linear && curve.LinearUnitNits is null;
     }
 }

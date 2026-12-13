@@ -4,6 +4,8 @@
 
 - **YMM4 4.58.0.0** に対応しています。
 
+［カラーマネジメントFFmpeg出力］は既定で YMM4 の FFmpeg を使います。プラグインに FFmpeg 本体や GPU ドライバーは含まれません。ハードウェアエンコードを使う場合は、選ぶ方式に対応した GPU とドライバー、対応するエンコーダーを含む FFmpeg が必要です。
+
 ## 1. プラグインをインストールする
 
 次のいずれかの方法で `YMM4ColorManagementPlugin.ymme` をインストールします（詳しくは [YMM4 公式のプラグイン導入手順](https://manjubox.net/ymm4/faq/plugin/how_to_use/) も参照してください）。
@@ -38,6 +40,18 @@
 
 > [!NOTE]
 > 対応していない形式のファイルを開いた場合は、優先度一覧の次にあるプラグインへ自動的に引き継がれます。
+
+## FFmpeg 出力だけを単体で使う場合
+
+YMM4 標準の映像や音声だけを書き出す場合は、**同じパッケージから次の 3 ファイル**を取り出し、空の `user/plugin/YMM4ColorManagementPlugin/` に配置して YMM4 を起動してください。読み込みプラグインの優先度設定は不要です。
+
+- `YMM4ColorManagementPlugin.FileWriter.FFmpeg.dll`
+- `YMM4ColorManagementPlugin.PluginApi.dll`
+- `YMM4ColorManagementPlugin.Rendering.DirectX.dll`
+
+更新するときも 3 ファイルを一緒に入れ替えてください。
+
+単体では YMM4 標準の 8bit 映像（BGRA）を BT.709 SDR として受け取ります。シーンの出力色を引き継ぐ場合や、[NVENC で GPU 上の映像を直接渡す機能](export.md#nvenc-で-gpu-から映像を直接渡す条件)を使う場合は、プラグイン一式をインストールしてください。
 
 ## 関連ドキュメント
 

@@ -13,10 +13,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Plans
         double ReferenceWhiteNits,
         double TargetPeakNits,
         WriterColorTransformPlan ColorTransform,
-        WriterOutputMappingPlan Mapping,
         bool RequiresResize,
-        ResolvedOutputLayout Layout,
-        string ColorTransformIdentity)
+        ResolvedOutputLayout Layout)
     {
         internal static ResolvedOutputImagePlan Resolve(ResolvedEncodingPlan plan, WriterColorTransformPlan transform)
         {
@@ -38,10 +36,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Plans
                 transform.White,
                 transform.Peak,
                 transform,
-                WriterOutputMappingPlan.Resolve(transform),
                 plan.Media.Width != plan.Layout.Width || plan.Media.Height != plan.Layout.Height,
-                ResolvedOutputLayout.Resolve(plan),
-                transform.Identity);
+                ResolvedOutputLayout.Resolve(plan));
         }
     }
 }

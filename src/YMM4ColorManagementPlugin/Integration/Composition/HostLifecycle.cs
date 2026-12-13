@@ -1,3 +1,6 @@
+using System.IO;
+using System.Security.Cryptography;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 using YMM4ColorManagementPlugin.Integration.Localization;
 using YMM4ColorManagementPlugin.Integration.Settings;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.HostLifecycle;
@@ -69,6 +72,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
             }
             try
             {
+                CheckSdkCopies();
                 var availability = FeatureAvailabilityForTests;
                 product = new(NewProjectColorSettings.Default,
                     fileReadsEnabled: availability?.FileReadsEnabled ?? true,
@@ -76,7 +80,6 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
                 terminal = new(BeginTerminal, () => product?.Host.BeginVideoInputTerminal() ?? Task.CompletedTask);
                 terminal.Install();
                 product.Publish();
-                product.InstallInputStartup();
                 lock (gate)
                 {
                     state = State.Active;
@@ -103,6 +106,43 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
                 }
             }
         }
+
+        // YMM4 が同名 DLL を同じ Assembly に解決すると、ロード一覧には別世代のコピーが現れない。
+        // フックを登録する前に SDK の重複分だけ内容を照合する。
+        private static void CheckSdkCopies()
+        {
+            var root = YukkuriMovieMaker.Commons.AppDirectories.PluginDirectory;
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+
+            foreach (var sdk in new[] { typeof(ColorStatus).Assembly, typeof(IColorManagementHost).Assembly })
+            {
+                var loaded = sdk.Location;
+                byte[]? expected = null;
+                foreach (var path in Directory.EnumerateFiles(root, Path.GetFileName(loaded), SearchOption.AllDirectories))
+                {
+                    if (string.Equals(path, loaded, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    expected ??= Hash(loaded);
+                    if (!Hash(path).AsSpan().SequenceEqual(expected))
+                    {
+                        throw new InvalidOperationException($"Conflicting color management SDK copies: {loaded} / {path}");
+                    }
+                }
+            }
+
+            static byte[] Hash(string path)
+            {
+                using var stream = File.OpenRead(path);
+                return SHA256.HashData(stream);
+            }
+        }
+
         internal ColorStatus GetConnectionStatus(Func<HostProductComposition, bool>? isAvailable = null)
         {
             lock (gate)
@@ -131,47 +171,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition
             }
         }
 
-        internal (string Status, int Version, string? Transport, object? Endpoint, string? Reason)
-            ResolveFeature(string featureId, Func<HostProductComposition,
-                (string Status, int Version, string? Transport, object? Endpoint, string? Reason)> resolve)
-        {
-            lock (gate)
-            {
-                if (!ReferenceEquals(owner, this))
-                {
-                    return ("blocked", 0, null, null, "host-owner-mismatch");
-                }
-
-                if (state == State.Initializing)
-                {
-                    return ("pending", 0, null, null, "host-initializing");
-                }
-
-                if (state == State.Unavailable)
-                {
-                    if (startupCleanup is { IsCompletedSuccessfully: true })
-                    {
-                        return ("unavailable", 0, null, null, "host-initialization-failed");
-                    }
-
-                    if (startupCleanup is { IsCompleted: false })
-                    {
-                        return ("pending", 0, null, startupCleanup, "host-cleanup-pending");
-                    }
-
-                    return ("blocked", 0, null, null, "host-cleanup-unproven");
-                }
-                if (product is not { } active || !AllowsActiveFeature(active,
-                    allowsAdmittedExport: featureId is "image-input" or "video-input" or "file-rgb-read" or "video-effect" or "color-transform"))
-                {
-                    return ("blocked", 0, null, null, "host-admission-closed");
-                }
-
-                return resolve(active);
-            }
-        }
-
-        private bool AllowsActiveFeature(HostProductComposition current, bool allowsAdmittedExport)
+        private static bool AllowsActiveFeature(HostProductComposition current, bool allowsAdmittedExport)
             => state == State.Active && current.Host.FeatureAdmissionOpen ||
                 allowsAdmittedExport && (state is State.Active or State.Terminal) && current.Host.Exports.HasAdmittedOperation;
 

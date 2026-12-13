@@ -1,7 +1,7 @@
 <Project>
   <Import Project="../tools/build/embedded-dependencies/EmbeddedDependencies.targets"
-          Condition="'$(EmbedPluginDependencies)' == 'true' and '$(BuildingEmbeddedAdapterReference)' != 'true' and !$(MSBuildProjectName.EndsWith('_wpftmp'))" />
-  <!-- 配布用の DLL と埋め込みアダプターに、ビルド先の PDB パスや Git のコミット ID を記録しない。 -->
+          Condition="'$(EmbedPluginDependencies)' == 'true' and !$(MSBuildProjectName.EndsWith('_wpftmp'))" />
+  <!-- 配布用の DLL に、ビルド先の PDB パスや Git のコミット ID を記録しない。 -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
@@ -13,7 +13,7 @@
   </PropertyGroup>
   <!-- プラグインと同じ出力先の SDK を使い、成果物がそろう通常ビルドの完了後に記録する。 -->
   <Target Name="WritePluginArtifactManifest" AfterTargets="Build"
-          Condition="'$(DesignTimeBuild)' != 'true' and '$(UseColorManagementPluginApi)' != 'false'">
+          Condition="'$(DesignTimeBuild)' != 'true'">
     <Exec Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildThisFileDirectory)\..\tools\build\Write-PluginArtifactManifest.ps1&quot; -ComponentPath &quot;$(TargetPath)&quot; -PluginApiPath &quot;$(PluginApiArtifactPath)&quot; -ManifestPath &quot;$(PluginArtifactManifestPath)&quot;" />
   </Target>
 </Project>

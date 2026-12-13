@@ -48,13 +48,13 @@ namespace YMM4ColorManagementPlugin.ColorModel.Definitions
     internal sealed class TransferDefinition : TypedColorDefinition
     {
         internal TransferDefinition(ColorDefinitionDocument source, ColorLinearUnit unit, double? sceneUnitNits,
-            string decode, string? encode, IReadOnlyDictionary<string, ColorExpressionParameter> parameters,
+            TransferFunctionKind kind, bool hasInverse, IReadOnlyDictionary<string, ColorExpressionParameter> parameters,
             ScalarDomain domain, ScalarExtensionPolicy extension, string? requiredVectorOperation) : base(source)
         {
             Unit = unit;
             SceneUnitNits = sceneUnitNits;
-            Decode = decode;
-            Encode = encode;
+            Kind = kind;
+            HasInverse = hasInverse;
             Parameters = parameters;
             Domain = domain;
             Extension = extension;
@@ -68,18 +68,11 @@ namespace YMM4ColorManagementPlugin.ColorModel.Definitions
         {
             get;
         }
-        public string Decode
-        {
-            get;
-        }
-        /// <summary>符号化の式です。逆変換を定義していない場合は <see langword="null"/> です。</summary>
-        public string? Encode
-        {
-            get;
-        }
-        public bool HasInverse => Encode is not null;
+        public TransferFunctionKind Kind { get; }
+        public bool HasInverse { get; }
+        internal double? FixedGamma { get; init; }
         internal PluginApi.TransferFunction? SampledTransfer { get; init; }
-        internal double? SampleUnitNits { get; init; }
+        internal double? LinearUnitNits { get; init; }
         public IReadOnlyDictionary<string, ColorExpressionParameter> Parameters
         {
             get;

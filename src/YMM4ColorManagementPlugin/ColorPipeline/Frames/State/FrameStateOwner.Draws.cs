@@ -87,7 +87,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                     throw new InvalidOperationException("Draw factory requires the exact open source reader.");
                 }
 
-                if (selectedItem && (!holder.NativePreviewComposite || holder.CompositeInfo?.Info.Stage != FrameStage.ProcessedRgb))
+                if (selectedItem && (!holder.NativeGraphComposite || holder.CompositeInfo?.Info.Stage != FrameStage.ProcessedRgb))
                 {
                     throw new InvalidOperationException("Selected item draw requires its private publication.");
                 }

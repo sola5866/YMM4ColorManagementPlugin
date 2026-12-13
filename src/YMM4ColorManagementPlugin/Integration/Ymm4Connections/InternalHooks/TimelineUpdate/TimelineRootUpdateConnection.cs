@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
+using YMM4ColorManagementPlugin.Integration.Sources.TimelineReads;
 using YukkuriMovieMaker.Player.Video;
 using YukkuriMovieMaker.Project;
 using YukkuriMovieMaker.Commons;
@@ -33,6 +34,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private readonly Action<object> closeSource;
         private readonly Action<int>? afterPatch;
         private readonly Action<object>? created;
+        internal Action<object>? SourceClosing { get; init; }
         private readonly Action<object, Exception?>? disposed;
         private readonly List<Exception> failures = [];
         private readonly List<Invocation> failedScopes = [];
@@ -239,18 +241,20 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             il.Emit(OpCodes.Ldarg_1);
             il.Emit(OpCodes.Callvirt, endType.GetMethod("Invoke")!);
             il.Emit(OpCodes.Ret);
-            var closeType = typeof(Func<object, object>);
+            var closeType = typeof(Func<object, bool, object>);
             var closeField = type.DefineField("BeginClose", closeType, FieldAttributes.Public | FieldAttributes.Static);
             var allowType = typeof(Func<object, bool>);
             var allowField = type.DefineField("AllowClose", allowType, FieldAttributes.Public | FieldAttributes.Static);
             var closedField = type.DefineField("EndClose", endType, FieldAttributes.Public | FieldAttributes.Static);
-            var close = type.DefineMethod("DisposePrefix", MethodAttributes.Public | MethodAttributes.Static, typeof(bool), [typeof(object), typeof(object).MakeByRefType()]);
+            var close = type.DefineMethod("DisposePrefix", MethodAttributes.Public | MethodAttributes.Static, typeof(bool), [typeof(object), typeof(object).MakeByRefType(), typeof(bool)]);
             close.DefineParameter(1, ParameterAttributes.None, "__instance");
             close.DefineParameter(2, ParameterAttributes.None, "__state");
+            close.DefineParameter(3, ParameterAttributes.None, "__0");
             il = close.GetILGenerator();
             il.Emit(OpCodes.Ldarg_1);
             il.Emit(OpCodes.Ldsfld, closeField);
             il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldarg_2);
             il.Emit(OpCodes.Callvirt, closeType.GetMethod("Invoke")!);
             il.Emit(OpCodes.Stind_Ref);
             il.Emit(OpCodes.Ldsfld, allowField);
@@ -270,7 +274,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             var created = type.CreateType()!;
             created.GetField("Begin")!.SetValue(null, new Func<object, TimeSpan, TimelineSourceUsage, object>((native, position, usage) => Begin(exact, native, position, usage)!));
             created.GetField("End")!.SetValue(null, new Func<Exception?, object?, Exception?>((cause, state) => FinalizeUpdate(cause, (Invocation?)state)));
-            created.GetField("BeginClose")!.SetValue(null, new Func<object, object>(native => DisposeSource(exact, native)!));
+            created.GetField("BeginClose")!.SetValue(null, new Func<object, bool, object>((native, disposing) => DisposeSource(exact, native, disposing)!));
             created.GetField("AllowClose")!.SetValue(null, new Func<object?, bool>(state => state is not DisposeInvocation { Blocked: true }));
             created.GetField("EndClose")!.SetValue(null, new Func<Exception?, object?, Exception?>((cause, state) => ((DisposeInvocation?)state)?.Finish(cause) ?? cause));
             return (created.GetMethod("Prefix")!, created.GetMethod("Finalizer")!, created.GetMethod("DisposePrefix")!, created.GetMethod("DisposeFinalizer")!);
@@ -310,6 +314,16 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             var state = new Invocation(owner);
             try
             {
+                state.Change = TimelineEvaluationGate.For(native).EnterChange();
+                lock (owner.gate)
+                {
+                    if (owner.protectedDisposals.TryGetValue(native, out var blocked))
+                    {
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(blocked).Throw();
+                    }
+                    ObjectDisposedException.ThrowIf(owner.closing || owner.stoppingUpdates, owner);
+                }
+
                 state.Scope = owner.begin(native, position, usage);
                 lock (owner.gate)
                 {
@@ -327,6 +341,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private sealed class Invocation(TimelineRootUpdateConnection owner)
         {
             internal INativeRootUpdateScope? Scope;
+            internal IDisposable? Change;
             private readonly int thread = Environment.CurrentManagedThreadId;
             private bool closed;
             internal Exception? Finish(Exception? original)
@@ -377,7 +392,21 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                     }
                     catch (Exception error) { FailedCleanup(error); }
                 }
-                finally { lock (owner.gate) { owner.calls--; owner.updateCalls--; if (owner.stoppingUpdates && owner.updateCalls == 0) { owner.updateDrain.TrySetResult(); } owner.CompleteIfDrained(); } owner.StartCloseIfReady(); }
+                finally
+                {
+                    Change?.Dispose();
+                    lock (owner.gate)
+                    {
+                        owner.calls--;
+                        owner.updateCalls--;
+                        if (owner.stoppingUpdates && owner.updateCalls == 0)
+                        {
+                            owner.updateDrain.TrySetResult();
+                        }
+                        owner.CompleteIfDrained();
+                    }
+                    owner.StartCloseIfReady();
+                }
                 return errors.Count switch
                 {
                     0 => null,
@@ -397,7 +426,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             }
         }
         private static Exception? FinalizeUpdate(Exception? __exception, Invocation? __state) => __state?.Finish(__exception) ?? __exception;
-        private static DisposeInvocation? DisposeSource(long exact, object native)
+        private static DisposeInvocation? DisposeSource(long exact, object native, bool disposing)
         {
             TimelineRootUpdateConnection? owner;
             lock (connectionGate)
@@ -431,7 +460,33 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             var state = new DisposeInvocation(owner, native);
             try
             {
+                state.Change = TimelineEvaluationGate.For(native).EnterChange();
+            }
+            catch (InvalidOperationException error)
+            {
+                state.Failure = error;
+                state.Blocked = true;
+                state.Deferred = true;
+                return state;
+            }
+
+            try
+            {
+                lock (owner.gate)
+                {
+                    if (owner.protectedDisposals.TryGetValue(native, out var blocked))
+                    {
+                        state.Failure = blocked;
+                        state.Blocked = true;
+                        return state;
+                    }
+                }
+
                 owner.closeSource(native);
+                if (disposing)
+                {
+                    owner.SourceClosing?.Invoke(native);
+                }
             }
             catch (NativeRootDisposalDeferredException error)
             {
@@ -445,6 +500,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private sealed class DisposeInvocation(TimelineRootUpdateConnection owner, object native)
         {
             internal Exception? Failure;
+            internal IDisposable? Change;
             internal bool Blocked;
             internal bool Deferred;
             private bool closed;
@@ -469,13 +525,31 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
 
                 try
                 {
+                    if (!Blocked && cause is not null)
+                    {
+                        owner.ProtectNativeDisposal(native, cause);
+                    }
+
                     if (!Deferred)
                     {
                         owner.disposed?.Invoke(native, cause ?? Failure);
                     }
                 }
                 catch (Exception error) { errors.Add(error); lock (owner.gate) { owner.failures.Add(error); owner.closing = true; } }
-                finally { lock (owner.gate) { if (!Blocked && cause is null && Failure is null) { owner.managedRoots.Remove(native); } owner.calls--; owner.CompleteIfDrained(); } owner.StartCloseIfReady(); }
+                finally
+                {
+                    Change?.Dispose();
+                    lock (owner.gate)
+                    {
+                        if (!Blocked && cause is null && Failure is null)
+                        {
+                            owner.managedRoots.Remove(native);
+                        }
+                        owner.calls--;
+                        owner.CompleteIfDrained();
+                    }
+                    owner.StartCloseIfReady();
+                }
                 return errors.Count switch
                 {
                     0 => null,

@@ -4,7 +4,6 @@ using YMM4ColorManagementPlugin.PluginApi.Effects;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.PluginApi.Color;
 using YMM4ColorManagementPlugin.PluginApi.FileSource;
-using YMM4ColorManagementPlugin.PluginApi.Preview;
 using YMM4ColorManagementPlugin.PluginApi.FileWriter;
 using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
@@ -25,28 +24,18 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.PublicApi
     /// 登録、ソース、フレーム、設定、操作の表は、それぞれの既存所有者が管理します。</summary>
     internal sealed class HostApiFacade(HostEndpoints endpoints, ITransformHost? transform, IManagedEffectHost effects,
         ICpuResourceMemoryBudget? cpuMemory = null, Func<long, IGpuResourceMemoryBudget?>? adapterMemory = null,
-        Func<IResourceMemoryObservation, IGpuResourceMemoryBudget?>? admitAdapter = null) : IColorManagementHost, IResourceMemoryHost, IColorManagedBrushTargets, IColorManagedSourceReads, IColorManagedUpdatedTimelineReads, IColorManagedTimelineDrawReads, IColorManagedFileSourceAccess
+        Func<IResourceMemoryObservation, IGpuResourceMemoryBudget?>? admitAdapter = null) : IColorManagementHost, IResourceMemoryHost, IColorManagedBrushTargets, IColorManagedSourceReads, IColorManagedUpdatedTimelineReads, IColorManagedFileSourceAccess
     {
         internal InternalHooks.Brushes.BrushCompositionConnection? NativeBrushTargets =>
             endpoints.BrushTargets as InternalHooks.Brushes.BrushCompositionConnection;
         internal bool HasTimelineReads => endpoints.UpdatedTimelineReads is not null;
         internal UpdatedTimelineSourceAccess? NativeTimelineReads => endpoints.UpdatedTimelineReads;
         internal Sources.FileReads.FileSourceAccess? NativeFileReads => endpoints.FileReads as Sources.FileReads.FileSourceAccess;
-        public CompositeFrameStatus TryAcquireUpdated(ITimelineSource source, ID2D1DeviceContext context,
+        public CompositeFrameStatus TryReadCurrentRgb(ITimelineSource source, ID2D1DeviceContext context,
             out IUpdatedTimelineRgbRead? read, TimelineRgbSpace space, FrameStamp? expected)
         {
             read = null;
-            return endpoints.UpdatedTimelineReads?.TryAcquireUpdated(source, context, out read, space, expected)
-                ?? CompositeFrameStatus.ProviderStopped;
-        }
-
-        long IColorManagedTimelineDrawReads.HostGeneration => endpoints.UpdatedTimelineReads?.HostGeneration ?? 0;
-
-        public CompositeFrameStatus TryGetUpdatedDrawFrame(ITimelineSource source, ID2D1DeviceContext context,
-            out UpdatedTimelineDrawFrame? frame)
-        {
-            frame = null;
-            return endpoints.UpdatedTimelineReads?.TryGetUpdatedDrawFrame(source, context, out frame)
+            return endpoints.UpdatedTimelineReads?.TryReadCurrentRgb(source, context, out read, space, expected)
                 ?? CompositeFrameStatus.ProviderStopped;
         }
 
@@ -71,7 +60,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.PublicApi
         } = new("ymm4-color-management-host", PluginApiContract.CanonicalContractId,
             new[] { PluginRole.Effect }.Concat(transform is null ? [] : new[] { PluginRole.Transform }).Concat(endpoints.ManagedWriter ? new[] { PluginRole.Writer } : [])
                 .Concat(endpoints.ManagedVideoInput ? new[] { PluginRole.VideoInput } : []).Concat(endpoints.OriginalImageInput ? new[] { PluginRole.ImageSource } : []));
-        public IPreviewHost? Preview => null;
         public ITransformHost? Transform => transform;
         IManagedEffectHost IColorManagementHost.Effects => effects;
         public ICompositeFrameProvider Frames => endpoints.Frames;
@@ -84,16 +72,16 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.PublicApi
             reader = null;
             return endpoints.SourceReads?.TryAttach(source, out reader) ?? false;
         }
-        bool IColorManagedFileSourceReads.TryAttachImage(IImageFileSource source, IGraphicsDevicesAndContext devices,
+        bool IColorManagedFileSourceReads.AttachImageRead(IImageFileSource source, IGraphicsDevicesAndContext devices,
             out IColorManagedImageFileReader? reader)
         {
             reader = null;
-            return endpoints.FileReads?.TryAttachImage(source, devices, out reader) ?? false;
+            return endpoints.FileReads?.AttachImageRead(source, devices, out reader) ?? false;
         }
-        bool IColorManagedFileSourceReads.TryAttachVideo(IVideoFileSource source, out IColorManagedVideoFileReader? reader)
+        bool IColorManagedFileSourceReads.AttachVideoRead(IVideoFileSource source, out IColorManagedVideoFileReader? reader)
         {
             reader = null;
-            return endpoints.FileReads?.TryAttachVideo(source, out reader) ?? false;
+            return endpoints.FileReads?.AttachVideoRead(source, out reader) ?? false;
         }
     }
 }

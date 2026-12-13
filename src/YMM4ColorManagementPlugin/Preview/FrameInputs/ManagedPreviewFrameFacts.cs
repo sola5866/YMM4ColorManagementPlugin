@@ -4,5 +4,5 @@ namespace YMM4ColorManagementPlugin.Preview.FrameInputs
     internal sealed record ManagedPreviewFrameFacts(
         string ProjectOutputProfile, double ProjectSdrWhiteNits, double ProjectHdrPeakNits,
         bool IsWorkingRgb, bool MustNotReExpand, string ContentFingerprint, double ContentPeakNits,
-        bool AppearanceEnabled, bool MonitorIccEnabled, bool DirectWideGamutEnabled, int Width, int Height, ManagedPreviewFrameUpdate Update);
+        bool AppearanceEnabled, bool MonitorIccEnabled, bool DirectWideGamutEnabled, int Width, int Height);
 }

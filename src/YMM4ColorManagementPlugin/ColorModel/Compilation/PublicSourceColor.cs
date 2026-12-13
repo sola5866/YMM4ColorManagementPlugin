@@ -1,6 +1,4 @@
-using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using YMM4ColorManagementPlugin.ColorModel.Catalog;
 using YMM4ColorManagementPlugin.ColorModel.Definitions;
 using YMM4ColorManagementPlugin.ColorModel.Presets;
@@ -32,27 +30,23 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
             bool hdr = curve.Kind is TransferFunctionKind.Pq or TransferFunctionKind.Hlg;
             var id = curve.Kind switch
             {
-                TransferFunctionKind.Linear => "linear",
-                TransferFunctionKind.Srgb => "srgb",
-                TransferFunctionKind.Bt709 => "bt709",
                 TransferFunctionKind.Gamma when curve.DecodingExponent == 2.2 => "gamma-2.2",
                 TransferFunctionKind.Gamma when curve.DecodingExponent == 2.4 => "gamma-2.4",
-                TransferFunctionKind.Gamma => "gamma",
-                TransferFunctionKind.Pq => "pq",
-                TransferFunctionKind.Hlg => "hlg",
                 TransferFunctionKind.Sampled => "linear",
-                _ => throw new NotSupportedException("This source transfer is not available for item placement."),
+                _ => RgbTransferPreparation.PresetId(curve),
             };
+            var sceneRelative = RgbTransferPreparation.SceneTransfer(id) is not null;
 
             var transferParameters = id == "gamma"
                 ? new Dictionary<string, double> { ["gamma"] = curve.DecodingExponent!.Value } : null;
-            var parameters = new EncodingParameters(white, transferParameters, sceneUnitNits: null,
+            var parameters = new EncodingParameters(white, transferParameters, sceneUnitNits: sceneRelative ? unit : null,
                 hlgPeakNits: curve.NominalPeakNits, hlgSystemGamma: curve.SystemGamma);
             var peak = curve.NominalPeakNits ?? Math.Max(white, unit);
             var relative = space.Luminance.ReferenceWhiteNits is null;
             var luminance = relative ? RgbLuminanceState.RelativeWhite : RgbLuminanceState.Absolute;
-            var reference = curve.Kind == TransferFunctionKind.Hlg ? EffectReferenceKind.SceneReferred : EffectReferenceKind.DisplayReferred;
-            var hasIndependentUnit = !hdr && white != unit;
+            var reference = curve.Kind == TransferFunctionKind.Hlg || sceneRelative
+                ? EffectReferenceKind.SceneReferred : EffectReferenceKind.DisplayReferred;
+            var hasIndependentUnit = !hdr && !sceneRelative && white != unit;
             var gamutId = namedGamuts.GetValueOrDefault(space.Gamut);
             if (gamutId is not null && !hasIndependentUnit && curve.Kind != TransferFunctionKind.Sampled)
             {
@@ -84,12 +78,13 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
             {
                 var fields = JsonSerializer.Deserialize<Dictionary<string, object>>(transfer.CanonicalJson)!;
                 fields["id"] = "source-sampled-transfer";
+                fields["function"] = "sampled";
                 fields["domain"] = new { minimum = curve.DecodeSamples[0].Encoded, maximum = curve.DecodeSamples[^1].Encoded };
                 fields["decodeSamples"] = curve.DecodeSamples.Select(point => new { encoded = point.Encoded, linear = point.Linear });
                 if (hasIndependentUnit)
                 {
                     fields["linearUnit"] = "absolute-nits";
-                    fields["sampleUnitNits"] = unit;
+                    fields["linearUnitNits"] = unit;
                 }
                 customTransfer = ColorDefinitionDocument.Read(JsonSerializer.Serialize(fields));
                 documents.Add(customTransfer);
@@ -100,9 +95,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
                 var fields = JsonSerializer.Deserialize<Dictionary<string, object>>(transfer.CanonicalJson)!;
                 fields["id"] = "source-transfer";
                 fields["linearUnit"] = "absolute-nits";
-                var scale = unit.ToString("G17", CultureInfo.InvariantCulture);
-                fields["decode"] = "(" + fields["decode"] + ") * " + scale;
-                fields["encode"] = Regex.Replace(fields["encode"].ToString()!, @"\bx\b", "(x / " + scale + ")");
+                fields["linearUnitNits"] = unit;
                 customTransfer = ColorDefinitionDocument.Read(JsonSerializer.Serialize(fields));
                 documents.Add(customTransfer);
             }

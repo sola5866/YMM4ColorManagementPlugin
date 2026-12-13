@@ -11,7 +11,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
             {
                 OutputProfile = draft.OutputProfile,
                 OutputColor = draft.OutputColor?.Copy(),
-                SettingsReadError = draft.SettingsReadError,
                 Background = draft.Background with { },
                 SdrReferenceWhiteNits = draft.SdrReferenceWhiteNits,
                 HdrTargetPeakNits = draft.HdrTargetPeakNits,
@@ -33,7 +32,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
             {
                 OutputProfile = settings.DefaultOutputProfile,
                 OutputColor = settings.Output.Color.Copy(),
-                SettingsReadError = settings.SettingsReadError,
                 Background = settings.Background with { },
                 SdrReferenceWhiteNits = settings.DefaultSdrWhiteNits,
                 HdrTargetPeakNits = settings.DefaultHdrPeakNits,
@@ -61,7 +59,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
             {
                 candidate.DefaultOutputProfile = draft.OutputProfile;
             }
-            candidate.SettingsReadError = draft.SettingsReadError;
             candidate.Background = draft.Background with
             {
             };
@@ -77,7 +74,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
         internal static bool Equals(ProjectColorSettings left, ProjectColorSettings right) =>
             ProjectRgbSelection.SameValues(left.Output.Color, right.Output.Color)
             && ProjectBackgroundColorSettings.SameValues(left.Background, right.Background)
-            && left.SettingsReadError == right.SettingsReadError
             && left.DefaultSdrWhiteNits.Equals(right.DefaultSdrWhiteNits)
             && left.DefaultHdrPeakNits.Equals(right.DefaultHdrPeakNits);
     }

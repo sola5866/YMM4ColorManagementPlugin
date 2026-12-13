@@ -1,4 +1,3 @@
-using YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic;
 using YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts;
 
 namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
@@ -7,27 +6,14 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
     {
         private WicImageReader.Lease? image;
         private readonly DecodedImageColorFacts facts;
-        internal OriginalImagePixels(WicImageReader.Lease image, DecodedImageColorFacts facts,
-            Func<DecodedImageColorFacts, string, (string Route, object? Execute, string? Reason)>? plan = null)
+        internal OriginalImagePixels(WicImageReader.Lease image, DecodedImageColorFacts facts)
         {
             this.image = image;
             this.facts = facts;
             Width = image.Width;
             Height = image.Height;
-            if (plan is not null)
-            {
-                SelectRenderRoute = target =>
-            {
-                _ = Current;
-                return plan(facts, target);
-            };
-            }
         }
 
-        public Func<string, (string Route, object? Execute, string? Reason)>? SelectRenderRoute
-        {
-            get;
-        }
         private WicImageReader.Lease Current => image ?? throw new ObjectDisposedException(nameof(OriginalImagePixels));
         internal DecodedImageColorFacts Facts => facts;
         public int Width
@@ -50,7 +36,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
                 return facts.IccProfile;
             }
         }
-        // 取得時に保持した借用を使う。Dispose 後は経路の選択や画素の読み取りができない。
+        // 取得時に保持した借用を使う。Dispose 後は画素の読み取りができない。
         public ReadOnlyMemory<ushort> Samples => Current.Samples;
         public ReadOnlyMemory<ushort> SeparateAlpha => Current.SeparateAlpha;
         public void Dispose() => Interlocked.Exchange(ref image, null)?.Dispose();

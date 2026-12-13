@@ -28,30 +28,55 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Preflight
             CancellationToken cancellation = default)
         {
             using var executable = OpenExecutable(path);
-            string Capture(params string[] args)
+            using (var process = new FfmpegProcess(path, ["-version"], cancellation))
             {
-                using var process = new FfmpegProcess(path, args, cancellation);
                 process.Complete();
-                return process.ErrorTail;
+                cancellation.ThrowIfCancellationRequested();
+                if (!process.ErrorTail.Split('\n').Any(line => line.StartsWith("ffmpeg version ", StringComparison.Ordinal)))
+                {
+                    throw new IOException("The selected executable is not FFmpeg.");
+                }
             }
 
-            string CaptureHelp(string kind, string name)
+            using var group = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            async Task<string> CaptureHelp(string kind, string? name)
             {
+                if (name is null)
+                {
+                    return "";
+                }
+
                 try
                 {
-                    return Capture("-hide_banner", "-h", kind + "=" + name);
+                    using var process = new FfmpegProcess(path, ["-hide_banner", "-h", kind + "=" + name], group.Token);
+                    await process.CompleteAsync().ConfigureAwait(false);
+                    return process.ErrorTail;
                 }
-                catch (IOException) { return ""; }
+                catch
+                {
+                    // 未対応の判定には正常終了したヘルプだけを使う。起動・終了確認の失敗時は他の照会も止める。
+                    group.Cancel();
+                    throw;
+                }
             }
 
-            if (!Capture("-version").Split('\n').Any(line => line.StartsWith("ffmpeg version ", StringComparison.Ordinal)))
+            // 全照会の Dispose が済むまで実行ファイルを保持し、失敗した照会の例外を取消より優先する。
+            var queries = Task.WhenAll(CaptureHelp("encoder", videoEncoder), CaptureHelp("encoder", audioEncoder), CaptureHelp("muxer", muxer));
+            string[] results;
+            try
             {
-                throw new IOException("The selected executable is not FFmpeg.");
+                results = queries.GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                throw;
             }
 
-            var video = videoEncoder is null ? "" : CaptureHelp("encoder", videoEncoder);
-            var audio = audioEncoder is null ? "" : CaptureHelp("encoder", audioEncoder);
-            var muxerHelp = CaptureHelp("muxer", muxer);
+            cancellation.ThrowIfCancellationRequested();
+            var video = results[0];
+            var audio = results[1];
+            var muxerHelp = results[2];
             var pixels = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
             if (videoEncoder is not null && video.Contains("Encoder " + videoEncoder + " ", StringComparison.Ordinal))
             {
@@ -126,7 +151,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Preflight
         internal sealed class SettingsCache
         {
             private FileRevision? revision;
-            private readonly Dictionary<(string? Video, string Muxer, string? Audio), FfmpegCapabilitySnapshot> results = new();
+            private readonly Dictionary<(string? Video, string Muxer, string? Audio), FfmpegCapabilitySnapshot> results = [];
 
             internal FfmpegCapabilitySnapshot Get(string path, string? videoEncoder, string muxer, string? audioEncoder)
             {

@@ -200,10 +200,10 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.Graphs
 
                 ColorFrameInfo MakeHeader(ResourceStamp resource) => working is not null ? new ColorFrameInfo(
                     working.RgbSemantics ?? throw new InvalidOperationException("Working root meaning missing"), token.Frame, binding, identity.Stamp, resource,
-                    rgbStage, working.Pixels, PixelFormat.Rgba32Float, ImageTransport.DeferredGraph, DrawPrecision.Float32, null, true, false, false,
+                    rgbStage, working.Pixels, PixelFormat.Rgba32Float, FrameStorageKind.DeferredGraph, DrawPrecision.Float32, null, true, false, false,
                     bounds, bounds, layoutRect, geometry.RasterBounds, new(geometry.StorageWidth, geometry.StorageHeight), rgbStage == FrameStage.ProcessedRgb ? "native-selected-item-rgb" : empty ? "host-completed-working-empty-root" : "host-completed-working-root", pixelEncoding: working.Encoding, color: color) : new ColorFrameInfo(token.Frame, binding, identity.Stamp, resource,
                     FrameStage.CanonicalWorking, new(ColorPrimaries.Bt2020, ColorTransfer.Linear, ColorMatrix.IdentityRgb, ColorRange.FloatUnbounded, 100, 10000, 100, AlphaMode.Premultiplied, true, true, true),
-                    PixelFormat.Rgba16Float, ImageTransport.DeferredGraph, DrawPrecision.Float16, null, true, false, false,
+                    PixelFormat.Rgba16Float, FrameStorageKind.DeferredGraph, DrawPrecision.Float16, null, true, false, false,
                     bounds, bounds, layoutRect, geometry.RasterBounds, new(geometry.StorageWidth, geometry.StorageHeight), empty ? "host-completed-canonical-empty-root" : "host-completed-canonical-root", pixelEncoding: ColorEncoding.Canonical);
                 created = updateAuthority is not null
                     ? DirectXTransformOutputLease.CreateForUpdateGraph(identity, context, graph, layout, MakeHeader, PipelineComposition.CreateFrameUseFactory(), owned, updateAuthority, requireScopeCurrent!, pendingStorage)

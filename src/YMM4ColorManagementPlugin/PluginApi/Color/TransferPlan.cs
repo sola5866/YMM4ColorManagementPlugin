@@ -15,8 +15,8 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
             ArgumentNullException.ThrowIfNull(red);
             ArgumentNullException.ThrowIfNull(green);
             ArgumentNullException.ThrowIfNull(blue);
-            ScalarAstNode.RequireFloat(domainMinimum);
-            ScalarAstNode.RequireFloat(domainMaximum);
+            ChannelCurvePlan.RequireFloat(domainMinimum);
+            ChannelCurvePlan.RequireFloat(domainMaximum);
             var minimum = (float)domainMinimum;
             var maximum = (float)domainMaximum;
             var width = maximum - minimum;
@@ -94,7 +94,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
         private static bool NormalOrZero(float value) => value == 0 || float.IsNormal(value);
         internal bool SupportsInverse => new[] { Red, Green, Blue }.All(curve => curve.Kind switch
         {
-            ChannelCurveKind.ScalarAst => curve.EncodeAst is not null,
+            ChannelCurveKind.BuiltIn => curve.HasInverse,
             ChannelCurveKind.Table => TableData!.HasStrictInverse(curve.TableChannel!.Value),
             // ICC と同様に、パラメトリック曲線を逆変換できるかは ColorModel の準備段階で決まる。
             ChannelCurveKind.Parametric => false,

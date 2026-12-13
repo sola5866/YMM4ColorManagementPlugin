@@ -48,10 +48,24 @@ namespace YMM4ColorManagementPlugin.ColorModel.Mathematics
         {
             ArgumentNullException.ThrowIfNull(toOutput);
             ArgumentNullException.ThrowIfNull(toCanonical);
+            if (TryCreate(mode, startPercent, peak, toOutput, toCanonical, out var plan, out var error))
+            {
+                return plan!;
+            }
+
+            throw error == "cst-gamut-invalid-parameters" ? new ArgumentException(error) : new NotSupportedException(error);
+        }
+
+        internal static bool TryCreate(int mode, double startPercent, float peak,
+            IReadOnlyList<float> toOutput, IReadOnlyList<float> toCanonical, out GamutMappingPlan? plan, out string? error)
+        {
+            plan = null;
+            error = null;
             if (mode is not (1 or 2) || !double.IsFinite(startPercent) || startPercent < 0 || startPercent > 99
                 || !float.IsFinite(peak) || peak < 0 || toOutput.Count != 9 || toCanonical.Count != 9)
             {
-                throw new ArgumentException("cst-gamut-invalid-parameters");
+                error = "cst-gamut-invalid-parameters";
+                return false;
             }
 
             var frozenOutput = toOutput.ToArray();
@@ -62,14 +76,16 @@ namespace YMM4ColorManagementPlugin.ColorModel.Mathematics
                 // FP16 の乗算済み入力からアルファを外した RGB について、行列適用時の数値範囲を制限する。
                 if (!double.IsFinite(norm) || norm > 1e12)
                 {
-                    throw new NotSupportedException("cst-gamut-matrix-outside-supported-range");
+                    error = "cst-gamut-matrix-outside-supported-range";
+                    return false;
                 }
             }
 
             // 成分ごとのクリップには輝度が不要。ソフト圧縮だけが正の輝度係数を必要とする。
             if (mode == 1)
             {
-                return new(mode, (float)(startPercent / 100), peak, Vector3.Zero, frozenOutput, frozenCanonical);
+                plan = new(mode, (float)(startPercent / 100), peak, Vector3.Zero, frozenOutput, frozenCanonical);
+                return true;
             }
 
             // 出力 RGB→基準 BT.2020 と、その XYZ の Y 成分を合成して、出力 RGB の輝度係数を得る。
@@ -77,12 +93,14 @@ namespace YMM4ColorManagementPlugin.ColorModel.Mathematics
             var w = Enumerable.Range(0, 3).Select(c => Enumerable.Range(0, 3).Sum(r => y[r] * frozenCanonical[r * 3 + c])).ToArray();
             if (w.Any(v => !double.IsFinite(v) || v <= 0))
             {
-                throw new NotSupportedException("cst-gamut-nonpositive-luminance-weights");
+                error = "cst-gamut-nonpositive-luminance-weights";
+                return false;
             }
 
             var sum = w.Sum();
-            return new(mode, (float)(startPercent / 100), peak, new((float)(w[0] / sum), (float)(w[1] / sum), (float)(w[2] / sum)),
+            plan = new(mode, (float)(startPercent / 100), peak, new((float)(w[0] / sum), (float)(w[1] / sum), (float)(w[2] / sum)),
                 frozenOutput, frozenCanonical);
+            return true;
         }
 
         internal bool MatchesMatrices(IReadOnlyList<float> toOutput, IReadOnlyList<float> toCanonical)

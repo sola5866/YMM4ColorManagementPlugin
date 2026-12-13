@@ -8,21 +8,23 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <EnableDefaultPageItems>false</EnableDefaultPageItems>
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
-    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EmbedPluginDependencies>true</EmbedPluginDependencies>
     <EmbedPluginHarmony>true</EmbedPluginHarmony>
-    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
     <AssemblyName>YMM4ColorManagementPlugin.Preview</AssemblyName>
     <RootNamespace>YMM4ColorManagementPlugin.Preview</RootNamespace>
-    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.Preview.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
-    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.Preview.Connection.PreviewAdapterProvider</EmbeddedAdapterProviderType>
-    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.Preview.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
-    <DefineConstants>$(DefineConstants);UNIFIED_PREVIEW</DefineConstants>
+    <PreviewShaderDirectory>$(MSBuildProjectDirectory)/obj/$(Configuration)/PreviewShaders</PreviewShaderDirectory>
+    <PreviewShaderGenerator>$(MSBuildProjectDirectory)/../../../tools/build/shaders/SourceShaderGenerator/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.SourceShaderGenerator.dll</PreviewShaderGenerator>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Lib.Harmony" Version="3.0.0-rc.9" GeneratePathProperty="true" />
-    <Compile Include="ColorManagementPreviewPlugin.cs;ColorManagement/**/*.cs;Connection/**/*.cs;DisplayState/**/*.cs;FrameInputs/*.cs;Planning/**/*.cs;Presentation/*.cs;Rendering/*.cs;Settings/*.cs;Diagnostics/*.cs;Ymm4Connections/InternalHooks/PlayerDraw/*.cs" />
-    <Compile Include="../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/%(Filename)%(Extension)" />
+    <ProjectReference Include="../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>PublicEntryPoint</_Parameter1><_Parameter2>YMM4ColorManagementPlugin.Preview.ColorManagementPreviewPlugin</_Parameter2></AssemblyAttribute>
+    <Compile Include="ColorManagementPreviewPlugin.cs;ColorManagement/*.cs;ColorManagement/Localization/*.cs;ColorManagement/Settings/*.cs;DisplayState/**/*.cs;FrameInputs/*.cs;Planning/**/*.cs;Presentation/*.cs;Rendering/**/*.cs;Settings/*.cs;Diagnostics/*.cs;Ymm4Connections/InternalHooks/**/*.cs" />
+    <Compile Include="../ColorModel/Icc/LinearBt2020IccProfile.cs" Link="Rendering/MonitorIcc/LinearBt2020IccProfile.cs" />
+    <EmbeddedResource Include="../ColorModel/Icc/ITU-R_BT2020_D65_linear.icc" LogicalName="YMM4ColorManagementPlugin.ColorModel.Assets.Icc.ITU-R_BT2020_D65_linear.icc" />
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath><Private>false</Private></Reference>
     <Compile Include="../ColorModel/Mathematics/ColorMathTypes.cs;../ColorModel/Mathematics/Bt2390ToneMapping.cs;../ColorModel/Mathematics/Bt2390ToneMappingParameters.cs" Link="Planning/ToneMapping/Mathematics/%(Filename)%(Extension)" />
     <Page Include="ColorManagement/Settings/PreviewSettingsView.xaml" />
     <!-- リソースの論理名は ColorManagedPreviewResources の読み出し名とカルチャに合わせる。 -->
@@ -40,5 +42,21 @@
     <InternalsVisibleTo Include="StandalonePreviewProbe" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
   </ItemGroup>
-  <Import Project="../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../../tools/build/shaders/SourceShaderGenerator/SourceShaderGenerator.csproj"
+                      ReferenceOutputAssembly="false" Private="false" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <PreviewShaderSource Include="../Rendering/DirectX.Runtime/ShaderGeneration/**/*.cs;../ColorModel/Mathematics/**/*.cs" />
+    <PreviewShader Include="WindowsManagedPreviewShader;WindowsProjectPreviewAppearanceShader;PreviewSrgbEncodingShader;ControllerShadowCutoffShader;ControllerShadowMultiplyShader" />
+    <EmbeddedResource Include="@(PreviewShader->'$(PreviewShaderDirectory)/%(Identity).cso')"
+                      LogicalName="YMM4ColorManagementPlugin.Preview.Shaders.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <!-- 共通のシェーダー定義が更新された場合は、描画開始前に読めるバイトコードを再生成する。 -->
+  <Target Name="CompilePreviewShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences"
+          Inputs="$(MSBuildProjectFullPath);$(PreviewShaderGenerator);@(PreviewShaderSource);$(YMM4DirPath)Vortice.D3DCompiler.dll"
+          Outputs="@(PreviewShader->'$(PreviewShaderDirectory)/%(Identity).cso')"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(PreviewShaderGenerator)&quot; preview &quot;$(PreviewShaderDirectory)&quot;" />
+  </Target>
 </Project>

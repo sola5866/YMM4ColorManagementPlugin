@@ -3,12 +3,13 @@ using YMM4ColorManagementPlugin.PluginApi.Frames;
 using Vortice.Direct2D1;
 using YMM4ColorManagementPlugin.PluginApi;
 using YukkuriMovieMaker.Player.Video;
-using TypedEffectProcessor = YMM4ColorManagementPlugin.Rendering.DirectX.IColorManagedVideoEffectProcessor;
+using IColorVideoEffectProcessor = YMM4ColorManagementPlugin.Rendering.DirectX.IColorVideoEffectProcessor;
 
 namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
 {
     // ネイティブの情報はホストが保持し、Pipeline は色、画像、DrawResult を一体で受理する。
-    internal readonly record struct NativeEffectUpdateResult(DrawDescription Description, ID2D1Image Image);
+    internal readonly record struct NativeEffectUpdateResult(DrawDescription Description, ID2D1Image Image,
+        ColorOutputInfo Color = default, bool Skipped = false);
 
     /// <summary>元の SDK 処理器を一つ保有し、同期的に呼び出します。
     /// 既存のフレームのトランザクションと描画グラフの寿命は、固定されたディスパッチャーが提供します。</summary>
@@ -19,7 +20,8 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
         private readonly object gate = new();
         private readonly IVideoEffectProcessor inner;
         private readonly IDisposable? ownedLifetime;
-        internal ManagedProcessorBinding? ManagedBinding => ownedLifetime as ManagedProcessorBinding;
+        internal IColorVideoEffectProcessor? PublicGraphProcessor => inner as IColorVideoEffectProcessor;
+        internal Type NativeProcessorType => inner.GetType();
         private HostObjectId admittedRoot;
         private object? admittedOwner, admittedGraphics;
         internal bool Wraps(IVideoEffectProcessor processor) => ReferenceEquals(inner, processor);
@@ -51,7 +53,7 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                 return ReferenceEquals(admittedOwner, nativeOwner);
             }
         }
-        private readonly Func<ID2D1Image, EffectDescription, Func<ID2D1Image, EffectDescription, NativeEffectUpdateResult>, NativeEffectUpdateResult> dispatch;
+        private readonly Func<ID2D1Image, EffectDescription, Func<ID2D1Image, EffectDescription, NativeEffectUpdateResult>, OrdinaryEffectProcessorAdapter, NativeEffectUpdateResult> dispatch;
         private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private ID2D1Image? input, output;
         private ID2D1Image? nativeInput;
@@ -60,18 +62,20 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
         private long inputGeneration;
         private int calls;
         private bool updating, closing, cleanupStarted;
-        private readonly bool hasStableManagedInput;
-        private readonly Func<bool>? usesStandardInputNotifications;
+        private readonly Func<IColorVideoEffectProcessor, ID2D1Image, ColorEffectContext>? getColorContext;
+        private readonly Func<ID2D1Image>? getEmptyOutput;
+        private ID2D1Image? emptyOutput;
         internal Task CpuClosure => completion.Task;
         internal OrdinaryEffectProcessorAdapter(IVideoEffectProcessor ownedInner,
-            Func<ID2D1Image, EffectDescription, Func<ID2D1Image, EffectDescription, NativeEffectUpdateResult>, NativeEffectUpdateResult> dispatch,
-            IDisposable? ownedLifetime = null, Func<bool>? usesStandardInputNotifications = null)
+            Func<ID2D1Image, EffectDescription, Func<ID2D1Image, EffectDescription, NativeEffectUpdateResult>, OrdinaryEffectProcessorAdapter, NativeEffectUpdateResult> dispatch,
+            IDisposable? ownedLifetime = null,
+            Func<IColorVideoEffectProcessor, ID2D1Image, ColorEffectContext>? getColorContext = null, Func<ID2D1Image>? getEmptyOutput = null)
         {
             inner = ownedInner ?? throw new ArgumentNullException(nameof(ownedInner));
             this.dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
             this.ownedLifetime = ownedLifetime;
-            hasStableManagedInput = inner is IStableColorManagedEffectInput;
-            this.usesStandardInputNotifications = usesStandardInputNotifications;
+            this.getColorContext = getColorContext;
+            this.getEmptyOutput = getEmptyOutput;
         }
         public ID2D1Image Output
         {
@@ -141,11 +145,16 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
             var errors = new List<Exception>();
             try
             {
-                result = dispatch(original, description, InvokeOriginal);
+                result = dispatch(original, description, InvokeOriginal, this);
                 Check();
-                if (!invoked || result.Image is not { NativePointer: not 0 } || result.Description is null)
+                if ((!invoked && !result.Skipped) || result.Image is not { NativePointer: not 0 } || result.Description is null)
                 {
                     throw new InvalidOperationException("Ordinary dispatcher returned no complete native result.");
+                }
+
+                if (result.Skipped && PublicGraphProcessor is { } skipped)
+                {
+                    skipped.ColorContext = null;
                 }
 
                 lock (gate)
@@ -157,6 +166,11 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
             catch (Exception failure)
             {
                 errors.Add(failure);
+                if (PublicGraphProcessor is { } failed)
+                {
+                    try { failed.ColorContext = null; }
+                    catch (Exception cleanup) { errors.Add(cleanup); }
+                }
                 lock (gate)
                 {
                     output = null;
@@ -207,19 +221,10 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                     throw new ObjectDisposedException(nameof(converted));
                 }
 
-                if (inner is TypedEffectProcessor && ManagedBinding is not null)
-                {
-                    var managedDraw = inner.Update(actual);
-                    Check("after-typed-update");
-                    return new(managedDraw, null!);
-                }
-
                 // 標準の通常処理器と同様に、COM 同一性が変わらなければ inner に渡したラッパーを保持する。
                 // COM 参照を保持していても、フレームの処理権限は別に確認する。
                 // 描画のディスパッチは毎フレーム実行する。
-                // 再接続を通知として使う外部のカラーマネジメント処理器には、従来どおり毎回 SetInput を呼ぶ。
-                if (!nativeInputKnown || nativeInput?.NativePointer != converted.NativePointer ||
-                    ManagedBinding is not null && !hasStableManagedInput && usesStandardInputNotifications?.Invoke() != true)
+                if (!nativeInputKnown || nativeInput?.NativePointer != converted.NativePointer)
                 {
                     var next = converted.QueryInterface<ID2D1Image>();
                     var previous = nativeInput;
@@ -238,6 +243,37 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                     catch { if (previous is not null) { uncertainNativeInputs.Add(previous); } throw; }
                 }
                 Check("after-set-input");
+                if (getColorContext is not null && PublicGraphProcessor is { } colorProcessor)
+                {
+                    colorProcessor.ColorContext = getColorContext(colorProcessor, converted);
+                    if (colorProcessor.OutputColor.Kind != ColorOutputKind.Unpublished)
+                    {
+                        throw new InvalidOperationException("The color effect did not reset its publication when the context changed.");
+                    }
+
+                    var colorDraw = inner.Update(actual);
+                    Check("after-color-update");
+                    var color = colorProcessor.OutputColor;
+                    if (color.Kind is not (ColorOutputKind.Image or ColorOutputKind.Empty))
+                    {
+                        throw new InvalidOperationException("The color effect did not publish an output.");
+                    }
+
+                    var image = inner.Output;
+                    if (image is not { NativePointer: not 0 })
+                    {
+                        throw new InvalidOperationException("The color effect published no valid standard image.");
+                    }
+
+                    if (color.Kind == ColorOutputKind.Empty)
+                    {
+                        // 描画なしの宣言があれば、後段には必ず描画命令のない画像を渡す。
+                        image = emptyOutput ??= getEmptyOutput!();
+                    }
+                    Check("after-color-output");
+                    return new(colorDraw, image, color);
+                }
+
                 var draw = inner.Update(actual);
                 Check("after-update");
                 var graph = inner.Output;
@@ -344,8 +380,7 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
             {
                 // YMM4 は処理器を破棄する前に入力を解除する。通常処理器への解除が成功済みなら、
                 // 再接続や失敗で状態が変わったときだけ後片付けから解除する。
-                if (ManagedBinding is not null || inner is IColorManagedVideoEffectProcessor ||
-                    !nativeInputKnown || nativeInput is not null)
+                if (!nativeInputKnown || nativeInput is not null)
                 {
                     nativeInputKnown = false;
                     inner.ClearInput();
@@ -363,6 +398,12 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
             if (nativeReleased)
             {
                 ReleaseNativeInputs(errors);
+                try
+                {
+                    emptyOutput?.Dispose();
+                    emptyOutput = null;
+                }
+                catch (Exception failure) { errors.Add(failure); }
             }
 
             try
@@ -375,29 +416,14 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                 ownedLifetime?.Dispose();
             }
             catch (Exception failure) { errors.Add(failure); }
-            Task terminal = Task.CompletedTask;
-            try
+            if (errors.Count == 0)
             {
-                terminal = ownedLifetime is ManagedProcessorBinding managedBinding ? managedBinding.Participant.TerminalCompletion
-                    : inner is IColorManagedVideoEffectProcessor current ? current.Completion
-                    : Task.CompletedTask;
-                if (terminal is null)
-                {
-                    throw new InvalidOperationException("Managed effect returned no terminal completion.");
-                }
+                completion.TrySetResult();
             }
-            catch (Exception failure) { errors.Add(failure); terminal = Task.CompletedTask; }
-            if (ownedLifetime is ManagedProcessorBinding managed)
-            {
-                terminal = WhenRetired([terminal, managed.Frames.Completion]);
-            }
-            // 判明した後片付けの失敗は、別の完了証明を待たずに通知する。
-            if (errors.Count != 0)
+            else
             {
                 FailCleanup(errors);
             }
-
-            _ = CompleteCleanupAsync(terminal);
         }
         private void FailCleanup(IEnumerable<Exception> errors)
         {
@@ -424,59 +450,12 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                 catch (Exception failure) { uncertainNativeInputs.Add(image!); errors.Add(failure); }
             }
         }
-        private async Task CompleteCleanupAsync(Task terminal)
-        {
-            try
-            {
-                await terminal.ConfigureAwait(false);
-                completion.TrySetResult();
-            }
-            catch (Exception failure) { FailCleanup([failure]); }
-        }
         public void Dispose()
         {
             var closed = Close();
             if (closed.IsCompleted)
             {
                 closed.GetAwaiter().GetResult();
-            }
-        }
-        // 終了時の失敗は、関係しない借用出力の返却を待たずに観測できる。
-        // 完了を確認できなかった資源は、Rendering の各セッションが独立して保持する。
-        private static async Task WhenRetired(IReadOnlyList<Task> proofs)
-        {
-            var pending = proofs.Where(proof => !proof.IsCompleted).ToList();
-            while (true)
-            {
-                var failures = new List<Exception>();
-                foreach (var proof in proofs)
-                {
-                    if (proof.IsFaulted)
-                    {
-                        failures.AddRange(proof.Exception!.Flatten().InnerExceptions);
-                    }
-                    else if (proof.IsCanceled)
-                    {
-                        try
-                        {
-                            proof.GetAwaiter().GetResult();
-                        }
-                        catch (Exception error) { failures.Add(error); }
-                    }
-                }
-
-                if (failures.Count != 0)
-                {
-                    throw new AggregateException("Effect processor retirement failed.", failures);
-                }
-
-                pending.RemoveAll(proof => proof.IsCompleted);
-                if (pending.Count == 0)
-                {
-                    await Task.WhenAll(proofs).ConfigureAwait(false);
-                    return;
-                }
-                await Task.WhenAny(pending).ConfigureAwait(false);
             }
         }
     }

@@ -19,6 +19,7 @@ using YMM4ColorManagementPlugin.Integration.Sources.FileReads;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.FileSources;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.TimelineUpdate;
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.PublicApi;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Transforms;
 using YMM4ColorManagementPlugin.PluginApi;
@@ -33,7 +34,6 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
         private readonly HostComposition host;
         private readonly Func<NativeTimelineRootScopeConnection.Scope?> root;
         private readonly Func<VideoInputPolicy> policy;
-        private readonly Func<NativeTimelineRootScopeConnection.Scope, bool> canHandOffGraph;
         private readonly object gate = new();
         private readonly Dictionary<object, Attachment> native = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<ISourceOutput, Attachment> outputs = new(ReferenceEqualityComparer.Instance);
@@ -46,17 +46,17 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
         private long nextSession;
         private bool closing, closeStarted;
         internal Task CpuClosure => completion.Task;
-        internal Action<VideoItem, ISourceOutput>? StandardInputCompleted
+        /// <summary>標準動画が更新した画像を通知します。公開色に対応しないソースは色情報に null を渡します。</summary>
+        internal Action<VideoItem, ISourceOutput, ColorOutputInfo?>? StandardInputCompleted
         {
             get; set;
         }
         internal NativeVideoInputConnection(HostComposition host, Func<NativeTimelineRootScopeConnection.Scope?> root,
-            Func<VideoInputPolicy> policy, Func<NativeTimelineRootScopeConnection.Scope, bool> canHandOffGraph, FileSourceAccess fileReads)
+            Func<VideoInputPolicy> policy, FileSourceAccess fileReads)
         {
             this.host = host;
             this.root = root;
             this.policy = policy;
-            this.canHandOffGraph = canHandOffGraph;
             this.fileReads = fileReads;
             hooks = new(BeginVideo, BeginCached, value =>
             {
@@ -169,7 +169,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
                 ObjectDisposedException.ThrowIf(closing, this);
             }
 
-            var entered = new VideoCall(this, video, item, scope, description.Usage);
+            var entered = new VideoCall(this, video, item, scope);
             call.Value = entered;
             return entered;
         }
@@ -210,7 +210,27 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             var observed = NativeVideoSourceBoundary.ObserveCached(cached);
             if (!TryManaged(observed.Source, observed.Graphics, out var receiver, out var origin))
             {
-                return null; // ネイティブの動画 Update が完了してから観測する。
+                if (observed.Source is IColorImageOutput publisher)
+                {
+                    if (origin is not { Managed: false } || origin.HostGeneration != host.Generation
+                        || !ReferenceEquals(origin.Graphics, observed.Graphics))
+                    {
+                        throw new InvalidOperationException("Standard video color publisher has no current factory/context correspondence.");
+                    }
+
+                    var standardIdentity = current.Root.ObserveInputIdentity(observed.Graphics);
+                    var standardStamp = standardIdentity.Stamp;
+                    var rootContext = current.Root.Token.Context;
+                    if (standardStamp.DeviceId != rootContext.DeviceId || standardStamp.QueueId != rootContext.QueueId
+                        || standardIdentity.NativeD2dDeviceIdentity != current.Root.Identity.NativeD2dDeviceIdentity)
+                    {
+                        throw new InvalidOperationException("Standard video color publisher is outside the actual root device and queue.");
+                    }
+
+                    current.StandardColorSource = ((IVideoFileSource)cached, publisher);
+                }
+
+                return fileReads.BeginVideoRead(cached, position);
             }
             // 項目のコンテキストはルートと異なるため、既存のルーターが
             // それぞれの不変のデバイスとキューの組を保持して検証する。
@@ -253,7 +273,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
                         entry.Current = current;
                     }
                     var bindingStamp = new BindingStamp(host.Generation, host.Generation, Interlocked.Increment(ref nextSourceBinding),
-                        origin!.SourceContext!.Value.DeviceGeneration, origin.Adapter!.GetType().AssemblyQualifiedName!, 1);
+                        origin!.SourceContext!.Value.DeviceGeneration, origin.Plugin.GetType().AssemblyQualifiedName!, 1);
                     entry.Session = host.VideoSessions.Open(entry.Source, entry.Key, bindingStamp, entry.Signal, () => Capture(entry), () => IsCurrent(entry), () => Disconnect(entry));
                     var binding = new VideoFileSourceBinding(bindingStamp, entry.Source, entry.Key, () => IsCurrent(entry), () => Capture(entry));
                     entry.Binding = binding;
@@ -303,7 +323,8 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
                 throw new VideoInputResolutionSnapshotStaleException();
             }
 
-            var update = entry.Session!.BeginSourceUpdate(receiver.SourceContext, position);
+            // コピー配置でもグラフ配置でも、素材の最初の読取りは照合済みの描画キューに積む。
+            var update = entry.Session!.BeginSourceUpdate(receiver.SourceContext, position, allowConsumerOrderedGpuInput: true);
             entry.LastUpdate = update.Context.Frame.UpdateSequence;
             host.Assignments.ObserveUpdate(entry.ItemId, entry.Source, entry.Key, current.Presentation, entry.LastUpdate);
             try
@@ -334,11 +355,11 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             {
             }
         }
-        private sealed class VideoCall(NativeVideoInputConnection owner, object video, VideoItem item, NativeTimelineRootScopeConnection.Scope root, TimelineSourceUsage usage) : INativeVideoUpdateScope
+        private sealed class VideoCall(NativeVideoInputConnection owner, object video, VideoItem item, NativeTimelineRootScopeConnection.Scope root) : INativeVideoUpdateScope
         {
             internal readonly object Video = video; internal readonly VideoItem Item = item; internal readonly NativeTimelineRootScopeConnection.Scope Root = root;
-            internal bool CanPlaceGraph => usage == TimelineSourceUsage.Playing && owner.canHandOffGraph(Root);
             internal Attachment? Entry;
+            internal (IVideoFileSource Cached, IColorImageOutput Publisher)? StandardColorSource;
             internal TimeSpan SourcePosition = root.Token.Frame.Position;
             internal string Presentation => "video-position:" + SourcePosition.Ticks;
             internal SourceExecutionDomain Domain => Root.Token.Frame.Domain == ExecutionDomain.Export ? SourceExecutionDomain.Export : SourceExecutionDomain.Preview;
@@ -355,17 +376,36 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             public void Complete()
             {
                 RequireCurrent();
-                if (Entry is not null)
+                if (Entry is not null || NativeVideoSourceBoundary.Output.GetValue(Video) is not ISourceOutput output)
                 {
                     return;
                 }
-                // ネイティブ Update が成功した後の実際のバックエンドを特定する。
-                // 受け渡し機能に対応するバックエンドがフレームを公開しなかった場合は、標準 SDR へ切り替えず失敗として扱う。
+
+                // VideoSource は素材を開いた時の画像を使い続け、選択済みキャッシュに Update を委譲する。
+                // この更新でキャッシュを通った発行元に限り、標準出力に対応する色情報を読む。
                 var cached = NativeVideoSourceBoundary.Source.GetValue(Video);
-                if ((cached is null || !owner.TryManagedObserved(cached))
-                    && NativeVideoSourceBoundary.Output.GetValue(Video) is ISourceOutput output)
+                if (StandardColorSource is { } standard)
                 {
-                    owner.StandardInputCompleted?.Invoke(Item, output);
+                    if (!ReferenceEquals(cached, standard.Cached) || (bool)NativeVideoSourceBoundary.CachedDisposed.GetValue(cached)!)
+                    {
+                        throw new InvalidOperationException("Standard video color publisher changed during Update.");
+                    }
+
+                    var publication = standard.Publisher.OutputColor;
+                    if (publication.Kind == ColorOutputKind.Image
+                        && (output.Output is not { NativePointer: not 0 } image
+                            || standard.Cached.Output?.NativePointer != image.NativePointer))
+                    {
+                        throw new InvalidOperationException("Published video color does not describe the image in the native output.");
+                    }
+
+                    RequireCurrent();
+                    owner.StandardInputCompleted?.Invoke(Item, output, publication);
+                }
+                else if (cached is null || !owner.TryManagedObserved(cached))
+                {
+                    // 成功した標準動画のうち、公開色を持たない出力だけを従来の互換経路へ渡す。
+                    owner.StandardInputCompleted?.Invoke(Item, output, null);
                 }
             }
             public void Fault(Exception error)
@@ -424,15 +464,15 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
                         throw new InvalidOperationException("Native video transaction rejected: " + transaction.Result);
                     }
 
-                    using var placed = (parent.CanPlaceGraph ? DirectXCanonicalSurfaceCopy.TryPlaceAcceptedIntegerRgb(
-                        direct, entry.Graphics.DeviceContext, update.Context, decoded.Geometry.Transform) : null)
+                    using var placed = DirectXCanonicalSurfaceCopy.TryPlaceAcceptedIntegerRgb(
+                        direct, entry.Graphics.DeviceContext, update.Context, decoded.Geometry.Transform)
                         ?? DirectXCanonicalSurfaceCopy.PlaceNativeRgb(direct, entry.Graphics.DeviceContext, update.Context,
                         decoded.Geometry.Transform, PipelineComposition.CreateFrameUseFactory(), entry.Sampling);
                     var output = (ISourceOutput?)NativeVideoSourceBoundary.Output.GetValue(parent.Video) ?? throw new InvalidOperationException("Native video output absent.");
                     var previous = entry.Output;
                     transaction.CommitOutputAtomic(placed, () => owner.Connect(entry, output), () => owner.Restore(entry, output, previous));
                     var publication = entry.Session!.ReadPublication() ?? throw new InvalidOperationException("Committed native video publication absent.");
-                    owner.host.Assignments.ObserveCommit(entry.ItemId, entry.Source, entry.Key, parent.Presentation, ++entry.Publication, update.Context.Frame.UpdateSequence, parent.Entry!.Session!.CaptureResolutionSnapshot().Request,
+                    owner.host.Assignments.ObserveCommit(entry.ItemId, entry.Source, entry.Key, parent.Presentation, ++entry.Publication, publication.Frame.Frame.UpdateSequence, publication.Resolution.Request,
                         new()
                         {
                             DetectedSignal = entry.Signal,
@@ -512,7 +552,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             out ManagedInputInterpretation interpretation)
             => Import(output, destination, out interpretation, out _);
         internal DirectXTransformOutputLease? Import(ISourceOutput output, NativeTimelineRootScopeConnection.Scope destination,
-            out ManagedInputInterpretation interpretation, out EffectColorDescription? actual, bool allowPlacementGraph = false)
+            out ManagedInputInterpretation interpretation, out EffectColorDescription? actual)
         {
             interpretation = ManagedInputInterpretation.Unavailable;
             actual = null;
@@ -553,7 +593,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
 
             var capturedInterpretation = YMM4ColorManagementPlugin.ColorPipeline.Effects.EffectInputInterpretationFactory.FromVideo(entry.Key, read.Publication.Input.SourceColor, placement, actual);
             var imported = DirectXCanonicalSurfaceCopy.ImportPublication((DirectXTransformOutputLease)read.Output, entry.Graphics.DeviceContext, read.ReadTicket, destination.Identity, destination.Context,
-                host.Frames.AcquireUpdateReadAuthority(destination.Source, destination.Token), PipelineComposition.CreateFrameUseFactory(), () => { read.RequireCurrent(); destination.RequireCurrent(); if (!IsCurrent(entry)) { throw new VideoInputResolutionSnapshotStaleException(); } }, actual, allowPlacementGraph);
+                host.Frames.AcquireUpdateReadAuthority(destination.Source, destination.Token), PipelineComposition.CreateFrameUseFactory(), () => { read.RequireCurrent(); destination.RequireCurrent(); if (!IsCurrent(entry)) { throw new VideoInputResolutionSnapshotStaleException(); } }, actual);
             interpretation = capturedInterpretation;
             return imported;
         }

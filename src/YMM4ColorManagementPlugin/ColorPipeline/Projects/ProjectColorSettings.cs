@@ -34,9 +34,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
             }
             return Timeline.ExplicitColorSpace.Clone();
         }
-        // プロジェクトの受け付け、編集、保存時は、現在選ばれていない手動設定も検証する。
-        // フレーム処理では検証済みの有効なタイムラインカラースペースだけを使う。
-        internal string? SettingsReadError { get; set; }
         internal double OutputWhiteNits => DefaultSdrWhiteNits;
         internal double OutputHdrPeakNits => DefaultHdrPeakNits;
 
@@ -61,6 +58,8 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
             => left.Scenes.Count == right.Scenes.Count && left.Scenes.All(pair =>
                 right.Scenes.TryGetValue(pair.Key, out var value) && ProjectSceneColorSettings.SameValues(pair.Value, value));
 
+        // プロジェクトの受け付け、編集、保存時は、現在選ばれていない手動設定も検証する。
+        // フレーム処理では検証済みの有効なタイムラインカラースペースだけを使う。
         internal void ValidateColorSpaces(ProjectColorDefinitionSnapshot definitions)
         {
             Timeline.Validate();
@@ -112,7 +111,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
         public static ProjectColorSettings Clone(ProjectColorSettings source, bool includeScenes = true) => new()
         {
             Timeline = source.Timeline.Clone(validate: false),
-            SettingsReadError = source.SettingsReadError,
             ParticipationMode = source.ParticipationMode,
             FallbackInputProfile = source.FallbackInputProfile,
             Output = source.Output with { Color = source.Output.Color.Copy() },

@@ -5,9 +5,11 @@
     <DefineConstants>$(DefineConstants);YMM4_CST_SHADER_GENERATOR</DefineConstants>
     <AssemblyName>YMM4ColorManagementPlugin.SourceShaderGenerator</AssemblyName>
     <RootNamespace>YMM4ColorManagementPlugin.SourceShaderGenerator</RootNamespace>
-    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../ShaderBytecodeOutput.cs" Link="ShaderBytecodeOutput.cs" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/SourceRgb/D3D11/VideoInputShaderKey.cs" Link="VideoInputShaderKey.cs" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/StandardOutput/StandardVideoQuantizationShaderSource.cs" Link="StandardVideoQuantizationShaderSource.cs" />
     <!-- 生成器は別プロセスで起動するため、シェーダーのコンパイルに必要な DLL を出力先へコピーする。 -->
     <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Vortice.D3DCompiler"><HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath><Private>true</Private></Reference>
@@ -16,6 +18,6 @@
     <!-- 生成時の伝達関数の順序を、実行時に使う CST の定義表とそろえる。 -->
     <Compile Include="../../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Settings/Color/CstColorDefinitions.cs" Link="CstColorDefinitions.cs" />
     <ProjectReference Include="../../../../src/YMM4ColorManagementPlugin/ColorModel/YMM4ColorManagementPlugin.ColorModel.csproj" />
-    <ProjectReference Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <ProjectReference Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/YMM4ColorManagementPlugin.Rendering.DirectX.Runtime.csproj" />
   </ItemGroup>
 </Project>

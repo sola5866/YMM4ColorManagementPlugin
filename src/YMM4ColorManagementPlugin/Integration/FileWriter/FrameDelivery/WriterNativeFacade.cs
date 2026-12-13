@@ -3,6 +3,7 @@ using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Plugin.FileWriter;
 using YMM4ColorManagementPlugin.ColorPipeline.Export.Execution;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 
 namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
 {
@@ -17,6 +18,7 @@ namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
         private long sequence;
         private IGraphicsDevicesAndContext? graphics;
         private bool nativeInputClosed;
+        internal WriterHostMetrics? Metrics { get; } = WriterHostMetrics.TryCreate();
         public VideoFileWriterSupportedStreams SupportedStreams => native.SupportedStreams;
         public bool IsGpuFrameSupported => true;
         internal void PrepareCallback(ID2D1Bitmap borrowed, ResourceStamp callbackResource, long expectedSequence, IGraphicsDevicesAndContext devices)
@@ -74,6 +76,16 @@ namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
             {
                 RequireNativeInput();
                 session.WriteAudio(samples, native.WriteAudio);
+            }
+        }
+
+        // 描画失敗と同じフレームの音声入力が重なっても、外部 Writer への中止通知は
+        // 音声コールバックの返却を待つ。確定処理の停止を解除する通常の Abort はここを通らない。
+        internal void AbortFrame(Exception error)
+        {
+            lock (writerInput)
+            {
+                session.Abort(error);
             }
         }
 

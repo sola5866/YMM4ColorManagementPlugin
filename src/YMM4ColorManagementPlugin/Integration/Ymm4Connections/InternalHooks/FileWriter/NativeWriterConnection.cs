@@ -13,6 +13,8 @@ using YMM4ColorManagementPlugin.ColorPipeline.Export.Execution;
 using YMM4ColorManagementPlugin.Integration.Composition;
 using YMM4ColorManagementPlugin.Integration.Composition.Timeline;
 using YMM4ColorManagementPlugin.PluginApi;
+using YMM4ColorManagementPlugin.Rendering.DirectX.Writers;
+using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Completion;
 
 namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.FileWriter
 {
@@ -194,28 +196,17 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             var type = AssemblyBuilder.DefineDynamicAssembly(new("WriterCallbacks_" + binding), AssemblyBuilderAccess.RunAndCollect).DefineDynamicModule("Callbacks").DefineType("Callbacks", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
             var begin = type.DefineField("Begin", typeof(Func<object, CancellationToken, object>), FieldAttributes.Public | FieldAttributes.Static);
             var created = type.DefineField("Created", typeof(Func<object, CancellationToken, Task, Task>), FieldAttributes.Public | FieldAttributes.Static);
-            var progress = type.DefineField("Progress", typeof(Func<object, object, ProgressMessage, ProgressMessage>), FieldAttributes.Public | FieldAttributes.Static);
             var failed = type.DefineField("Failed", typeof(Func<object, Exception, Exception>), FieldAttributes.Public | FieldAttributes.Static);
-            var prefix = type.DefineMethod("Prefix", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [typeof(object), typeof(CancellationToken), typeof(object).MakeByRefType(), typeof(ProgressMessage).MakeByRefType()]);
+            var prefix = type.DefineMethod("Prefix", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [typeof(object), typeof(CancellationToken), typeof(object).MakeByRefType()]);
             prefix.DefineParameter(1, ParameterAttributes.None, "__instance");
             prefix.DefineParameter(2, ParameterAttributes.None, "__1");
             prefix.DefineParameter(3, ParameterAttributes.None, "__state");
-            prefix.DefineParameter(4, ParameterAttributes.None, "__0");
             var il = prefix.GetILGenerator();
             il.Emit(OpCodes.Ldarg_2);
             il.Emit(OpCodes.Ldsfld, begin);
             il.Emit(OpCodes.Ldarg_0);
             il.Emit(OpCodes.Ldarg_1);
             il.Emit(OpCodes.Callvirt, begin.FieldType.GetMethod("Invoke")!);
-            il.Emit(OpCodes.Stind_Ref);
-            il.Emit(OpCodes.Ldarg_3);
-            il.Emit(OpCodes.Ldsfld, progress);
-            il.Emit(OpCodes.Ldarg_2);
-            il.Emit(OpCodes.Ldind_Ref);
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldarg_3);
-            il.Emit(OpCodes.Ldind_Ref);
-            il.Emit(OpCodes.Callvirt, progress.FieldType.GetMethod("Invoke")!);
             il.Emit(OpCodes.Stind_Ref);
             il.Emit(OpCodes.Ret);
             var postfix = type.DefineMethod("Postfix", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [typeof(object), typeof(CancellationToken), typeof(Task).MakeByRefType()]);
@@ -244,7 +235,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             var result = type.CreateType()!;
             var exact = binding;
             result.GetField("Begin")!.SetValue(null, new Func<object, CancellationToken, object?>((native, cancellation) => BeginWithCancellation(exact, native, cancellation)));
-            result.GetField("Progress")!.SetValue(null, new Func<object?, object, ProgressMessage, ProgressMessage>(AttachProgress));
             result.GetField("Created")!.SetValue(null, new Func<object?, CancellationToken, Task, Task>((state, cancellation, task) => CreatedTask(state as Invocation, task, cancellation)));
             result.GetField("Failed")!.SetValue(null, new Func<object?, Exception?, Exception?>((state, error) => CreateFailed(state as Invocation, error)));
             return (result.GetMethod("Prefix")!, result.GetMethod("Postfix")!, result.GetMethod("Finalizer")!);
@@ -320,7 +310,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         private sealed class Invocation(NativeWriterConnection owner, HostObjectId writer, ExportOperationCoordinator.Scope scope, IDisposable? commandLineProject)
         {
             internal NativeWriterConnection Owner => owner;
-            internal ProgressScope? Progress;
             private bool restored;
             internal void Restore()
             {
@@ -335,6 +324,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             internal async Task Observe(Task task, CancellationToken cancellation)
             {
                 Exception? failure = null;
+                task = owner.DrainVideoAsync(scope.Operation, task);
                 var observing = owner.host.Exports.ObserveCompletionAsync(writer, task, cancellation);
                 // 呼び出し元へ返すタスクは、Writer の処理すべてが終了するまで待つ。
                 // この接続の CPU 受付は、後続のデバイス終了ガードより先に閉じる。
@@ -383,19 +373,11 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                     await observing.ConfigureAwait(false);
                 }
                 catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
-                try
+                if (scope.Operation.Session is { } session && nativeFacades.TryGetValue(session, out var facade))
                 {
-                    if (failure is null)
-                    {
-                        Progress?.Success();
-                    }
-                    else
-                    {
-                        Progress?.Fail(failure);
-                    }
+                    facade.Metrics?.Finish(session, failure);
                 }
-                catch (Exception notification) { failure = failure is null ? notification : new AggregateException(failure, notification); }
-                finally { Progress?.Dispose(); }
+
                 if (failure is not null)
                 {
                     ExceptionDispatchInfo.Capture(failure).Throw();
@@ -448,8 +430,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         private static bool Render(long id, object native, object[] arguments)
         {
             var owner = Enter(id);
-            CancellationToken canonicalCancellation = default;
             WriterSession? acceptedSession = null;
+            WriterNativeFacade? facade = null;
             try
             {
                 if (!owner.host.Exports.TryGetCurrent(out _))
@@ -470,10 +452,14 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
 
                 var operation = owner.host.Exports.RequireCurrentOperation();
                 var writerSession = acceptedSession = operation.Session;
+                WriterFrameTiming? timing = null;
                 void UpdateRoot() => Invoke(RootUpdate, source, [observed.Timeline.VideoInfo.GetTimeFrom(index), TimelineSourceUsage.Exporting]);
                 if (writerSession is not null)
                 {
-                    canonicalCancellation = operation.Cancellation;
+                    nativeFacades.TryGetValue(writerSession, out facade);
+                    timing = facade?.Metrics?.Observe(writerSession.NextSequence);
+                    using var update = timing?.Measure("update");
+                    using var completion = writerSession.NextSequence > 0 ? new DirectXProducerCompletion.WriterUpdate() : null;
                     owner.generated.UpdateForWriterCapture(source, UpdateRoot);
                 }
                 else
@@ -484,7 +470,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                 var sourceId = owner.host.Identities.Get(source);
                 CompositeFrameInfo? info = null;
                 var borrowNativeGraph = writerSession is not null
-                    && owner.host.Presenter.TryGetNativePreviewMetadata(sourceId, out info) == CompositeFrameStatus.Success;
+                    && owner.host.Presenter.TryGetNativeGraphMetadata(sourceId, out info) == CompositeFrameStatus.Success;
                 var status = borrowNativeGraph ? CompositeFrameStatus.Success : owner.host.Presenter.TryGetCurrentFrame(sourceId, out info);
                 if (status != CompositeFrameStatus.Success)
                 {
@@ -505,12 +491,12 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                             throw new InvalidOperationException("Writer completed canvas unavailable.");
                         }
 
-                        if (!nativeFacades.TryGetValue(writerSession, out var facade))
+                        if (facade is null)
                         {
                             throw new InvalidOperationException("Managed Writer native facade absent.");
                         }
 
-                        owner.frameDelivery.Deliver(facade, operation, writerSession, sourceId, info, writerCanvas, target, index, borrowNativeGraph, graphics);
+                        owner.frameDelivery.Deliver(facade, operation, writerSession, sourceId, info, writerCanvas, target, index, borrowNativeGraph, graphics, timing);
                     }
                     catch (Exception error) { primary = error; throw; }
                     finally
@@ -598,7 +584,14 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             {
                 try
                 {
-                    acceptedSession?.Abort(error);
+                    if (facade is not null)
+                    {
+                        facade.AbortFrame(error);
+                    }
+                    else
+                    {
+                        acceptedSession?.Abort(error);
+                    }
                 }
                 catch (Exception cleanup)
                 {
@@ -664,119 +657,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             }
 
             return codes;
-        }
-        private static IEnumerable<CodeInstruction> RewriteLoop(IEnumerable<CodeInstruction> instructions)
-        {
-            var codes = instructions.Select(c => new CodeInstruction(c)).ToArray();
-            var run = typeof(Task).GetMethod(nameof(Task.Run), [typeof(Action)])!;
-            var calls = codes.Select((code, index) => (code, index)).Where(x => Equals(x.code.operand, run)).ToArray();
-            _ = ValidateVideoLaunch(codes, ResolveTargets().Render);
-            long exact;
-            lock (ownersGate)
-            {
-                exact = active?.binding ?? throw new InvalidOperationException("Writer loop owner absent.");
-            }
-
-            var call = new DynamicMethod("WriterVideoTask_" + exact, typeof(Task), [typeof(Action)], typeof(NativeWriterConnection), true);
-            var il = call.GetILGenerator();
-            il.Emit(OpCodes.Ldc_I8, exact);
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Call, typeof(NativeWriterConnection).GetMethod(nameof(RunVideo), BindingFlags.Static | BindingFlags.NonPublic)!);
-            il.Emit(OpCodes.Ret);
-            calls[0].code.operand = call;
-            return codes;
-        }
-        internal static MethodInfo ResolveVideoLoop()
-        {
-            var targets = ResolveTargets();
-            return NativeDelegateResolver.UniqueTarget(targets.Create, candidate =>
-                NativeDelegateResolver.Instructions(candidate).Count(c => c.Calls(typeof(Task).GetMethod(nameof(Task.Run), [typeof(Action)])!)) == 2
-                && NativeDelegateResolver.Targets(candidate).Any(child => NativeDelegateResolver.Instructions(child).Any(c => c.Calls(targets.Render))), "Writer video/audio launch");
-        }
-        internal static MethodInfo ValidateVideoLaunch(IReadOnlyList<CodeInstruction> codes, MethodInfo render)
-        {
-            var run = typeof(Task).GetMethod(nameof(Task.Run), [typeof(Action)])!;
-            var calls = codes.Select((c, i) => (c, i)).Where(x => x.c.Calls(run)).ToArray();
-            if (calls.Length != 2 || calls[0].i < 13)
-            {
-                throw new NotSupportedException("Native Writer task launch count changed.");
-            }
-
-            var at = calls[0].i;
-            var ctor = typeof(Action).GetConstructor([typeof(object), typeof(IntPtr)])!;
-            // 最初の Task は、同じキャッシュ済み Action か、そこへ新たに代入された Action を実行する。
-            // ローカル変数とフィールドは実際の IL から特定する。
-            var cache = codes[at - 2].operand as FieldInfo;
-            var local = LocalIndex(codes[at - 3], store: true);
-            var owner = LocalIndex(codes[at - 13], store: false);
-            if (codes[at - 6].opcode != OpCodes.Ldftn || codes[at - 6].operand is not MethodInfo video
-                || NativeDelegateResolver.Instructions(video).Count(c => c.Calls(render)) != 1
-                || codes[at - 5].opcode != OpCodes.Newobj || !Equals(codes[at - 5].operand, ctor) || codes[at - 4].opcode != OpCodes.Dup
-                || codes[at - 2].opcode != OpCodes.Stfld || cache?.FieldType != typeof(Action) || local < 0 || LocalIndex(codes[at - 1], false) != local
-                || codes[at - 12].opcode != OpCodes.Ldfld || !Equals(codes[at - 12].operand, cache) || codes[at - 11].opcode != OpCodes.Dup
-                || codes[at - 10].opcode != OpCodes.Brtrue && codes[at - 10].opcode != OpCodes.Brtrue_S
-                || codes[at - 10].operand is not Label target || !codes[at].labels.Contains(target) || codes[at - 9].opcode != OpCodes.Pop
-                || owner < 0 || LocalIndex(codes[at - 8], false) != owner || LocalIndex(codes[at - 7], false) != owner
-                || codes.Count(c => c.opcode == OpCodes.Stfld && Equals(c.operand, cache)) != 1
-                || Enumerable.Range(at - 12, 12).Any(i => codes[i].blocks.Count != 0 || codes[i].labels.Count != 0))
-            {
-                throw new NotSupportedException("Native Writer video Action/cache data flow changed.");
-            }
-
-            return video;
-        }
-        private static int LocalIndex(CodeInstruction code, bool store)
-        {
-            var special = store ? new[] { OpCodes.Stloc_0, OpCodes.Stloc_1, OpCodes.Stloc_2, OpCodes.Stloc_3 } : new[] { OpCodes.Ldloc_0, OpCodes.Ldloc_1, OpCodes.Ldloc_2, OpCodes.Ldloc_3 };
-            for (var i = 0; i < special.Length; i++)
-            {
-                if (code.opcode == special[i])
-                {
-                    return i;
-                }
-            }
-
-            if (code.opcode != (store ? OpCodes.Stloc : OpCodes.Ldloc) && code.opcode != (store ? OpCodes.Stloc_S : OpCodes.Ldloc_S))
-            {
-                return -1;
-            }
-
-            return code.operand switch
-            {
-                LocalBuilder local => local.LocalIndex,
-                LocalVariableInfo local => local.LocalIndex,
-                int value => value,
-                byte value => value,
-                _ => -1
-            };
-        }
-        private static Task RunVideo(long exact, Action video)
-        {
-            var owner = Enter(exact);
-            try
-            {
-                if (!owner.host.Exports.TryGetCurrent(out _))
-                {
-                    return Task.Run(video);
-                }
-                // ネイティブの外側ループは同期して順番に実行される。
-                // 全フレームの GPU 命令発行と完了確認は、その実行スレッドで行う。
-                // Task の失敗は従来どおりネイティブの WaitAll と後片付けに伝える。
-                try
-                {
-                    if (owner.nativeLegacyReadbackInstalled)
-                    {
-                        owner.RunStandardVideo(video);
-                    }
-                    else
-                    {
-                        video();
-                    }
-                    return Task.CompletedTask;
-                }
-                catch (Exception error) { return Task.FromException(error); }
-            }
-            finally { owner.Exit(); }
         }
         private static void CheckDraw(SharpGen.Runtime.Result result) => result.CheckError();
         private static void BeginNativeDraw(ID2D1RenderTarget target)

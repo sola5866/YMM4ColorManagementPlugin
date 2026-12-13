@@ -172,7 +172,7 @@ namespace YMM4ColorManagementPlugin.Integration.Tools.ProjectColorSettings
             if (context?.HasChanges == true || HasInvalidInputs)
             {
                 UpdateScenes();
-                SetStatus(context?.Draft.SettingsReadError ?? string.Empty);
+                SetStatus(string.Empty);
             }
             else
             {
@@ -239,7 +239,7 @@ namespace YMM4ColorManagementPlugin.Integration.Tools.ProjectColorSettings
                 }
                 UpdateScenes();
             }
-            SetStatus(context?.Draft.SettingsReadError ?? string.Empty);
+            SetStatus(string.Empty);
             NotifyScene();
         }
 

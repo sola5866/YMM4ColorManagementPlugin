@@ -4,7 +4,6 @@ using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.PluginApi.FileWriter;
 using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Plugin.FileWriter;
-using ColorSpace = YMM4ColorManagementPlugin.PluginApi.ColorSpace;
 
 namespace YMM4ColorManagementPlugin.Rendering.DirectX
 {
@@ -15,12 +14,16 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
 
         internal ColorBitmapView(WriterBitmapBorrow borrow) => this.borrow = borrow;
 
-        internal WriterBitmapBorrow Borrow => borrow ?? throw new InvalidOperationException("Writer frame is not available.");
+        private WriterBitmapBorrow Borrow => borrow ?? throw new InvalidOperationException("Writer frame is not available.");
 
         public ID2D1Bitmap1 Bitmap => Borrow.Bitmap;
-        public PixelImageDescription Description => Borrow.Description;
-        public ColorSpace ColorSpace => Borrow.ColorSpace;
-        public ColorUpdateId UpdateId => Borrow.UpdateId;
+
+        /// <summary>借用面の物理寸法と論理描画範囲です。</summary>
+        public ColorSurfaceDescription Description => Borrow.Description;
+
+        /// <summary>この面の画素と同じ更新で発行された色情報です。</summary>
+        public ColorGraphInfo Info => Borrow.Info;
+
         public IGraphicsDevicesAndContext GraphicsDevices => Borrow.Devices;
     }
 
@@ -29,7 +32,7 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
     {
         TimelineRgbSpace VideoInput { get; }
         void PrepareColor(ColorWriterSessionInfo info, CancellationToken cancellationToken);
-        void WriteColorManagedVideo(ColorBitmapView frame);
+        void WriteColorManagedVideo(scoped ColorBitmapView frame);
 
         /// <summary>映像と音声を締め切り、確定前の出力を仕上げます。</summary>
         void CompleteInput();
@@ -43,64 +46,19 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
         Task Completion { get; }
     }
 
-    // 同梱アダプターが共有の GPU 予算と既存のエンコード計画を使うための内部接続。
-    internal interface IWriterHostServices
-    {
-        void UseHostServices(VideoFileWriterColorContext context);
-    }
-
-    // 読取り用の借用はコールバックが閉じると一斉に無効化する。
-    internal sealed class WriterBitmapBorrow(IColorManagementHost? owner, IGraphicsDevicesAndContext devices,
-        ID2D1Bitmap1 bitmap, PixelImageDescription description, ColorSpace space, ColorUpdateId updateId,
-        ColorFrameInfo issued, int frameIndex, long sequence, Action abandon) : IDisposable
+    // ビットマップを借りたスレッドとコールバックの有効期間を照合する。
+    internal sealed class WriterBitmapBorrow(IGraphicsDevicesAndContext devices, ID2D1Bitmap1 bitmap,
+        ColorSurfaceDescription description, ColorGraphInfo info) : IDisposable
     {
         private readonly int callbackThread = Environment.CurrentManagedThreadId;
-        private List<FrameLease>? active = [];
+        private bool active = true;
 
-        internal ID2D1Bitmap1 Bitmap => active is not null && Environment.CurrentManagedThreadId == callbackThread
+        internal ID2D1Bitmap1 Bitmap => active && Environment.CurrentManagedThreadId == callbackThread
             ? bitmap : throw new InvalidOperationException("Writer bitmap callback has ended or moved to another thread.");
-        internal PixelImageDescription Description => description;
-        internal ColorSpace ColorSpace => space;
-        internal ColorUpdateId UpdateId => updateId;
+        internal ColorSurfaceDescription Description => description;
+        internal ColorGraphInfo Info => info;
         internal IGraphicsDevicesAndContext Devices => devices;
-        internal ColorFrameInfo Issued => issued;
-        internal int FrameIndex => frameIndex;
-        internal long Sequence => sequence;
-        internal void Quarantine() => abandon();
 
-        internal ColorResult<FrameLease> Acquire(ColorGraphicsSession graphics)
-        {
-            if (Environment.CurrentManagedThreadId != callbackThread)
-            {
-                return ColorResult<FrameLease>.FromStatus(ColorStatus.WrongThread);
-            }
-            if (active is null)
-            {
-                return ColorResult<FrameLease>.FromStatus(ColorStatus.StaleUpdate);
-            }
-            if (owner is null || !graphics.MatchesWriter(owner, devices.DeviceContext))
-            {
-                return ColorResult<FrameLease>.FromStatus(ColorStatus.WrongDevice);
-            }
-
-            var hold = new FrameImageHold(bitmap.QueryInterface<ID2D1Image>(), []);
-            var lease = new FrameLease(graphics, hold, description, space, ColorOrigin.Known, updateId,
-                toneOutputPeakNits: null, writerBorrow: true);
-            active.Add(lease);
-            return ColorResult<FrameLease>.Ok(lease);
-        }
-
-        public void Dispose()
-        {
-            var ending = active;
-            active = null;
-            if (ending is not null)
-            {
-                foreach (var frame in ending)
-                {
-                    frame.Dispose();
-                }
-            }
-        }
+        public void Dispose() => active = false;
     }
 }

@@ -112,7 +112,7 @@
   <data name="ProjectOutputUnavailable" xml:space="preserve"><value>色設定を利用できません。</value></data>
   <data name="ProjectOutputSceneRemoved" xml:space="preserve"><value>未適用の変更があるシーンが削除されました。［変更を破棄］を押すと編集を再開できます。</value></data>
   <data name="ProjectOutputChanged" xml:space="preserve"><value>設定が変更されました。［変更を破棄］で読み直してください。</value></data>
-<data name="WriterFinalizing" xml:space="preserve"><value>ファイルを確定中</value></data><data name="WriterCancelled" xml:space="preserve"><value>出力を中止しました</value></data><data name="WriterFailed" xml:space="preserve"><value>出力に失敗しました</value></data>
+
   <data name="ProjectTimelineColorSpaceLabel" xml:space="preserve"><value>タイムラインカラースペース</value></data>
   <data name="ProjectTimelineReferenceKindLabel" xml:space="preserve"><value>タイムラインカラースペースの輝度基準</value></data>
   <data name="ProjectTimelineDisplayReference" xml:space="preserve"><value>ディスプレイ基準</value></data>

@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using YMM4ColorManagementPlugin.ColorModel.Catalog;
 using YMM4ColorManagementPlugin.ColorModel.Compilation;
-using YMM4ColorManagementPlugin.ColorModel.Compilation.Scalar;
 using YMM4ColorManagementPlugin.ColorModel.Definitions;
 using YMM4ColorManagementPlugin.ColorModel.Presets;
 using YMM4ColorManagementPlugin.PluginApi.Color;
@@ -23,31 +22,20 @@ namespace YMM4ColorManagementPlugin.SourceShaderGenerator
             var catalog = SharedColorPresetCatalog.GetBuiltIn();
             var view = new ColorDefinitionView(catalog);
             ColorEncodingPlan Plan(string gamut, string transfer) => ColorEncodingCompiler.Compile(view, SharedColorPresetCatalog.ResolveEncoding(gamut, transfer), transfer == "hlg" ? new EncodingParameters(100, hlgPeakNits: 1000, hlgSystemGamma: 1.2) : new EncodingParameters(100), true);
-            var source = new StringBuilder(Header).AppendLine();
+            var source = new StringBuilder(Header).AppendLine().Append(TransferFunctionHlsl.Source);
             var functions = new Dictionary<(string, string), string>();
             foreach (var side in new[] { "Input", "Output" })
             {
                 foreach (var transfer in CstColorDefinitions.Transfers)
                 {
                     var plan = Plan("bt2020-d65", transfer.Id);
-                    var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("cst-uniform-v1/" + side + "/" + transfer.Id))).ToLowerInvariant();
-                    var curve = (TransferDefinition)TypedColorDefinition.Read(catalog.Documents[transfer.Id]);
-                    ScalarNode? decode = null, encode = null;
-                    Dictionary<string, string>? symbols = null;
-                    if (transfer.Id == "gamma")
-                    {
-                        var defaults = curve.Parameters.ToDictionary(p => p.Key, p => p.Value.Default);
-                        var names = new HashSet<string> { "gamma" };
-                        decode = ScalarExpression.ParseSymbolic(curve.Decode, defaults, names);
-                        encode = ScalarExpression.ParseSymbolic(curve.Encode!, defaults, names);
-                        symbols = new() { { "gamma", "Cst" + side + "Params.y" } };
-                        // 式の出力は識別子だけを受け付けるため、定数バッファーの要素を HLSL の別名で参照する。
-                        symbols["gamma"] = "Cst" + side + "Gamma";
-                    }
+                    // 復号・符号化の接頭辞と接尾辞を付けた関数名を生成器の長さ制限内に収める。
+                    var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("cst-uniform-v1/" + side + "/" + transfer.Id)))[..48].ToLowerInvariant();
                     var to = side == "Input" ? "float3x3(In0.xyz,In1.xyz,In2.xyz)" : "float3x3(Back0.xyz,Back1.xyz,Back2.xyz)";
                     var from = side == "Input" ? "float3x3(InBack0.xyz,InBack1.xyz,InBack2.xyz)" : "float3x3(Out0.xyz,Out1.xyz,Out2.xyz)";
-                    source.AppendLine(ScalarEncodingHlsl.GenerateUniform(id, plan, new(to, from, "Cst" + side + "Params.x", "Cst" + side + "Params.z", "Cst" + side + "Params.w", "Cst" + side + "Luma.xyz", decode, encode, symbols)));
-                    functions[(side, transfer.Id)] = "cm_" + id[..48];
+                    var gamma = transfer.Id == "gamma" ? "Cst" + side + "Gamma" : null;
+                    source.AppendLine(ScalarEncodingHlsl.GenerateUniform(id, plan, new(to, from, "Cst" + side + "Params.x", "Cst" + side + "Params.z", "Cst" + side + "Params.w", "Cst" + side + "Luma.xyz", gamma)));
+                    functions[(side, transfer.Id)] = "cm_" + id;
                 }
             }
 
@@ -82,6 +70,7 @@ namespace YMM4ColorManagementPlugin.SourceShaderGenerator
                 return new
                 {
                     id = gamut.Id,
+                    primaries = ((RgbPrimariesDefinition)TypedColorDefinition.Read(catalog.Documents[gamut.Id])).Primaries,
                     toCanonical = linear.RgbToCanonical.Values,
                     fromCanonical = linear.CanonicalToRgb.Values,
                     luma = hlg is null ? null : new[] { hlg.RedLuma, hlg.GreenLuma, hlg.BlueLuma },
@@ -96,7 +85,7 @@ namespace YMM4ColorManagementPlugin.SourceShaderGenerator
                 scenes,
                 shaderSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))
             }, new JsonSerializerOptions { WriteIndented = true }));
-            Console.WriteLine("Generated CST uniforms from the shared definitions, symbolic AST and mapping mathematics.");
+            Console.WriteLine("Generated CST uniforms from the shared transfer functions and mapping mathematics.");
         }
         private const string Header = """
     cbuffer Constants:register(b0){

@@ -35,44 +35,62 @@ namespace YMM4ColorManagementPlugin.PluginApi
         public static ToneMapping Ymm4Pq { get; } = new(ToneMappingKind.Ymm4Pq);
 
         public static ToneMapping RgbClip(double limitNits)
+            => Require(TryRgbClip(limitNits));
+
+        /// <summary>RGB クリップの上限を nit で指定します。不正な値には Unsupported と引数名を返します。</summary>
+        public static ColorResult<ToneMapping> TryRgbClip(double limitNits)
         {
-            RequireNonNegative(limitNits, nameof(limitNits));
-            return new(ToneMappingKind.RgbClip, outputPeakNits: limitNits == 0 ? 0 : limitNits);
+            if (!double.IsFinite(limitNits) || limitNits < 0)
+            {
+                return ColorResult<ToneMapping>.FromStatus(ColorStatus.Unsupported, nameof(limitNits));
+            }
+
+            return ColorResult<ToneMapping>.Ok(new(ToneMappingKind.RgbClip, outputPeakNits: limitNits == 0 ? 0 : limitNits));
         }
 
         public static ToneMapping Mobius(double inputPeakNits, double outputPeakNits, double kneeNits,
             double exposureEv, double highlightSaturationPercent)
+            => Require(TryMobius(inputPeakNits, outputPeakNits, kneeNits, exposureEv, highlightSaturationPercent));
+
+        /// <summary>Mobius の要求値を作ります。ピークとニーの大小に応じた処理方式は変換時に選びます。</summary>
+        /// <returns>数値が範囲外の場合は Unsupported と最初に該当した引数名を返します。</returns>
+        public static ColorResult<ToneMapping> TryMobius(double inputPeakNits, double outputPeakNits, double kneeNits,
+            double exposureEv, double highlightSaturationPercent)
         {
             if (!double.IsFinite(inputPeakNits) || inputPeakNits <= 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(inputPeakNits));
+                return ColorResult<ToneMapping>.FromStatus(ColorStatus.Unsupported, nameof(inputPeakNits));
             }
 
-            RequireNonNegative(outputPeakNits, nameof(outputPeakNits));
-            RequireNonNegative(kneeNits, nameof(kneeNits));
+            if (!double.IsFinite(outputPeakNits) || outputPeakNits < 0)
+            {
+                return ColorResult<ToneMapping>.FromStatus(ColorStatus.Unsupported, nameof(outputPeakNits));
+            }
+
+            if (!double.IsFinite(kneeNits) || kneeNits < 0)
+            {
+                return ColorResult<ToneMapping>.FromStatus(ColorStatus.Unsupported, nameof(kneeNits));
+            }
+
             var scale = Math.Pow(2, exposureEv);
             if (!double.IsFinite(exposureEv) || !double.IsFinite(scale) || scale <= 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(exposureEv));
+                return ColorResult<ToneMapping>.FromStatus(ColorStatus.Unsupported, nameof(exposureEv));
             }
 
             if (!double.IsFinite(highlightSaturationPercent) || highlightSaturationPercent is < 0 or > 100)
             {
-                throw new ArgumentOutOfRangeException(nameof(highlightSaturationPercent));
+                return ColorResult<ToneMapping>.FromStatus(ColorStatus.Unsupported, nameof(highlightSaturationPercent));
             }
 
-            return new(ToneMappingKind.Mobius, outputPeakNits == 0 ? 0 : outputPeakNits, inputPeakNits,
+            return ColorResult<ToneMapping>.Ok(new(ToneMappingKind.Mobius,
+                outputPeakNits == 0 ? 0 : outputPeakNits, inputPeakNits,
                 kneeNits == 0 ? 0 : kneeNits, exposureEv == 0 ? 0 : exposureEv,
-                highlightSaturationPercent == 0 ? 0 : highlightSaturationPercent);
+                highlightSaturationPercent == 0 ? 0 : highlightSaturationPercent));
         }
 
-        private static void RequireNonNegative(double value, string name)
-        {
-            if (!double.IsFinite(value) || value < 0)
-            {
-                throw new ArgumentOutOfRangeException(name);
-            }
-        }
+        private static ToneMapping Require(ColorResult<ToneMapping> result)
+            => result.TryGet(out var mapping) ? mapping : throw new ArgumentOutOfRangeException(result.Detail);
     }
 
     public enum GamutMappingKind
@@ -99,12 +117,20 @@ namespace YMM4ColorManagementPlugin.PluginApi
 
         public static GamutMapping LuminancePreservingSoftCompression(double startPercent = 80)
         {
+            var result = TryLuminancePreservingSoftCompression(startPercent);
+            return result.TryGet(out var mapping) ? mapping : throw new ArgumentOutOfRangeException(result.Detail);
+        }
+
+        /// <summary>輝度を保つ色域圧縮の開始点を 0～99 % で指定します。範囲外では Unsupported と引数名を返します。</summary>
+        public static ColorResult<GamutMapping> TryLuminancePreservingSoftCompression(double startPercent = 80)
+        {
             if (!double.IsFinite(startPercent) || startPercent is < 0 or > 99)
             {
-                throw new ArgumentOutOfRangeException(nameof(startPercent));
+                return ColorResult<GamutMapping>.FromStatus(ColorStatus.Unsupported, nameof(startPercent));
             }
 
-            return new(GamutMappingKind.LuminancePreservingSoftCompression, startPercent == 0 ? 0 : startPercent);
+            return ColorResult<GamutMapping>.Ok(new(GamutMappingKind.LuminancePreservingSoftCompression,
+                startPercent == 0 ? 0 : startPercent));
         }
     }
 

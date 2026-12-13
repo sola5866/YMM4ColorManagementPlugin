@@ -1,6 +1,4 @@
 using YMM4ColorManagementPlugin.PluginApi.Frames;
-using YMM4ColorManagementPlugin.PluginApi.Preview;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;

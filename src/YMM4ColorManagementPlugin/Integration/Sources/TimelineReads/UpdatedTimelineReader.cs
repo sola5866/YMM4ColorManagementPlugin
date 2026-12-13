@@ -17,7 +17,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineReads
             var presenter = host.Presenter;
             var status = presenter.TryGetCurrentFrame(source, out current);
             nativeFrame = status == CompositeFrameStatus.Unavailable && presenter is CompositeFramePresenter native &&
-                native.TryGetNativePreviewMetadata(source, out current) == CompositeFrameStatus.Success;
+                native.TryGetNativeGraphMetadata(source, out current) == CompositeFrameStatus.Success;
             return nativeFrame ? CompositeFrameStatus.Success : status;
         }
 
@@ -25,43 +25,66 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineReads
             TimelineRgbSpace space, FrameStamp? expected, out IUpdatedTimelineRgbRead? read)
         {
             read = null;
-            var source = host.Identities.Get(native);
-            var presenter = host.Presenter;
-            var nativePresenter = presenter as CompositeFramePresenter;
-            var status = GetCurrent(host, source, out var current, out var nativeFrame);
-            if (status != CompositeFrameStatus.Success)
+            var evaluation = TimelineEvaluationGate.For(native).TryEnterRead();
+            if (evaluation is null)
             {
-                return status;
+                return CompositeFrameStatus.Busy;
             }
 
-            if (expected is { } exact && current!.Info.Frame != exact)
+            IDisposable? routeUse = null;
+            try
             {
-                return CompositeFrameStatus.StaleFrame;
-            }
+                var source = host.Identities.Get(native);
+                var presenter = host.Presenter;
+                var status = GetCurrent(host, source, out var current, out var nativeFrame);
+                if (status != CompositeFrameStatus.Success)
+                {
+                    return status;
+                }
 
-            var captured = current!;
+                if (expected is { } exact && current!.Info.Frame != exact)
+                {
+                    return CompositeFrameStatus.StaleFrame;
+                }
 
-            if (host.Graphics is not { } graphics || !graphics.TryBorrowIssued(captured.Info.Context, out var route, out var use))
-            {
-                return CompositeFrameStatus.WrongDevice;
-            }
+                var captured = current!;
 
-            using (use)
-            {
+                if (host.Graphics is not { } graphics || !graphics.TryBorrowIssued(captured.Info.Context, out var route, out routeUse))
+                {
+                    return CompositeFrameStatus.WrongDevice;
+                }
+
                 if (!route!.Identity.IsCurrent(context))
                 {
                     return CompositeFrameStatus.WrongDevice;
                 }
 
-                DirectXCompositeFrameAcquire acquire = nativeFrame
-                    ? (Action<ICompositeFrameReadScope> consume, out ICompositeFrameSubmission? submission)
-                        => nativePresenter!.TryUseNativePreview(source, captured.Info.Frame, captured.Info.Context, consume, out submission)
-                    : (Action<ICompositeFrameReadScope> consume, out ICompositeFrameSubmission? submission)
-                        => presenter.TryUseCurrentFrame(source, captured.Info.Frame, captured.Info.Context, consume, out submission);
-                status = DirectXCompositeRgbRead.TryAcquire(captured, context, acquire, space, out var result);
+                status = TryAcquirePublished(presenter, captured, nativeFrame, context, space, out var result);
+                if (result is not null)
+                {
+                    result.KeepSourceEvaluation(evaluation, routeUse!);
+                    evaluation = routeUse = null;
+                }
                 read = result;
                 return status;
             }
+            finally
+            {
+                try { routeUse?.Dispose(); }
+                finally { evaluation?.Dispose(); }
+            }
+        }
+
+        internal static CompositeFrameStatus TryAcquirePublished(ICompositeFramePresenter presenter, CompositeFrameInfo frame,
+            bool nativeFrame, ID2D1DeviceContext context, TimelineRgbSpace space, out DirectXCompositeRgbRead? read)
+        {
+            var header = frame.Info;
+            DirectXCompositeFrameAcquire acquire = nativeFrame
+                ? (Action<ICompositeFrameReadScope> consume, out ICompositeFrameSubmission? submission)
+                    => ((CompositeFramePresenter)presenter).TryUseNativeGraph(header.Frame.Source, header.Frame, header.Context, consume, out submission)
+                : (Action<ICompositeFrameReadScope> consume, out ICompositeFrameSubmission? submission)
+                    => presenter.TryUseCurrentFrame(header.Frame.Source, header.Frame, header.Context, consume, out submission);
+            return DirectXCompositeRgbRead.TryAcquire(frame, context, acquire, space, out read);
         }
     }
 }

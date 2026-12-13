@@ -1,5 +1,4 @@
 using YMM4ColorManagementPlugin.Preview.ColorManagement.Localization;
-using YMM4ColorManagementPlugin.Preview.Connection;
 using YMM4ColorManagementPlugin.Preview.Settings;
 using YMM4ColorManagementPlugin.Preview.ColorManagement;
 using YukkuriMovieMaker.Commons;
@@ -72,7 +71,7 @@ namespace YMM4ColorManagementPlugin.Preview.ColorManagement.Settings
             Func<bool>? imageFailure = null, PreviewSettingsService? service = null)
         {
             this.service = service;
-            readImageFailure = imageFailure ?? (() => PreviewDisplayConnection.ReadStatus().ImageFailure);
+            readImageFailure = imageFailure ?? (() => WindowsPreviewOwner.Current?.ImageFailed == true);
             this.features = features;
             if (features is not null)
             {
@@ -307,13 +306,12 @@ namespace YMM4ColorManagementPlugin.Preview.ColorManagement.Settings
         {
             features?.Refresh();
             var featureStatus = readFeatureState();
-            var published = PreviewDisplayConnection.ReadStatus();
-            var ownerStatus = published.Owner;
+            var ownerStatus = WindowsPreviewOwner.Status;
             var ownerMessage = ownerStatus switch
             {
-                "Unavailable" => ColorManagedPreviewResources.PreviewOwnerUnavailable,
-                "RestartRequired" => ColorManagedPreviewResources.PreviewOwnerRestartRequired,
-                "RestartToActivate" => ColorManagedPreviewResources.PreviewOwnerStartupRestart,
+                WindowsPreviewOwnerStatus.Unavailable => ColorManagedPreviewResources.PreviewOwnerUnavailable,
+                WindowsPreviewOwnerStatus.RestartRequired => ColorManagedPreviewResources.PreviewOwnerRestartRequired,
+                WindowsPreviewOwnerStatus.RestartToActivate => ColorManagedPreviewResources.PreviewOwnerStartupRestart,
                 _ => string.Empty,
             };
             if (ownerMessage.Length == 0 && readImageFailure())
@@ -331,8 +329,9 @@ namespace YMM4ColorManagementPlugin.Preview.ColorManagement.Settings
             OnPropertyChanged(nameof(HasColorStatusMessage));
             OnPropertyChanged(nameof(FeatureStatusMessage));
             OnPropertyChanged(nameof(HasFeatureStatusMessage));
-            var toneApplied = published.ToneApplied;
-            var toneReason = published.ToneReason;
+            var tone = PreviewToneMappingRuntimeStatus.Current;
+            var toneApplied = tone.Apply;
+            var toneReason = tone.Reason;
             IsToneMappingAvailable = features?.ColorDisplayEnabled != false && (featureStatus.ColorControlsAvailable ?? featureStatus.ColorAvailable);
             // トーンマッピングの状態表示には、プレビュー側が公開した判定を使う。編集中の値は適用後に反映する。
             ToneMappingStatusMessage = !IsToneMappingAvailable || toneApplied ? string.Empty : toneReason switch

@@ -1,29 +1,19 @@
 using System.Diagnostics;
 using YukkuriMovieMaker.Commons;
-#if !UNIFIED_PREVIEW
-using YMM4ColorManagementPlugin.PluginApi.Preview;
-#endif
 
 namespace YMM4ColorManagementPlugin.Preview.Settings
 {
     internal sealed record PreviewCommittedSettings(PreviewToneMappingPreferences Tone, PreviewFeaturePreferences Features, long Generation = 0)
     {
         internal static PreviewCommittedSettings Default => new(new(), new());
-#if !UNIFIED_PREVIEW
-        internal PreviewToneMappingSnapshot ToneSnapshot => new(new(Tone.Method, Tone.DisplayPeakLuminanceNits), Generation);
-#endif
+        internal PreviewToneMappingState ToneSnapshot => new(Tone.Method, Tone.DisplayPeakLuminanceNits, Generation);
         internal PreviewFeatureSnapshot FeatureSnapshot => new(Features, Generation);
     }
 
     // 設定ページの確定値と改訂番号を一つにまとめ、通知と保存をキューで順序付ける。
     internal sealed class PreviewSettingsService
-#if !UNIFIED_PREVIEW
-        : IPreviewSettingsService
-#endif
     {
-#if !INTEGRATION_PREVIEW
         internal static PreviewSettingsService Current => ColorManagement.PreviewSettings.Default.Service;
-#endif
         private readonly object gate = new();
         private readonly Action<PreviewCommittedSettings> adopt;
         private readonly Action save;
@@ -67,24 +57,6 @@ namespace YMM4ColorManagementPlugin.Preview.Settings
             }
         }
 
-#if !UNIFIED_PREVIEW
-        public PreviewToneMappingSnapshot GetToneMapping() => Snapshot.ToneSnapshot;
-
-        public bool TryUpdateToneMapping(PreviewToneMappingSettings settings, long expectedGeneration, out string reason)
-        {
-            ArgumentNullException.ThrowIfNull(settings);
-#if INTEGRATION_PREVIEW
-            if (remoteWrite is { } write)
-            {
-                var result = write(settings.Method, settings.DisplayPeakLuminanceNits, expectedGeneration);
-                reason = result.Reason;
-                return result.Accepted;
-            }
-#endif
-            return TryWriteTone(settings.Method, settings.DisplayPeakLuminanceNits, expectedGeneration, out reason);
-        }
-#endif
-
         internal bool TryWriteTone(string method, double peak, long expectedGeneration, out string reason)
         {
             bool accepted;
@@ -100,38 +72,6 @@ namespace YMM4ColorManagementPlugin.Preview.Settings
 
             return accepted;
         }
-
-#if INTEGRATION_PREVIEW
-        private PreviewDisplayToneWrite? remoteWrite;
-
-        internal void ConnectToneWriter(PreviewDisplayToneWrite write) => remoteWrite = write;
-
-        internal void ObserveRemoteSettings(string method, double peak, bool enabled, long generation)
-        {
-            Action<long>? tone;
-            Action<PreviewFeatureSnapshot>? features;
-            PreviewCommittedSettings snapshot;
-            lock (gate)
-            {
-                if (generation < current.Generation)
-                {
-                    return;
-                }
-
-                snapshot = new(new(method, peak), new(enabled), generation);
-                if (current == snapshot)
-                {
-                    return;
-                }
-
-                current = snapshot;
-                tone = Changed;
-                features = FeaturesChanged;
-            }
-            tone?.Invoke(generation);
-            features?.Invoke(snapshot.FeatureSnapshot);
-        }
-#endif
 
         internal bool TryUpdateFeatures(PreviewFeaturePreferences preferences, long expectedGeneration, out string reason)
         {

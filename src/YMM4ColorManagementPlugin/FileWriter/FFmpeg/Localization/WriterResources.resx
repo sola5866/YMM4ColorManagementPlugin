@@ -32,10 +32,10 @@
     <value>AAC additions: -aac_coder twoloop|fast, -cutoff Hz. MP4 additions: -movflags +faststart. Commands only: -c:a aac|libopus|flac|pcm_s16le|pcm_s24le|pcm_f32le, -b:a, -ac 1|2, --cm-audio-hz, --cm-audio-rate abr|vbr|cvbr|cbr, --cm-audio-format s16|s24|f32, --cm-audio-compression, --cm-audio-dither auto|none|tpdf, -f mp4|matroska, -an. Containers must agree with the video command.</value>
   </data>
   <data name="AudioCommandPreview" xml:space="preserve">
-    <value>Audio command preview</value>
+    <value>Audio arguments for the separate FFmpeg process</value>
   </data>
   <data name="AudioCommandPreviewHelp" xml:space="preserve">
-    <value>Output options for audio encoding and the final container. Input files and internal mux/synchronization operations are omitted.</value>
+    <value>These audio and final container options are passed to a separate FFmpeg process. Input files and internal mux and synchronization options are omitted.</value>
   </data>
   <data name="AudioRateControl" xml:space="preserve">
     <value>Audio rate control</value>
@@ -228,7 +228,7 @@
     <value>HDR AV1/VP9 requires 10-bit output; change bit depth explicitly.</value>
   </data>
   <data name="ErrorHEVCAMFBFrameControlHasNot" xml:space="preserve">
-    <value>HEVC AMF B-frame control has not been verified.</value>
+    <value>HEVC AMF B-frame control has not been verified. Leave B-frames blank to let the encoder choose, or select another encoding method.</value>
   </data>
   <data name="ErrorHardwareEncoderAndCodecDoNotMatch" xml:space="preserve">
     <value>Hardware encoder and codec do not match.</value>
@@ -507,7 +507,7 @@
     <value>HEVC Main10</value>
   </data>
   <data name="Preview" xml:space="preserve">
-    <value>Preview</value>
+    <value>FFmpeg process arguments</value>
   </data>
   <data name="PreviousValidPreviewNotice" xml:space="preserve">
     <value>
@@ -667,10 +667,10 @@ The command previews show the last valid values.</value>
     <value>GUI additions: -x265-params (cannot override GOP/B-frames), -movflags. Commands only: -c:v, -pix_fmt, -color_range, -s, -r, -crf/-cq/-global_quality/--cm-qp, --cm-rate-control crf|icq|cq|cqp|abr|vbr|cbr, -b:v, -maxrate, -bufsize (bits), -g, -bf, --cm-speed. Writer options: --cm-color-space project|sdr-bt709|sdr-bt2020|srgb|hdr-bt2100-pq|hdr-bt2100-hlg, --cm-reference-white, --cm-target-peak, --cm-tone clip|auto, --cm-gamut clip, --cm-mastering Rx,Ry,Gx,Gy,Bx,By,Wx,Wy,minNits,maxNits, --cm-max-cll MaxCLL,MaxFALL. Disable video: -vn. Omitted values use defaults; size, FPS and color space match the project.</value>
   </data>
   <data name="VideoCommandPreview" xml:space="preserve">
-    <value>Video command preview</value>
+    <value>Video arguments for the separate FFmpeg process</value>
   </data>
   <data name="VideoCommandPreviewHelp" xml:space="preserve">
-    <value>Output options used for video encoding. The internal intermediate file is MP4. The audio preview also shows the final container.</value>
+    <value>These video options apply when FFmpeg runs as a separate process. The intermediate file is MP4. The audio preview also shows the final container.</value>
   </data>
   <data name="VideoSettings" xml:space="preserve">
     <value>Video settings</value>
@@ -698,4 +698,13 @@ The command previews show the last valid values.</value>
   <data name="ErrorOutputDimensionsOutOfRange" xml:space="preserve"><value>Output dimensions must be between 1 and 16384 pixels per side.</value></data>
   <data name="FrameRateValue" xml:space="preserve"><value>{0} fps</value></data>
   <data name="WriterConnectionNotReady" xml:space="preserve"><value>The color management Writer connection is not ready.</value></data>
+  <data name="GpuEncodingHint" xml:space="preserve">
+    <value>With supported settings and hardware, video is encoded directly on the GPU.</value>
+  </data>
+  <data name="HardwareEncoderOpenFailed" xml:space="preserve">
+    <value>Could not start {0}. Check your video settings and make sure you have a compatible GPU and driver. You can also select software encoding if your FFmpeg build supports it.</value>
+  </data>
+  <data name="VideoEncoderMissing" xml:space="preserve">
+    <value>The selected FFmpeg build does not include {0}. Choose a build with this encoder or select another encoding method.</value>
+  </data>
 </root>

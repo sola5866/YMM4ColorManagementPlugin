@@ -12,6 +12,10 @@
 3. **Working RGB へ統一**: 動画と PNG の最終出力を、それぞれその時点の色から Working RGB へそろえます（CST 出力がすでにタイムラインカラースペースと同じ意味なら重複変換は行いません）。
 4. **合成とフレーム発行**: タイムラインカラースペースの背景に、YMM4 の配置・順序・アルファに従ってアイテムを重ねます。発行する完成フレームには、タイムラインカラースペース・描画範囲・更新識別情報が付きます。
 
+## 標準ファイルソースが色情報を発行する場合
+
+`IColorImageOutput` を実装する静止画プロバイダーの発行色は、標準ファクトリーがビットマップを生成したときに記録します。タイムラインは YMM4 がそのビットマップと配置を記録した描画を使います。動画は選択済みバックエンドの標準 `Update` が成功した時点で発行色を取得します。後で同じ面が上書きされる動画の画素は、入力処理の確定画像を使って次の段へ渡します。 [ファイルソースの発行方法](../../sdk/guides/frame-access.md#静止画動画を読む)
+
 ## 立ち絵・図形・文字の入力
 
 プラグイン本体は YMM4 が選んだソースの更新前後を照合し、その時点の画素と色をエフェクトへ渡します。外部プラグインが生成画像の色を伝える方法は[生成画像に色情報を付ける](../../sdk/guides/generated-sources.md)を参照してください。
@@ -44,9 +48,21 @@
 > **Working RGB は必ずしも線形光とは限りません**  
 > たとえば線形光でクロスフェードする場面切り替えでは、通知されたタイムラインカラースペースの伝達関数で両入力を線形化し、補間結果をタイムラインカラースペースへ戻して出力します。FP32 で受け取ったという情報だけではこの計算を決められません。
 
+## 書き出しで描画グラフを渡す範囲
+
+カラーマネジメント対応 Writer へ渡すルートでは、YMM4 の映像スレッドが `Exporting` で更新したソースを、その直後の描画で読みます。同じ更新と描画コンテキストを共有し、親が入力の寿命を保証できる場合、グループの Working RGB 変換を描画グラフに組み込みます。ルートがグラフを渡せる範囲は [Writer 用の更新処理](../../../src/YMM4ColorManagementPlugin/Integration/FileWriter/FrameDelivery/NativeTimelineCompositionConnection.Writer.cs) で判定します。
+
+YMM4 のエフェクトアイテムが、それまでの描画を入力にしながら背景にも残す場合、同じコマンドリストが複数回描かれます。クリッピングのマスクや合成順は YMM4 が決めます。先行するシェーダーが再評価されても、各エフェクトが指定した入力色と出力色、描画順を保ちます。
+
+### シーンアイテム内の非合成グループ
+
+書き出しでは、子シーン内の合成オフのグループに渡す入力を、子自身のエフェクト列が終わったところで確定します。縮小描画で上流の効果までつないで評価すると、等倍で同じ画素を得られる場合でも補間結果に差が出るためです。子シーンから親の `SceneItem` には、子の Working RGB で確定した合成面とその色を渡します。親は描画が完了するまでこの面を保持します。
+
 ## 関連ドキュメント・ソース
 
 - **公開 SDK**: [生成画像と描画色の通知](../../sdk/guides/generated-sources.md#生成画像と描画色の通知)
 - **関連ソース**:
   - [NativeTimelineCompositionConnection.cs](../../../src/YMM4ColorManagementPlugin/Integration/Composition/Timeline/NativeTimelineCompositionConnection.cs)（合成の接続）
   - [NativeTimelineRootScopeConnection.cs](../../../src/YMM4ColorManagementPlugin/Integration/Composition/Timeline/RootUpdates/NativeTimelineRootScopeConnection.cs)（子シーンの色設定解決）
+  - [NativeTimelineCompositionConnection.Graph.cs](../../../src/YMM4ColorManagementPlugin/Integration/Composition/Timeline/Graphs/NativeTimelineCompositionConnection.Graph.cs)（グループの入力を確定する条件）
+  - [NativeTimelineCompositionConnection.SceneComposition.cs](../../../src/YMM4ColorManagementPlugin/Integration/Composition/Timeline/Graphs/NativeTimelineCompositionConnection.SceneComposition.cs)（子シーンの完成面と親への受け渡し）

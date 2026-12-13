@@ -1,12 +1,12 @@
 using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.TimelineUpdate;
 using System.Diagnostics;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using HarmonyLib;
 using Vortice.Direct2D1;
 using YMM4ColorManagementPlugin.Integration.Composition;
 using YMM4ColorManagementPlugin.Integration.Composition.Timeline;
+using YMM4ColorManagementPlugin.Integration.Sources.TimelineReads;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames.Ownership;
@@ -25,7 +25,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private readonly Harmony harmony = new("YMM4ColorManagementPlugin.Integration.NativeTimelineOutput");
         private readonly Dictionary<object, PublishedOutput> sources = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<object, DeferredOutput> deferred = new(ReferenceEqualityComparer.Instance);
-        private readonly ConditionalWeakTable<object, DeferralRequest> requests = new();
         private bool installed;
 
         private sealed class DeferredOutput(FrameStamp frame, TimelineFrameBounds canvas, ExecutionContextStamp execution)
@@ -37,9 +36,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             internal bool IsPreparing;
             internal ExceptionDispatchInfo? Failure;
         }
-
-        private sealed record DeferralRequest(FrameStamp Frame, ExecutionContextStamp Execution, nint Context,
-            int Thread, Func<bool> DisplayActive);
 
         internal sealed record PublishedOutput(FrameStamp Frame, int Thread, ID2D1Image Image, DirectXStandardBgra8Submission Submission);
         internal Action<FrameStamp, DirectXStandardBgra8Submission>? BeforePublishForTests;
@@ -67,50 +63,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             }
         }
 
-        internal void RequestDeferral(object source, FrameStamp frame, ExecutionContextStamp execution,
-            nint context, Func<bool> displayActive)
-        {
-            lock (gate)
-            {
-                var thread = Environment.CurrentManagedThreadId;
-                var matches = sources.TryGetValue(source, out var prepared)
-                    ? prepared.Frame == frame && prepared.Thread == thread
-                    : deferred.TryGetValue(source, out var pending) && pending.Frame == frame && pending.Thread == thread;
-                if (installed && matches)
-                {
-                    requests.Remove(source);
-                    requests.Add(source, new(frame, execution, context, thread, displayActive));
-                }
-            }
-        }
-
-        internal bool TryTakeDeferral(object source, FrameStamp frame, ExecutionContextStamp execution, nint context)
-        {
-            DeferralRequest? request;
-            lock (gate)
-            {
-                if (!requests.TryGetValue(source, out request))
-                {
-                    return false;
-                }
-                requests.Remove(source);
-            }
-
-            var previous = request.Frame;
-            return previous.Root == frame.Root && previous.Source == frame.Source && previous.Domain == frame.Domain
-                && previous.UpdateSequence < frame.UpdateSequence
-                && request.Execution == execution && request.Context == context
-                && request.Thread == Environment.CurrentManagedThreadId && request.DisplayActive();
-        }
-
-        internal void ForgetDeferral(object source)
-        {
-            lock (gate)
-            {
-                requests.Remove(source);
-            }
-        }
-
         internal void Defer(object source, FrameStamp frame, TimelineFrameBounds canvas, ExecutionContextStamp execution)
         {
             lock (gate)
@@ -129,14 +81,18 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private PublishedOutput Prepare(object source, FrameStamp frame, TimelineFrameBounds canvas,
             DirectXFrameIdentityOwner identity, ID2D1DeviceContext context, DeferredOutput? pending)
         {
-            var status = host.Presenter.TryGetCurrentFrame(frame.Source, out var info);
+            var status = UpdatedTimelineReader.GetCurrent(host, frame.Source, out var info, out var nativeFrame);
             if (status != CompositeFrameStatus.Success || info?.Info.Frame != frame)
             {
                 throw new InvalidOperationException("The standard Output has no matching completed timeline frame: " + status);
             }
 
+            DirectXCompositeFrameAcquire? acquire = nativeFrame
+                ? (Action<ICompositeFrameReadScope> consume, out ICompositeFrameSubmission? submission) =>
+                    host.Presenter.TryUseNativeGraph(frame.Source, frame, info.Info.Context, consume, out submission)
+                : null;
             status = DirectXStandardBgra8Submission.TryPrepareWorking(host.Presenter, frame.Source, info, canvas,
-                identity, context, out var submission, nativeAcquire: null);
+                identity, context, out var submission, nativeAcquire: acquire);
             if (status != CompositeFrameStatus.Success || submission is null)
             {
                 throw new InvalidOperationException("The standard timeline Output could not be prepared: " + status);
@@ -214,6 +170,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         {
             try
             {
+                using var evaluation = TimelineEvaluationGate.For(source).TryEnterRead()
+                    ?? throw new InvalidOperationException("The deferred standard timeline Output is changing.");
                 if (host.Graphics is not { } graphics || !graphics.TryBorrowIssued(pending.Execution, out var route, out var use))
                 {
                     throw new InvalidOperationException("The deferred standard timeline Output has no drawing context.");
@@ -239,29 +197,34 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         {
             if (thread != Environment.CurrentManagedThreadId)
             {
-                throw new InvalidOperationException("Standard timeline Output was read on another thread.");
+                throw new InvalidOperationException("The standard timeline Output belongs to another thread.");
             }
         }
 
-        internal void Retire(object source)
+        internal bool Retire(object source)
         {
             PublishedOutput? previous;
             lock (gate)
             {
                 if (deferred.TryGetValue(source, out var pending))
                 {
+                    RequireOwnerThread(pending.Thread);
                     if (pending.IsPreparing)
                     {
                         throw new InvalidOperationException("Standard timeline Output was retired during preparation.");
                     }
                     deferred.Remove(source);
-                    return;
+                    return false;
                 }
 
-                if (!sources.Remove(source, out previous))
+                if (!sources.TryGetValue(source, out previous))
                 {
-                    return;
+                    return false;
                 }
+
+                // 所有スレッドには返していない画像を残し、正規の Update から退役できるようにする。
+                RequireOwnerThread(previous.Thread);
+                sources.Remove(source);
             }
 
             try
@@ -270,6 +233,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                 // 最後の読取りより後でクエリーを発行し、完了した面だけ返す。
                 RequireCompletion(previous.Submission.CompleteConsumer, "retirement");
                 ReturnedForTests?.Invoke(source, previous);
+                return true;
             }
             catch
             {
@@ -320,7 +284,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
 
                 sources.Clear();
                 deferred.Clear();
-                requests.Clear();
                 harmony.UnpatchAll(harmony.Id);
                 installed = false;
                 active = null;

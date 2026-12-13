@@ -106,7 +106,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.Updates
             }
         }
         // 完了を確認できない場合の引き渡しでも Completion は成功し得る。
-        // 通常の完了には、元のマーカーのクエリーの成功と通常経路の後片付けの成功が必要。
+        // 通常の完了には、GPU 完了の証明と通常経路の後片付けの成功が必要。
         internal bool IsNormallyCompleted
         {
             get
@@ -118,6 +118,58 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.Updates
             }
         }
         internal Task Completion => terminal.Task;
+
+        internal CompositeFrameStatus TryCompleteFromDraw(GraphDrawCompletion completion)
+        {
+            lock (gate)
+            {
+                if (unknownStarted || phase != Phase.Held || !completion.Matches(Frame, Context))
+                {
+                    return CompositeFrameStatus.Unavailable;
+                }
+
+                phase = Phase.Polling;
+                activeCalls++;
+            }
+
+            CompositeFrameStatus status;
+            try
+            {
+                status = endpoint.TryCompleteFromDraw(completion);
+            }
+            catch
+            {
+                BeginUnknown();
+                throw;
+            }
+            finally { EndCall(); }
+
+            lock (gate)
+            {
+                if (unknownStarted)
+                {
+                    return CompositeFrameStatus.ProviderStopped;
+                }
+
+                phase = status switch
+                {
+                    CompositeFrameStatus.Success => Phase.Releasing,
+                    CompositeFrameStatus.Unavailable => Phase.Held,
+                    _ => Phase.Unknown,
+                };
+            }
+
+            if (status == CompositeFrameStatus.Success)
+            {
+                ReleaseProven(deferUnknown: false);
+            }
+            else if (status != CompositeFrameStatus.Unavailable)
+            {
+                BeginUnknown();
+            }
+
+            return status;
+        }
 
         internal CompositeFrameStatus EnqueueCompletionMarker(ExecutionContextStamp exactContext, bool deferUnknown = false)
         {

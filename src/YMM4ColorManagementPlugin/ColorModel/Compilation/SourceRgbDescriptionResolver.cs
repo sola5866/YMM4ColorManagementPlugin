@@ -121,7 +121,6 @@ namespace YMM4ColorManagementPlugin.ColorModel.Compilation
             var encoding = new ColorEncoding(SharedColorPresetCatalog.GetBuiltIn().GetDocument(id).Reference(DefinitionScope.Catalog), new());
             if (!value.Encoding.Equals(encoding) || value.Definitions.Count != 0
                 || original.SourceColor.Kind == OriginalImageColorKind.EmbeddedIcc && original.OriginalGray
-                || original.SourceColor.Kind == OriginalImageColorKind.AssumedSrgb && !encoding.Equals(original.SourceColor.SrgbEncoding)
                 || value.Semantics.Luminance != RgbLuminanceState.RelativeWhite || value.Semantics.ReferenceKind != EffectReferenceKind.DisplayReferred
                 || value.Pixels.NominalPeak != 1 || original.SourceColor.Kind == OriginalImageColorKind.AssumedSrgb && original.Model != ImageDeviceColorModel.Rgb)
             {

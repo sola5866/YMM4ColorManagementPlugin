@@ -1,7 +1,7 @@
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 namespace YMM4ColorManagementPlugin.PluginApi.FileSource
 {
-    internal sealed class VideoInputSourceSignal
+    public sealed class VideoInputSourceSignal
     {
         public required string StorageId
         {
@@ -37,7 +37,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.FileSource
         }
     }
 
-    internal enum SourceColorAxisProvenance
+    public enum SourceColorAxisProvenance
     {
         Unknown = 0,
         ReliableEmbeddedMetadata = 1,

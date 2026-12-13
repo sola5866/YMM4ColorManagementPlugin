@@ -1,17 +1,19 @@
+using YMM4ColorManagementPlugin.PluginApi;
+using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning;
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Serialization;
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing;
-using YMM4ColorManagementPlugin.Integration.Ymm4Connections.Features;
-using YukkuriMovieMaker.Commons;
-using YukkuriMovieMaker.Player.Video;
-using YukkuriMovieMaker.Plugin.Effects;
-using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEditors.Observations;
 
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings
 {
+    internal readonly record struct CstExecutionSnapshot(CstManagedPlan Plan, long ToneRevision,
+        bool HasAccepted, bool InvalidSaved, bool PreviewRejected, string? Error,
+        CstPreparedTone? Tone, (long Host, long Project)? Project, ToneMapping AcceptedMapping);
+
     internal sealed class CstExecutionSettings(ColorSpaceTransformVideoEffect effect, object toneGate)
     {
         private readonly CstToneState executionTone = new();
-        private long settingsRevision;
+        private CstManagedPlan? managedPlan;
+        private ToneMapping acceptedMapping = ToneMapping.None;
         private CstSettingsDocument? executionSettingsSnapshot;
         internal CstSettingsDocument CaptureExecutionSettings(out long revision)
         {
@@ -22,28 +24,19 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings
             }
         }
 
-        // 本体だけが保持する設定を、型を保ったまま同梱アダプターに渡す。
-        internal (long SettingsRevision, long ToneRevision, CstSettingsDocument Settings) CaptureManagedSettings()
+        // 一度発行した計画は変更しない。編集時は保存用データと計画を同時に破棄する。
+        internal CstExecutionSnapshot CaptureManagedExecution()
         {
             lock (toneGate)
             {
-                return (settingsRevision, executionTone.Revision, executionSettingsSnapshot ??= CstSettingsDocument.Capture(effect));
+                managedPlan ??= new(executionSettingsSnapshot ??= CstSettingsDocument.Capture(effect));
+                var tone = GetCstToneState();
+                var accepted = !HasCstStandardObservation() && tone.HasAccepted;
+                return new(managedPlan, tone.Revision, accepted, tone.InvalidSaved, tone.PreviewRejected, tone.Error,
+                    accepted ? tone.Tone : null, accepted ? tone.Project : null, accepted ? acceptedMapping : ToneMapping.None);
             }
         }
 
-        internal ((long SettingsRevision, long ToneRevision, CstSettingsDocument Settings) Settings,
-            (long Revision, bool HasAccepted, bool InvalidSaved, bool PreviewRejected, string? Error,
-             (float Peak, float Output, float Knee, float Scale, float Coefficient, float Mix, int Mode)? Tone,
-             (long Host, long Project)? Project) Tone, bool Standard) CaptureManagedExecution()
-        {
-            lock (toneGate)
-            {
-                var snapshot = CaptureManagedSettings();
-                var tone = GetCstToneState();
-                tone.Revision = snapshot.ToneRevision;
-                return (snapshot, tone, HasCstStandardObservation());
-            }
-        }
         internal void InvalidateExecutionSettings(string? property)
         {
             if (property is not null && !CstEditableProperties.Names.Contains(property))
@@ -53,7 +46,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings
 
             lock (toneGate)
             {
-                settingsRevision++;
+                managedPlan = null;
                 executionSettingsSnapshot = null;
                 executionTone.SettingsChanged(property is null || property == nameof(ColorSpaceTransformVideoEffect.ToneMapping));
             }
@@ -82,17 +75,18 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings
                 return (executionSettingsSnapshot ??= CstSettingsDocument.Capture(effect), tone);
             }
         }
-        internal bool AcceptCstTone(long revision, (long Host, long Project)? project, (float Peak, float Output, float Knee, float Scale, float Coefficient, float Mix, int Mode)? tone)
+        internal bool TryAcceptCstTone(long revision, (long Host, long Project)? project, CstPreparedTone? tone, out bool changed, ToneMapping? mapping = null)
         {
             lock (toneGate)
             {
+                changed = false;
                 if (revision != executionTone.Revision)
                 {
                     return false;
                 }
 
                 var previous = (executionTone.Accepted, executionTone.Project, executionTone.HasAccepted, executionTone.Error, executionTone.PreviewRejected);
-                var changed = !executionTone.HasAccepted || executionTone.Error is not null || executionTone.PreviewRejected;
+                var notify = !executionTone.HasAccepted || executionTone.Error is not null || executionTone.PreviewRejected;
                 executionTone.Accepted = tone;
                 executionTone.Project = project;
                 executionTone.HasAccepted = true;
@@ -103,7 +97,9 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings
                     (executionTone.Accepted, executionTone.Project, executionTone.HasAccepted, executionTone.Error, executionTone.PreviewRejected) = previous;
                     return false;
                 }
-                return changed;
+                acceptedMapping = mapping ?? ToneMapping.None;
+                changed = notify;
+                return true;
             }
         }
         internal bool RejectCstTone(long revision, string error, bool previewRejected)

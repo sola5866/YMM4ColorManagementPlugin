@@ -1,12 +1,4 @@
-#if !UNIFIED_PREVIEW
-using YMM4ColorManagementPlugin.Preview.ColorManagement.Adapter.Presentation;
-using YMM4ColorManagementPlugin.PluginApi.Frames;
-using YMM4ColorManagementPlugin.PluginApi.Color;
-using YMM4ColorManagementPlugin.PluginApi.Registration;
-using YMM4ColorManagementPlugin.PluginApi;
-#else
-using YMM4ColorManagementPlugin.Preview.Connection;
-#endif
+using YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.PlayerDraw;
 
 namespace YMM4ColorManagementPlugin.Preview.Settings
 {
@@ -29,81 +21,26 @@ namespace YMM4ColorManagementPlugin.Preview.Settings
         {
             get; init;
         }
-#if UNIFIED_PREVIEW
         internal static WindowsPreviewFeatureState Read()
         {
-            var current = PreviewDisplayConnection.ReadStatus();
-            if (!Enum.TryParse<PreviewEffectiveBehavior>(current.Behavior, out var behavior))
+            var color = PreviewPlayerDrawHooks.Startup;
+            if (color is null)
             {
-                behavior = PreviewEffectiveBehavior.NativeStandard;
+                return new(PreviewCoreAvailability.Unavailable, false, PreviewEffectiveBehavior.NativeStandard,
+                    "core-unavailable", "core-unavailable") { ColorControlsAvailable = false };
             }
 
-            return new(current.CoreAvailable ? PreviewCoreAvailability.Available : PreviewCoreAvailability.Unavailable,
-                current.ColorAvailable, behavior, current.CoreReason, current.ColorReason)
-                { ColorControlsAvailable = current.ControlsAvailable };
-        }
-#else
-#if !INTEGRATION_PREVIEW
-        internal static WindowsPreviewFeatureState Read(ColorManagedPreviewStartup startup)
-        {
-            var snapshot = ParticipantRegistry.Process.CaptureSnapshot();
-            var host = snapshot.Host;
-            // 設定画面の利用可否は現在の描画先の所有状態から判定するため、フレームごとの確認を待たない。
-            var core = host?.Preview?.GetPolicy().ManagedPipelineEnabled == true ? PreviewCoreAvailability.Available : PreviewCoreAvailability.Unavailable;
-            return Resolve(core, WindowsPreviewOwner.HasAvailableTarget(host),
-                WindowsPreviewOwner.Status, startup.Color, core == PreviewCoreAvailability.Available ? "host-available" : "core-unavailable");
-        }
-
-#endif
-
-        // 利用側から明示的に更新を求められた場合だけ、フレームのメタデータを照会する。
-        // 画素の借用やコピー、アセンブリや Harmony の検査は伴わない。
-        internal static PreviewCoreAvailability ProbeCore(IColorManagementHost? host, out string reason) =>
-            ProbeCore(host, out reason, out _);
-
-        private static PreviewCoreAvailability ProbeCore(IColorManagementHost? host, out string reason,
-            out IReadOnlyList<FrameStamp> tokens)
-        {
-            var available = new List<FrameStamp>();
-            tokens = available;
-            reason = "core-unavailable";
-            if (host is null)
+            if (!PreviewSettingsService.Current.Snapshot.Features.ColorDisplayEnabled)
             {
-                return PreviewCoreAvailability.Unavailable;
+                color = color with { Requested = false, Reason = "disabled-in-settings" };
+            }
+            else if (!color.Requested)
+            {
+                color = color with { Requested = true, Reason = "color-next-start-required" };
             }
 
-            try
-            {
-                if (host.Preview?.GetPolicy().ManagedPipelineEnabled != true)
-                {
-                    return PreviewCoreAvailability.Unavailable;
-                }
-
-                reason = "core-current-frame-unconfirmed";
-                if ((host.Frames is { } frames)
-                    && frames!.TryGetSources(out var sources) == CompositeFrameStatus.Success)
-                {
-                    foreach (var source in sources)
-                    {
-                        if (frames.TryGetCurrentFrame(source, out var frame) == CompositeFrameStatus.Success && frame is not null)
-                        {
-                            available.Add(frame.Info.Frame);
-                        }
-                    }
-                }
-
-                if (available.Count != 0)
-                {
-                    reason = "core-current-frame-available";
-                    return PreviewCoreAvailability.Available;
-                }
-                return PreviewCoreAvailability.Unconfirmed;
-            }
-            catch (Exception error)
-            {
-                reason = "core-capability-unconfirmed:" + error.GetType().Name;
-                return PreviewCoreAvailability.Unconfirmed;
-            }
+            return Resolve(PreviewCoreAvailability.Available, WindowsPreviewOwner.HasAvailableTarget(),
+                WindowsPreviewOwner.Status, color, "host-available");
         }
 
         internal static WindowsPreviewFeatureState Resolve(PreviewCoreAvailability core, bool colorDrawConfirmed,
@@ -130,6 +67,5 @@ namespace YMM4ColorManagementPlugin.Preview.Settings
                 ColorControlsAvailable = core == PreviewCoreAvailability.Available && color.Started && owner == WindowsPreviewOwnerStatus.Active && colorDrawConfirmed
             };
         }
-#endif
     }
 }

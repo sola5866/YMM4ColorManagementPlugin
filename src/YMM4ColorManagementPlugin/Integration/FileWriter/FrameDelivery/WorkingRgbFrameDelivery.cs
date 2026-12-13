@@ -38,7 +38,7 @@ namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
         }
         internal void Deliver(WriterNativeFacade facade, ExportOperationCoordinator.Operation operation,
             WriterSession session, HostObjectId source, CompositeFrameInfo info, TimelineFrameBounds canvas, ID2D1Bitmap callback, int index,
-            bool borrowNativeGraph, IGraphicsDevicesAndContext graphics)
+            bool borrowNativeGraph, IGraphicsDevicesAndContext graphics, WriterFrameTiming? timing)
         {
             if (!host.Graphics!.TryBorrowIssued(info.Info.Context, out var route, out var routeUse))
             {
@@ -52,10 +52,10 @@ namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
             }
 
             CompositeFrameStatus AcquireNative(Action<ICompositeFrameReadScope> draw, out ICompositeFrameSubmission? submission)
-                => host.Presenter.TryUseNativePreview(source, info.Info.Frame, info.Info.Context, draw, out submission);
+                => host.Presenter.TryUseNativeGraph(source, info.Info.Frame, info.Info.Context, draw, out submission);
             DirectXCompositeFrameAcquire? acquire = borrowNativeGraph ? AcquireNative : null;
             using var pixels = DirectXWriterFrameCapture.Capture(host.Presenter, source, info, canvas, route!.Identity, route.Context,
-                operation.Cancellation, CapturePool(operation.Writer), acquire, session.ProjectOutputInput);
+                operation.Cancellation, CapturePool(operation.Writer), acquire, session.ProjectOutputInput, timing, preferQuery: session.NextSequence > 0);
             using var callbackIdentity = route.Identity.Issue(callback, callback);
             var sequence = session.NextSequence;
             session.PublishFrame(callbackIdentity.Resource, new(pixels, index, sequence), source);

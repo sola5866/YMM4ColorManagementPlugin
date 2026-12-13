@@ -2,8 +2,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using HarmonyLib;
-using YMM4ColorManagementPlugin.PluginApi.Preview;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
 
 namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.RenderTargets
 {

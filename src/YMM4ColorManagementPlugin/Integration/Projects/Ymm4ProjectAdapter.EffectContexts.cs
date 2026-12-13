@@ -3,11 +3,11 @@ using System.Windows.Threading;
 using YMM4ColorManagementPlugin.ColorPipeline.Projects;
 using YMM4ColorManagementPlugin.Integration.Composition;
 using YMM4ColorManagementPlugin.Integration.VideoEffects;
-using YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters;
+using YMM4ColorManagementPlugin.Integration.VideoEffects.Updates;
+using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.Color;
 using YMM4ColorManagementPlugin.PluginApi.Effects;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
 using YukkuriMovieMaker.Plugin.Effects;
 using YukkuriMovieMaker.Project;
 using YukkuriMovieMaker.Project.Items;
@@ -115,13 +115,42 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
                     var effect = effects[i];
                     var child = list == EffectListKind.Item && item is SceneItem scene ? scene.SceneId : (Guid?)null;
                     yield return (effect, new(timeline, item, list, effects.Take(i).ToArray(), working, child));
-                    if (working && effect.IsEnabled && SelectedVideoEffectAdapter.HasAdapter(effect))
+                    if (working && effect.IsEnabled
+                        && effect is IColorEffectPlacementObserver)
                     {
                         working = false;
                     }
                 }
             }
         }
+        private static bool MayChangeEffectOutput(IVideoEffect effect, string propertyName)
+        {
+            if (effect is not IColorEffectPlacementObserver observer)
+            {
+                return false;
+            }
+
+            try
+            {
+                PluginApiContract.RequireCompatibleAssembly(effect.GetType());
+                return observer.MayChangeOutput(propertyName);
+            }
+            catch (Exception error)
+            {
+                YukkuriMovieMaker.Commons.Log.Default.Write("Color Management: effect edit classification failed; refreshing its successors.", error);
+                return true;
+            }
+        }
+
+        private static void NotifyEffectPlacement(IVideoEffect effect, VideoEffectPlacementContext? placement)
+        {
+            if (effect is IColorEffectPlacementObserver observer)
+            {
+                PluginApiContract.RequireCompatibleAssembly(effect.GetType());
+                observer.OnPlacementChanged(placement is null ? null : ColorEffectObservation.Placement(placement));
+            }
+        }
+
         private static bool ContainsEffect(Timeline timeline, IVideoEffect effect)
             => EnumerateEffectLists(timeline).Any(row => row.Effects.Contains(effect, ReferenceEqualityComparer.Instance));
 
@@ -278,7 +307,7 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
                 try
                 {
                     refresh = propertyName is null or "" or nameof(IVideoEffect.IsEnabled)
-                        || SelectedVideoEffectAdapter.Find(effect)?.MayChangeOutput(effect, propertyName) == true;
+                        || MayChangeEffectOutput(effect, propertyName);
                 }
                 finally
                 {
@@ -501,7 +530,7 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
 
                             try
                             {
-                                SelectedVideoEffectAdapter.Find(next.Key)?.Notify(next.Key, next.Value.Placement);
+                                NotifyEffectPlacement(next.Key, next.Value.Placement);
                             }
                             catch (Exception error) { YukkuriMovieMaker.Commons.Log.Default.Write("Color Management: effect Project notification failed.", error); }
                             if (next.Value.Placement is null)

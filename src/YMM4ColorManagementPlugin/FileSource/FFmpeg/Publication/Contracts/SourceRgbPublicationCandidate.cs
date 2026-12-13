@@ -16,6 +16,9 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Contracts
     internal enum CanonicalNativeSynchronization
     {
         SameDeviceSynchronous = 1,
+        SharedSurfaceSynchronous = 2,
+        SharedSurfaceConsumerOrdered = 3,
+        SameDeviceConsumerOrdered = 4,
     }
 
     internal sealed record CanonicalNativeResourceSnapshot(
@@ -29,12 +32,18 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Contracts
         int Subresource = 0,
         long FrameSequence = 0,
         long PublicationDevice = 0,
-        long PublicationQueue = 0);
+        long PublicationQueue = 0,
+        bool BitmapDescriptionValidated = false,
+        bool IntegerConstructionValidated = false);
 
     internal sealed class SourceRgbPublicationCandidate : IDisposable
     {
         private readonly Action release;
         private readonly Action? localGraphDisconnected;
+        private readonly Func<bool>? consumerOrderingCurrent;
+        private readonly Func<Action<bool>>? beginConsumerRead;
+        private readonly Action? consumerReadUnknown;
+        private readonly Func<bool>? consumerReadFailed;
         private Action? connectOutput;
         private Action? commitOutput;
         private Action? rollbackOutput;
@@ -53,7 +62,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Contracts
             string selectionReason,
             CanonicalNativeResourceSnapshot nativeResource,
             Action release,
-            Action? localGraphDisconnected = null)
+            Action? localGraphDisconnected = null,
+            Func<bool>? consumerOrderingCurrent = null,
+            Func<Action<bool>>? beginConsumerRead = null,
+            Action? consumerReadUnknown = null,
+            Func<bool>? consumerReadFailed = null)
         {
             Resource = resource ?? throw new ArgumentNullException(nameof(resource));
             if (width <= 0 || height <= 0)
@@ -67,6 +80,10 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Contracts
             ArgumentNullException.ThrowIfNull(release);
             this.release = release;
             this.localGraphDisconnected = localGraphDisconnected;
+            this.consumerOrderingCurrent = consumerOrderingCurrent;
+            this.beginConsumerRead = beginConsumerRead;
+            this.consumerReadUnknown = consumerReadUnknown;
+            this.consumerReadFailed = consumerReadFailed;
             Width = width;
             Height = height;
             Backend = backend;
@@ -103,6 +120,16 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Contracts
         {
             get;
         }
+        internal bool IsConsumerOrderingCurrent => Volatile.Read(ref disposed) == 0 && consumerOrderingCurrent?.Invoke() == true;
+        internal bool IsConsumerReadFailed => consumerReadFailed?.Invoke() == true;
+
+        internal Action<bool> BeginConsumerRead()
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            return (beginConsumerRead ?? throw new InvalidOperationException("The publication has no consumer retirement owner."))();
+        }
+
+        internal void MarkConsumerReadUnknown() => consumerReadUnknown?.Invoke();
 
         internal void BindOutputConnection(
             Action connect,

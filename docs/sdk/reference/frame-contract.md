@@ -1,41 +1,41 @@
 # フレームの契約
 
-`FrameLease` は、GPU 画像への借用と、その画素の色定義・画素形式・更新 ID をまとめた公開型です。色と画素の意味については[色と画素の契約](color-and-pixel-contract.md)を参照してください。
+`ColorGraphView` は更新済みの Direct2D グラフと色情報の同期ビューです。`ColorSurface` は独立した GPU 面、`ColorManagedBitmap` は CPU ビットマップを表します。 [色と画素の契約](color-and-pixel-contract.md)
 
 ## 更新 ID と利用スレッドの条件
 
-- **`ColorUpdateId` による識別**: ソースと個別の更新を識別します。同じ時刻を描き直した場合でも、新しい更新には別の ID が付きます。`TryAcquireUpdated` に期待する ID を指定すれば、別のソースや古い更新との取り違えを防げます。
-- **スレッド・コンテキストの制約**: 描画セッションに結び付いた画像は、そのセッションを取得した描画スレッドとコンテキストでのみ使用してください。
+`ColorGraphInfo.UpdateId` はソースと個別の更新を識別します。同じ時刻を更新し直しても、新しい更新には別の ID が付きます。`UseOutput` に期待する ID を渡せば、別のソースは `WrongSource`、同じソースの古い更新は `StaleUpdate` と区別できます。
+
+セッションに結び付いた画像は、そのセッションの描画スレッドと描画環境で使います。標準 `Output` の画素の意味は、成功した `Update` の後から次の変更開始まで有効です。次の更新、入力解除、破棄、デバイス失効は変更に当たります。`UseOutput` は、コールバック中のソースとの評価関係を保護します。
 
 ## 所有権と有効期間
 
-API から受け取るオブジェクトごとの所有権と利用ルールは次のとおりです。
-
 | 受け取るもの | 所有権と利用条件 |
 | --- | --- |
-| リーダーや変換サービスが返す `FrameLease` | 呼び出し側が `Dispose` します。破棄するまでの間、`Frame.Pixels.Image` を参照できます。 |
-| `TryAdoptImageWithColor`（または `TryAdoptImage`）へ渡した自前画像 | 採用が成功した時点で、画像本体の所有権がプラグイン本体へ移ります。返された `FrameLease` は呼び出し側が `Dispose` します。 |
-| `RenderBitmap` / `ConvertToBitmap` が返す `ColorManagedBitmap` | 呼び出し側が所有する CPU 読み取り用ビットマップです。読み終えたら `Dispose` してください。 |
-| Writer の `ColorBitmapView` | `WriteColorManagedVideo` の呼び出し中かつ同じスレッドでのみ有効です。後で使う画素は Writer 自身の資源へコピーし、戻る前にコピーの完了を確認します。 |
+| `UseOutput` / `UseGraph` の `ColorGraphView` | コールバック中だけ借ります。`Image` を保存・解放せず、必要な評価をコールバック内で行います。 |
+| `Materialize` の `ColorSurface` | 呼び出し側が所有し、使い終えたら破棄します。更新をまたいで画素を保持できます。同じセッションの `UseGraph` で描画時の原点を復元します。 |
+| `RenderBitmap` の `ColorManagedBitmap` | 呼び出し側が所有し、使い終えたら破棄します。`Description` で物理画素数を確認し、`CopyPixels` で読みます。 |
+| `WriteColorManagedVideo` の `ColorBitmapView` | Writer のコールバック内で借ります。後で使う画素は Writer 自身の資源へコピーし、戻る前にコピーの完了を確認します。 |
 
-## 描画に使う画像の保持（`ColorDrawScope`）
+`ColorSurfaceDescription.Width` と `Height` は物理画素数、`DrawingBounds` はラスタ化した論理領域を DIP で表します。グラフの論理範囲は `GetDrawingBounds` で取得できます。無限の範囲を持つグラフをラスタ化する場合は、呼び出し側で有限の `Bounds` を指定します。
 
-`ColorDrawScope.Track` に登録した画像は、GPU の描画が終わるまでプラグイン本体が保持します。描画結果に応じて、必ず次のいずれかでスコープを終了してください。
+`ColorImageInfo.SourceDpi` が `null` の場合、グラフ全体に一つの元ラスタ DPI を割り当てられません。面化する DPI は指定を優先し、省略時は 96 DPI を使います。所有面を評価するときは、その `DrawingBounds` から負または非整数の原点も復元します。
 
-| 状況 | 呼ぶ操作 |
+## グラフを描く（`RunDraw`）
+
+`RunDraw` は `BeginDraw`、描画、`EndDraw` と依存資源の退役を管理します。`ColorDrawContext.DrawImage` を通して借用グラフと変換ノードを登録します。登録済みの可変ノードは同じバッチ中に更新・解除しないでください。`ColorDrawTarget.Dpi` でバッチの描画 DPI を指定でき、`DeviceContext` からは同じバッチに編集用の図形などを描けます。
+
+| 状況 | `RunDraw` の扱い |
 | --- | --- |
-| `EndDraw` が成功した | `CompleteDraw()` を呼び、`Completion` で GPU 利用の完了結果を確認する。 |
-| 描画を提出したか不明になった | `AbortDraw()` を呼ぶ。 |
-| 提出前に描画を取りやめた | `Dispose()` する。 |
+| `EndDraw` が成功 | 描画を提出し、同一キューの順序、または必要な GPU 完了確認に従って依存を返します。提示は呼び出し側が行います。 |
+| コールバックが例外を送出 | 対応する `EndDraw` を実行して提出を判断し、コールバックの例外を呼び出し側へ返します。 |
+| `EndDraw` が失敗 | 提出の有無を確定できないため、影響する依存を隔離して再利用を防ぎます。 |
 
 ## 関連ドキュメント・ソース
 
-- **SDK ガイド**:
-  - [タイムラインを読む](../guides/frame-access.md#タイムラインを読む)
-  - [外部の映像エフェクトで画素と色を渡す](../guides/video-effects.md)
-  - [Writer で映像と音声を受け取る](../guides/writer.md#映像と音声を受け取る)
-- **内部仕様（参考）**: [フレームと GPU 資源の寿命](../../internals/architecture/frame-lifetime.md)
-- **公開型ソース**:
-  - [FrameLease.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Frames/FrameLease.cs)
-  - [ITimelineColorReader.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Frames/ITimelineColorReader.cs)
-  - [ColorDrawScope.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Frames/ColorDrawScope.cs)
+- [タイムラインを読む](../guides/frame-access.md#タイムラインを読む)
+- [外部プレビューのコード例](../guides/preview.md#描画の手順)
+- [Writer で映像と音声を受け取る](../guides/writer.md#映像と音声を受け取る)
+- [フレームと GPU 資源の寿命](../../internals/architecture/frame-lifetime.md)
+- [グラフビューの公開型](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/ColorGraphView.cs)
+- [描画コンテキストの公開型](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/ColorDrawContext.cs)

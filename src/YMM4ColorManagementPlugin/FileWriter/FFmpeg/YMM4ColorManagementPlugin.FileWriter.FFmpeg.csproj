@@ -8,30 +8,35 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>YMM4ColorManagementPlugin.FileWriter.FFmpeg</AssemblyName>
     <RootNamespace>YMM4ColorManagementPlugin.FileWriter.FFmpeg</RootNamespace>
-    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
     <EmbedPluginDependencies>true</EmbedPluginDependencies>
-    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
+    <FixedShaderKind>writer</FixedShaderKind>
+    <!-- 前の構成で生成された子プロジェクトの中間ファイルを取り込まない。 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/obj/**;**/bin/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../../Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
+    <Reference Include="FFmpeg.AutoGen"><HintPath>$(YMM4DirPath)FFmpeg.AutoGen.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="YukkuriMovieMaker.Interop.FFmpeg"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Interop.FFmpeg.dll</HintPath><Private>false</Private></Reference>
+    <Compile Include="../../Rendering/DirectX.Runtime/Execution/Completion/QueryPollDelay.cs" Link="OutputProcessing/Gpu/D3D11/Completion/QueryPollDelay.cs" />
+    <FixedShader Include="ResizeFp16;ResizeFp32;PackGeneral;PackNativeY;PackNativeUv;TieQuant;StandardSdr" />
+    <Compile Include="../../Rendering/DirectX.Runtime/ShaderGeneration/ShaderBytecodeResource.cs" Link="OutputProcessing/Gpu/D3D11/ShaderBytecodeResource.cs" />
     <Reference Include="YukkuriMovieMaker.Plugin.FileSource.FFmpeg"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.FileSource.FFmpeg.dll</HintPath><Private>false</Private></Reference>
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Integration.Tests" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Instrumentation" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution" />
-    <!-- 単体の書き出し経路で使う色変換とマッピングを共通実装からリンクする。 -->
-    <Compile Include="../../Rendering/DirectX/ShaderGeneration/BoundedOutputShaderBody.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/BoundedOutputShaderBody.cs" />
-    <Compile Include="../../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/OptionalColorManagementFeature.cs" />
-    <Compile Include="../../Rendering/DirectX/Writers/ColorTransform/OutputMappingRequest.cs" Link="Planning/Plans/OutputMappingRequest.cs" />
-    <Compile Include="../../Rendering/DirectX/Writers/ColorTransform/BoundedOutputColorDescription.cs" Link="Planning/Plans/BoundedOutputColorDescription.cs" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Frames" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing" />
+    <!-- 単体の BGRA8 経路でもマッピングの数値係数は中核と同じ式から求める。 -->
     <Compile Include="../../ColorModel/Mathematics/MobiusToneMappingPlan.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/MobiusToneMappingPlan.cs" />
     <Compile Include="../../ColorModel/Mathematics/GamutMappingPlan.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/GamutMappingPlan.cs" />
-    <Compile Include="../../Rendering/DirectX/ShaderGeneration/GamutMappingShaderSource.cs" Link="OutputProcessing/Gpu/D3D11/ColorTransform/GamutMappingShaderSource.cs" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Memory" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.FrameHandoff.D3D11" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.ColorTransform" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.Resize" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.Packing" />
-    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.PackedReadback" />
+    <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.Readback" />
     <Using Include="System.IO" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration" />
     <Using Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands" />
@@ -96,14 +101,5 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
-  <PropertyGroup>
-    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.FileWriter.FFmpeg.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
-    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.FileWriter.FFmpeg.Connection.WriterAdapterProvider</EmbeddedAdapterProviderType>
-    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.Writer.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
-  </PropertyGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileWriter.FFmpeg.EmbeddedAdapter" />
-  </ItemGroup>
-  <Import Project="../../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+  <Import Project="../../../../tools/build/shaders/FixedShaderBuild.targets" />
 </Project>
-

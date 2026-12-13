@@ -114,7 +114,7 @@ internal sealed class Ymm4PatchMetadata(string file, MetadataReader reader, List
     private void Error(string message) => errors.Add($"{file}: {message}");
 
     // 型を CLR に解決せず、メタデータ上の完全名と引数構造から照合用の名前を組み立てる。
-    private sealed class SignatureNames : ISignatureTypeProvider<string, object?>
+    internal sealed class SignatureNames : ISignatureTypeProvider<string, object?>
     {
         public string GetTypeFromDefinition(MetadataReader metadata, TypeDefinitionHandle handle, byte rawTypeKind)
         {

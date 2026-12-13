@@ -1,5 +1,7 @@
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 using SharpGen.Runtime;
 using Vortice.Direct3D11;
+using YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.Completion;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11
 {
@@ -19,7 +21,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11
             GpuOutputSupportDecision.Evaluate(ResolvedOutputImagePlan.Resolve(plan, transform)) is { IsSupported: true, Profile: GpuOutputProfile.Hlg };
 
         internal static GpuOutputProcessor Create(ID3D11Device device, ResolvedOutputImagePlan plan, GpuOutputSupportDecision support,
-            Func<ID3D11Device, int, int, object[]> colorFactory, WriterMemoryServices memoryServices)
+            Func<ID3D11Device, int, int, IColorTextureTransform> colorFactory, WriterMemoryServices memoryServices,
+            GpuCompletionQueue completions, int readbackDepth)
         {
             ArgumentNullException.ThrowIfNull(device);
             ArgumentNullException.ThrowIfNull(plan);
@@ -35,7 +38,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11
                 throw new NotSupportedException("The GPU output pipeline supports resolved RGB/YUV output with encoded RGB resize.");
             }
 
-            return new GpuOutputProcessor(device, plan, support, colorFactory, memoryServices);
+            return new GpuOutputProcessor(device, plan, support, colorFactory, memoryServices, completions, readbackDepth);
         }
 
         internal static bool IsCapabilityRejection(Exception error) => error is GpuOutputCapabilityException;

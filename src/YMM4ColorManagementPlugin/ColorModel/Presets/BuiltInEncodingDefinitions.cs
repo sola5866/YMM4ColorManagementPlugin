@@ -51,7 +51,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Presets
         internal static ColorDefinitionDocument CreateHlgVector(ColorDefinitionDocument gamut)
         {
             // 既存の参照が同じ定義を解決できるよう、ID と定義名を維持する。
-            var vector = ColorDefinitionDocument.Read(JsonSerializer.Serialize(new
+            return ColorDefinitionDocument.Read(JsonSerializer.Serialize(new
             {
                 schemaVersion = 1,
                 kind = "vector-transform",
@@ -63,9 +63,6 @@ namespace YMM4ColorManagementPlugin.ColorModel.Presets
                 peakNits = HlgDefaultPeakNits,
                 systemGamma = HlgDefaultSystemGamma
             }));
-
-            _ = TypedColorDefinition.Read(vector);
-            return vector;
         }
 
         private (string Gamut, string Transfer)? FindAxes(string id)

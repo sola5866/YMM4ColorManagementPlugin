@@ -52,7 +52,10 @@ namespace YMM4ColorManagementPlugin.ColorModel.Definitions
         /// <summary>この定義を配置するスコープと、現在の内容のダイジェストを組み合わせます。</summary>
         public EncodingReference Reference(DefinitionScope scope) => new(scope, Id, Digest);
 
-        public static ColorDefinitionDocument Read(string json)
+        public static ColorDefinitionDocument Read(string json) => Read(json, out _);
+
+        // カタログの構築時は、伝達関数全体を型に変換せずにベクトル演算の要否を確認する。
+        internal static ColorDefinitionDocument Read(string json, out bool requiresVector)
         {
             ArgumentNullException.ThrowIfNull(json);
             if (Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
@@ -87,6 +90,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Definitions
                 throw new InvalidDataException("color-definition-kind-unsupported");
             }
 
+            requiresVector = kind == "transfer" && root.TryGetProperty("requiredVectorOperation", out _);
             var name = RequiredText(root, "displayName");
             var references = new List<EncodingReference>();
             CollectReferences(root, references);

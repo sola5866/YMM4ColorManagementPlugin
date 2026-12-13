@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 
 internal static class Ymm4PatchTargets
@@ -30,6 +31,53 @@ internal static class Ymm4PatchTargets
     private const BindingFlags Public = BindingFlags.Public;
     private const BindingFlags NonPublic = BindingFlags.NonPublic;
     private const BindingFlags Either = Public | NonPublic;
+
+    // SceneComposition は .Scene と .Composite、Preview の Target は個別の GUID を実行時に付ける。
+    private static readonly Dictionary<string, string[]> patchOwners = new(StringComparer.Ordinal)
+    {
+        ["Integration"] =
+        [
+            "EffectFactories", "SourceInput", "Transition", "TimelineRoot", "TimelineReprocess", "TimelineItems",
+            "TimelineBackground", "SceneComposition", "NativePrefetchPreparation", "StandardTimelineImage",
+            "NativeTimelineOutput", "StockLeaves", "SelectedItemRead", "FrameBufferInput", "ProjectSave",
+            "ProjectModel", "Terminal", "Snapshot", "Writer", "VideoSourceUpdates", "VideoSourceFactory", "StockWic", "Brush",
+        ],
+        ["Preview"] = ["Bootstrap", "Draw", "Retirement", "Target."],
+    };
+
+    internal static void VerifyOwners(string component, MetadataReader reader)
+    {
+        var owners = patchOwners.GetValueOrDefault(component, []);
+        var harmony = reader.AssemblyReferences.Select(reader.GetAssemblyReference)
+            .Any(reference => reader.GetString(reference.Name) == "0Harmony");
+        if (harmony != (owners.Length != 0))
+        {
+            throw new InvalidOperationException($"Unexpected Harmony dependency in {component}.");
+        }
+
+        var literals = new HashSet<string>(StringComparer.Ordinal);
+        for (var handle = reader.GetNextHandle(default(UserStringHandle)); !handle.IsNil; handle = reader.GetNextHandle(handle))
+        {
+            literals.Add(reader.GetUserString(handle));
+        }
+
+        foreach (var (product, ids) in patchOwners)
+        {
+            foreach (var id in ids)
+            {
+                var owner = $"YMM4ColorManagementPlugin.{product}.{id}";
+                if (literals.Contains(owner) != (component == product))
+                {
+                    throw new InvalidOperationException($"Incorrect Harmony owner in {component}: {owner}.");
+                }
+            }
+        }
+
+        if (component == "Integration" && (!literals.Contains(".Scene") || !literals.Contains(".Composite")))
+        {
+            throw new InvalidOperationException("Missing scene or composite Harmony owner suffix.");
+        }
+    }
 
     internal static void Verify(string directory)
     {
@@ -133,8 +181,7 @@ internal static class Ymm4PatchTargets
         check.Method(bitmapBrush, "Update", Public, Bool, ItemDescription);
         check.Method(bitmapBrush, "Dispose", NonPublic, Void, Bool);
 
-        // PreviewPlayerDrawHooks / NativePreviewTargetConnection / TimelineReprocessConnection /
-        // NativePreviewOwnerRetirement / NativeSnapshotConnection
+        // PreviewPlayerDrawHooks / NativePreviewTargetConnection / TimelineReprocessConnection / NativeSnapshotConnection
         const string player = Player + "TimelineVideoPlayer";
         check.SinglePublicConstructor(player);
         check.Method(player, "Draw", NonPublic, Void);
@@ -142,7 +189,7 @@ internal static class Ymm4PatchTargets
         check.Method(player, "Dispose", NonPublic, Void, Bool);
         check.Method(player, "BeginVideoTask", Public, Void);
         check.Method(player, "RenderCurrentFrameBitmap", NonPublic, Bitmap1, GraphicsContext, Bool);
-        // Preview は timelineVideo の宣言型で Dispose を解決する。確認済みの TimelineSource.Dispose を使う境界を照合する。
+        // 単体 Preview は timelineVideo の宣言型で Dispose を解決する。管理時は中核から終了通知を受ける。
         check.FieldType(player, "timelineVideo", TimelineSource);
         const string audioPlayer = Player + "TimelineAudioPlayer";
         check.BaseType(player, audioPlayer);
@@ -169,9 +216,6 @@ internal static class Ymm4PatchTargets
 
     private static void CheckPlugin(Ymm4PatchMetadata check)
     {
-        // BundledInputStartupConnection
-        check.Method(Plugin + "PluginLoader", "UpdatePluginOrder", NonPublic | BindingFlags.Static, Void);
-
         // StockWicBitmapConnection はプロバイダーを実行時の一覧から探す。パッチは共通のファクトリーと資源破棄に適用する。
         check.Method(Plugin + "ImageFileSourceFactory", "Create", Public | BindingFlags.Static, Plugin + "IImageFileSource", Graphics, String);
         check.Method(Plugin + "BitmapResource", "Dispose", NonPublic, Void, Bool);

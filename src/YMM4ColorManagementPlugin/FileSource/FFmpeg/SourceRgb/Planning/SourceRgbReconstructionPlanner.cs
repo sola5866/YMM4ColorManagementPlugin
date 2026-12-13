@@ -40,6 +40,10 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
         PlanarGbrUnsigned10In16Le = 22,
         PlanarGbrUnsigned12In16Le = 23,
         PackedX2BgrUnsigned10In32Le = 24,
+        SemiPlanarYuv422Unsigned8Uv = 25,
+        SemiPlanarYuv422Unsigned10In16LeMsbUv = 26,
+        PlanarYuva444Unsigned10In16Le = 27,
+        PlanarYuva444Unsigned12In16Le = 28,
     }
 
     internal enum ChromaReconstructionPolicy
@@ -84,7 +88,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
             StorageInterpretationPolicy storageInterpretation,
             RangeExpansionPlan rangeExpansion,
             ChromaReconstructionPlan chromaReconstruction,
-            MatrixDecodePlan matrixDecode)
+            MatrixDecodePlan matrixDecode,
+            IntegerSourceRgbConstruction integerConstruction)
         {
             Source = source;
             SourceColor = sourceColor;
@@ -92,6 +97,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
             RangeExpansion = rangeExpansion;
             ChromaReconstruction = chromaReconstruction;
             MatrixDecode = matrixDecode;
+            IntegerConstruction = integerConstruction;
         }
 
         internal DecodedStorageDescriptor Source
@@ -118,6 +124,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
         {
             get;
         }
+        internal IntegerSourceRgbConstruction IntegerConstruction { get; }
     }
 
     internal static class SourceRgbReconstructionPlanner
@@ -147,13 +154,18 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
                 return false;
             }
 
+            var range = CreateRangePlan(source.BitDepth, sourceColor.Range);
+            var chroma = CreateChromaPlan(source);
+            var matrix = CreateMatrixPlan(sourceColor.Matrix);
+            var construction = IntegerSourceRgbConstruction.Create(source, chroma, range, matrix);
             plan = new SourceRgbReconstructionPlan(
                 source,
                 sourceColor,
                 GetStorageDetails(source.Storage)!.Value.Interpretation,
-                CreateRangePlan(source.BitDepth, sourceColor.Range),
-                CreateChromaPlan(source),
-                CreateMatrixPlan(sourceColor.Matrix));
+                range,
+                chroma,
+                matrix,
+                construction);
             return true;
         }
 
@@ -184,10 +196,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
                 return CanonicalPlanFailure.UnsupportedChromaLocation;
             }
 
+            // 独立した面の色差は端を切り上げる。D3D11VA の連続平面の偶数制約はコピー面側で照合する。
             if (source.Width <= 0 || source.Height <= 0
-                || (subsampling == (2, 2) && source.Storage is not
-                        (DecodedPixelStorage.Yuv420P12Le or DecodedPixelStorage.Nv12 or DecodedPixelStorage.P010)
-                    && ((source.Width & 1) != 0 || (source.Height & 1) != 0))
                 || (source.Storage is DecodedPixelStorage.Yuy2 or DecodedPixelStorage.Y210
                         or DecodedPixelStorage.Y212 && (source.Width & 1) != 0))
             {
@@ -211,9 +221,13 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
                 DecodedPixelStorage.Yuv444P => StorageInterpretationPolicy.PlanarYuv444Unsigned8,
                 DecodedPixelStorage.Yuv444P10Le => StorageInterpretationPolicy.PlanarYuv444Unsigned10In16Le,
                 DecodedPixelStorage.Yuv444P12Le => StorageInterpretationPolicy.PlanarYuv444Unsigned12In16Le,
+                DecodedPixelStorage.Yuva444P10Le => StorageInterpretationPolicy.PlanarYuva444Unsigned10In16Le,
+                DecodedPixelStorage.Yuva444P12Le => StorageInterpretationPolicy.PlanarYuva444Unsigned12In16Le,
                 DecodedPixelStorage.Nv12 => StorageInterpretationPolicy.SemiPlanarYuv420Unsigned8Uv,
                 DecodedPixelStorage.P010 => StorageInterpretationPolicy.SemiPlanarYuv420Unsigned10In16LeMsbUv,
                 DecodedPixelStorage.P012 => StorageInterpretationPolicy.SemiPlanarYuv420Unsigned12In16LeMsbUv,
+                DecodedPixelStorage.Nv16 => StorageInterpretationPolicy.SemiPlanarYuv422Unsigned8Uv,
+                DecodedPixelStorage.P210 => StorageInterpretationPolicy.SemiPlanarYuv422Unsigned10In16LeMsbUv,
                 DecodedPixelStorage.Yuy2 => StorageInterpretationPolicy.PackedYuv422Unsigned8Yuyv,
                 DecodedPixelStorage.Y210 => StorageInterpretationPolicy.PackedYuv422Unsigned10In16LeMsbYuyv,
                 DecodedPixelStorage.Y212 => StorageInterpretationPolicy.PackedYuv422Unsigned12In16LeMsbYuyv,
@@ -292,11 +306,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
                 return CanonicalPlanFailure.UnsupportedColorMetadata;
             }
 
-            if (!sourceColor.IsOpaque)
-            {
-                return CanonicalPlanFailure.UnsupportedAlpha;
-            }
-
             return CanonicalPlanFailure.None;
         }
 
@@ -304,6 +313,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning
             DecodedStorageDescriptor source,
             ResolvedSourceColor sourceColor)
         {
+            if (!sourceColor.IsOpaque && DecodedStorageIdentity.GetStraightAlphaBitDepth(source.Storage) == 0)
+            {
+                return CanonicalPlanFailure.UnsupportedAlpha;
+            }
+
             if (DecodedStorageIdentity.GetColorFamily(source.Storage) == DecodedColorFamily.Rgb)
             {
                 return sourceColor.Matrix == DecodedColorMatrix.IdentityRgb

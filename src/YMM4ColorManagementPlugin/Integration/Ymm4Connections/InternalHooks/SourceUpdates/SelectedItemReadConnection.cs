@@ -1,6 +1,7 @@
 // YMM4 が選んだアイテムの内部ソースを、標準 Update が使用した描画条件と一緒に取得する。
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using YukkuriMovieMaker.ItemEditor;
 using YukkuriMovieMaker.Player.Video;
@@ -16,7 +17,10 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.So
     {
         private static readonly Type wrapper = typeof(EffectedItemSourceAndDevices);
         private static readonly Type effected = wrapper.Assembly.GetType("YukkuriMovieMaker.Player.Video.EffectedItemSource", throwOnError: true)!;
+        private static readonly Type timeline = wrapper.Assembly.GetType("YukkuriMovieMaker.Player.Video.TimelineSource", throwOnError: true)!;
         private static readonly FieldInfo selectedSource = Field(wrapper, "source", effected);
+        private static readonly FieldInfo frameBufferInputSource = Field(wrapper, "frameBufferInputSource", timeline);
+        private static readonly ConditionalWeakTable<object, object> selectedTimelines = new();
         private static readonly FieldInfo scene = Field(wrapper, "scene", typeof(Scene));
         private static readonly FieldInfo original = Field(wrapper, "item", typeof(IVideoItem));
         private static readonly FieldInfo selectedItem = Field(effected, "item", typeof(IVideoItem));
@@ -48,6 +52,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.So
         }
 
         internal static bool IsDisposed(EffectedItemSourceAndDevices source) => (bool)disposed.GetValue(source)!;
+
+        internal static bool IsFrameBufferInputSource(object native) => selectedTimelines.TryGetValue(native, out _);
 
         internal void Install()
         {
@@ -132,6 +138,13 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.So
             }
 
             __state = null;
+            if (frameBufferInputSource.GetValue(__instance) is { } native)
+            {
+                // 標準 Update はこのタイムラインの Update 後に GetFrameBufferState で画像を受け取る。
+                // 内部タイムラインだけでは親の評価終了が分からないため、固定ノードの差替えを許可しない。
+                selectedTimelines.GetValue(native, static _ => new object());
+            }
+
             __state = owner?.BeginUpdate(__instance);
         }
 

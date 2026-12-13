@@ -11,7 +11,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
         private long nextSourceSequence;
         private SourceUpdate? sourceUpdate;
         // ソース更新ごとに入力色の解決結果を固定し、発行元スレッドにひも付く更新へフレーム識別子を割り当てる。
-        internal SourceUpdate BeginSourceUpdate(ExecutionContextStamp context, TimeSpan position)
+        internal SourceUpdate BeginSourceUpdate(ExecutionContextStamp context, TimeSpan position, bool allowConsumerOrderedGpuInput = false)
         {
             if (!context.IsValid)
             {
@@ -35,7 +35,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
                     }
 
                     var frame = new FrameStamp(SourceToken, SourceToken, ExecutionDomain.Input, sourceGeneration, checked(++nextSourceSequence), position);
-                    sourceUpdate = new(this, frame, context, snapshot, generation);
+                    sourceUpdate = new(this, frame, context, snapshot, generation, allowConsumerOrderedGpuInput);
                     return sourceUpdate;
                 }
             }
@@ -73,12 +73,13 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video
             {
                 get;
             }
-            internal SourceUpdate(VideoInputSession owner, FrameStamp frame, ExecutionContextStamp native, VideoInputResolutionSnapshot snapshot, long epoch)
+            internal SourceUpdate(VideoInputSession owner, FrameStamp frame, ExecutionContextStamp native, VideoInputResolutionSnapshot snapshot,
+                long epoch, bool allowConsumerOrderedGpuInput)
             {
                 this.owner = owner;
                 this.epoch = epoch;
                 Context = new(frame, native, owner.binding, snapshot, () => IsCurrent, new YMM4ColorManagementPlugin.ColorPipeline.Frames.Use.FrameUseFactory(),
-                (info, source) => owner.ValidateAcceptedColor(info, source, snapshot));
+                (info, source) => owner.ValidateAcceptedColor(info, source, snapshot), allowConsumerOrderedGpuInput);
             }
             internal bool IsCurrent
             {

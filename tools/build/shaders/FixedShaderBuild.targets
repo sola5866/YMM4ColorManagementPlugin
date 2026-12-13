@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <FixedShaderDirectory>$(MSBuildProjectDirectory)/obj/$(Configuration)/FixedShaders</FixedShaderDirectory>
+    <FixedShaderGeneratorProject>$(MSBuildThisFileDirectory)FixedShaderGenerator/YMM4ColorManagementPlugin.FixedShaderGenerator.csproj</FixedShaderGeneratorProject>
+    <FixedShaderGeneratorAssembly>$(MSBuildThisFileDirectory)FixedShaderGenerator/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.FixedShaderGenerator.dll</FixedShaderGeneratorAssembly>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(FixedShaderGeneratorProject)" ReferenceOutputAssembly="false"
+                      Private="false" ExcludeAssets="all" PrivateAssets="all" />
+    <EmbeddedResource Include="@(FixedShader->'$(FixedShaderDirectory)/%(Identity).cso')"
+                      LogicalName="$(RootNamespace).Shaders.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="CompileFixedShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences"
+          Inputs="$(MSBuildProjectFullPath);$(MSBuildThisFileFullPath);$(FixedShaderGeneratorAssembly);$(FixedShaderColorInputs);$(YMM4DirPath)Vortice.D3DCompiler.dll"
+          Outputs="@(FixedShader->'$(FixedShaderDirectory)/%(Identity).cso')"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(FixedShaderGeneratorAssembly)&quot; $(FixedShaderKind) &quot;$(FixedShaderDirectory)&quot;" />
+  </Target>
+</Project>

@@ -10,6 +10,7 @@ using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Player.Video;
 using YukkuriMovieMaker.Plugin.Effects;
 using YMM4ColorManagementPlugin.PluginApi;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 
 namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
 {
@@ -34,7 +35,8 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
         /// 失敗時に返すのは新しく受理されたチケットだけで、元の処理器はファクトリーのフックが解放します。</summary>
         internal static OrdinaryEffectProcessorAdapter Create(ParticipantRegistry registry, HostObjectIdentityMap identities,
             IVideoEffect effect, IGraphicsDevicesAndContext graphics, IVideoEffectProcessor original,
-            Func<OrdinaryProcessorBinding, ID2D1Image, EffectDescription, Func<ID2D1Image, EffectDescription, NativeEffectUpdateResult>, NativeEffectUpdateResult> dispatch, Action? requireCurrent = null)
+            Func<OrdinaryProcessorBinding, ID2D1Image, EffectDescription, Func<ID2D1Image, EffectDescription, NativeEffectUpdateResult>, OrdinaryEffectProcessorAdapter, NativeEffectUpdateResult> dispatch,
+            Action? requireCurrent = null, Func<IColorVideoEffectProcessor, ID2D1Image, ColorEffectContext>? getColorContext = null)
         {
             ArgumentNullException.ThrowIfNull(dispatch);
             var effectId = identities.Get(effect);
@@ -50,21 +52,32 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                 }
 
                 requireCurrent?.Invoke(); // 元の処理器を引き取る前の失敗では、チケットだけを返す。
-                return new(original, (image, description, native) =>
+                return new(original, (image, description, native, reader) =>
                 {
                     if (!ticket.IsCurrent)
                     {
                         throw new InvalidOperationException("Ordinary native processor binding closed.");
                     }
 
-                    var result = dispatch(binding, image, description, native);
+                    var result = dispatch(binding, image, description, native, reader);
                     if (!ticket.IsCurrent)
                     {
                         throw new InvalidOperationException("Ordinary native processor binding closed during Update.");
                     }
 
                     return result;
-                }, binding);
+                }, binding, getColorContext: getColorContext, getEmptyOutput: getColorContext is null ? null : CreateEmptyOutput);
+
+                ID2D1Image CreateEmptyOutput()
+                {
+                    var empty = graphics.DeviceContext.CreateCommandList();
+                    try
+                    {
+                        empty.Close();
+                        return empty;
+                    }
+                    catch { empty.Dispose(); throw; }
+                }
             }
             catch (Exception error)
             {

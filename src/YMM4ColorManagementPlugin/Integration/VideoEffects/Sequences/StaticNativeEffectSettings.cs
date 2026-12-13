@@ -22,6 +22,15 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Sequences
 
         internal abstract record State;
         internal sealed record Step(NativeEffectSequence.Entry Entry, State Settings);
+
+        // 4.58.0.0 の合成オフグループは、この処理器で DrawDescription の配置を更新する。
+        // 画素については呼び出し元が今回の入力と出力が同じ画像であることも照合する。
+        internal static bool IsGroupPlacement(NativeEffectSequence.Entry entry, Type processorType)
+            => entry.IsNonCompositeGroup
+                && processorType == typeof(YukkuriMovieMaker.Player.Video.Effects.GroupedDrawingEffect)
+                && IsVerifiedMovieMakerModule(processorType.Module)
+                && entry.Effect.GetType().FullName == "YukkuriMovieMaker.Project.Effects.GroupedDrawingEffect"
+                && entry.Effect.GetType().Module == processorType.Module;
         private sealed record OutlineState(double Thickness, double Blur, double Quality, double Smoothness,
             double X, double Y, double Opacity, double Zoom, double Rotation, bool OutlineOnly, bool Angular, Color Color) : State;
         private sealed record ShadowState(double X, double Y, double Opacity, double Zoom, double Angle, double Blur,

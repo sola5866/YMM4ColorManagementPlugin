@@ -6,8 +6,8 @@
 
 ## タイムライン上の素材を読む
 
-1. **ソースの生成**: YMM4 が `FFmpegVideoFileSourcePlugin.CreateVideoFileSource` を呼びます。本体は起動時に `video-input` の接続を確定しており、初回生成から用途とプロジェクト設定に応じて標準ソースまたは管理ソースを作成します（詳しくは[接続に参加する条件](../architecture/ymm4-integration.md#接続に参加する条件)を参照）。
-2. **管理アダプターの解決**: 管理経路では `Integration` が `IColorManagedVideoFileSourceAdapter<TPlugin>` を解決して生成条件を渡し、埋め込みアダプターが `FfmpegManagedVideoSource` を生成します（復号ソースと復号面は動画入力側が所有します）。
+1. YMM4 の標準ファクトリーが動画入力を選びます。中核がない場合、`FFmpegVideoFileSourcePlugin.CreateVideoFileSource` が標準ソースを作ります。
+2. 管理時は選択された `IVideoColorInputPlugin.OpenVideo` に生成条件を渡します。復号ソースと復号面は動画入力が所有し、中核は `IVideoColorSource.ReadFrame` で各更新の画素を受け取ります。
 3. **更新への結び付けと RGB 再構成**: プラグイン本体が `Attach` で接続し、対象時刻の標準更新を `BeginUpdate` の範囲へ結び付けます。フレームやコーデック等から得た原色・伝達関数・行列・レンジとその採用根拠を扱い、YCbCr の場合はレンジを展開して行列から RGB 符号値を再構成します。
 4. **フレームの受け渡し**: `TryAcquireFrame` で本体が受け取る `DecodedVideoFrame` には、乗算済み RGBA の FP32 面・実際の色・素材時刻・表示時刻・継続時間・寸法と変形が含まれます。PQ 入力であれば、輝度復号の判断を色定義と一緒に CST やタイムライン変換へ渡せます。
 
@@ -36,16 +36,16 @@
 
 ## ブラシなどから動画ファイルを画像として読む
 
-YMM4 の標準ファクトリーが選んだ動画ソースからフレームを読む経路です。外部プラグインは公開 SDK の `TryAttachVideo` → `TryAcquireUpdated` を使い（詳しくは[静止画・動画を読む](../../sdk/guides/frame-access.md#静止画動画を読む)）、同梱の図形などは内部のファイル RGB 読取り口を使います。
+YMM4 の標準ファクトリーが選んだ動画ソースからフレームを読む経路です。外部プラグインは公開 SDK の `Attach` で動画ソースに接続し、標準更新後に `UseOutput` で画像と色情報を借ります。同梱の図形などは内部のファイル RGB 読取りを使います。 [静止画・動画を読む](../../sdk/guides/frame-access.md#静止画動画を読む)
 
 - **渡される画像と条件**: 同梱 FFmpeg は選択済みソースの次の更新から**量子化前の FP32 と素材色**を渡し、読取り側で保持できる不変画像にしてから復号側のプール枠を返します。借用できるのは、素材ソースの変形が「等倍・回転なしの整数画素移動」である場合です（後段の扇形描画で補間が必要な場合は線形光で処理します。詳しくは[扇形の模様を描く](../architecture/timeline-composition.md#扇形の模様を描く)を参照）。
 - **内部リーダー `UpdateAndAcquire` の挙動**: 標準の `Update` を 1 回呼びます。更新が成功しても対象表現が発行されなければ `null` を返すため、呼び出し側は同じ更新の標準 `Output` を使えます。更新自体が失敗した場合は例外が呼び出し側へ届きます。
 
 ## 関連ソース
 
-- [VideoInputConnection.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/Connection/VideoInputConnection.cs)（動画入力の接続）
+- [VideoSourceFactoryConnection.cs](../../../src/YMM4ColorManagementPlugin/Integration/Ymm4Connections/InternalHooks/FileSources/VideoSourceFactoryConnection.cs)（動画入力の接続）
 - [SourceColorResolver.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/SourceRgb/Planning/SourceColorResolver.cs)（色の判定）
 - [SourceRgbReconstructionPlanner.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/SourceRgb/Planning/SourceRgbReconstructionPlanner.cs)（入力形式の条件）
-- [FfmpegManagedVideoSource.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/ColorManagement/Adapter/VideoInput/FfmpegManagedVideoSource.cs)（管理動画フレームの発行）
-- [FfmpegVideoInputSession.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/Execution/FfmpegVideoInputSession.cs)（動画の更新と発行条件）
-- [FileRgbPublisher.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/ColorManagement/Adapter/FileRgb/FileRgbPublisher.cs)（同梱 FFmpeg のファイル RGB 読取り）
+- [VideoColorInput.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/Frames/VideoColorInput.cs)（管理動画フレームの発行）
+- [FfmpegVideoInputSession.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/Input/FfmpegVideoInputSession.cs)（動画の更新と発行条件）
+- [FfmpegVideoSource.FileRgb.cs](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/Input/FfmpegVideoSource.FileRgb.cs)（同梱 FFmpeg のファイル RGB 読取り）

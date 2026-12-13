@@ -13,11 +13,11 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
             => StageCompositeRootCore(source, token, owned, info, false);
         // メタデータは公開する。変更可能な格納先は所有スレッドの内部 Draw 要求だけが使える。
         // 公開 Presenter には格納先を返さない。
-        internal void StageNativePreviewRoot(FrameSourceHandle source, FrameExecutionToken token, ITransformOutputLease owned, CompositeFrameInfo info)
+        internal void StageNativeGraphRoot(FrameSourceHandle source, FrameExecutionToken token, ITransformOutputLease owned, CompositeFrameInfo info)
             => StageCompositeRootCore(source, token, owned, info, true);
         internal void StageNativeSelectedItem(FrameSourceHandle source, FrameExecutionToken token, ITransformOutputLease owned, CompositeFrameInfo info)
             => StageCompositeRootCore(source, token, owned, info, true, FrameStage.ProcessedRgb);
-        private void StageCompositeRootCore(FrameSourceHandle source, FrameExecutionToken token, ITransformOutputLease owned, CompositeFrameInfo info, bool nativePreview,
+        private void StageCompositeRootCore(FrameSourceHandle source, FrameExecutionToken token, ITransformOutputLease owned, CompositeFrameInfo info, bool nativeGraph,
             FrameStage stage = FrameStage.WorkingRgb)
         {
             ArgumentNullException.ThrowIfNull(owned);
@@ -63,7 +63,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                         holder.CompositeInfo = info;
                         holder.CompositeUse = use;
                         holder.CompositeThread = Environment.CurrentManagedThreadId;
-                        holder.NativePreviewComposite = nativePreview;
+                        holder.NativeGraphComposite = nativeGraph;
                     }
                 });
             }
@@ -112,7 +112,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
         }
         internal CompositeFrameObservation? ObserveComposite(HostObjectId source)
             => ObserveCompositeCore(source, false);
-        internal CompositeFrameObservation? ObserveNativePreview(HostObjectId source)
+        internal CompositeFrameObservation? ObserveNativeGraph(HostObjectId source)
             => ObserveCompositeCore(source, true);
         internal CompositeFrameMetadata? ObserveCompositeMetadata(HostObjectId source)
         {
@@ -123,10 +123,10 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                     return null;
                 }
 
-                return new(holder.Handle, holder.CompositeInfo!, holder.CompositeThread, holder.NativePreviewComposite);
+                return new(holder.Handle, holder.CompositeInfo!, holder.CompositeThread, holder.NativeGraphComposite);
             }
         }
-        private CompositeFrameObservation? ObserveCompositeCore(HostObjectId source, bool nativePreview)
+        private CompositeFrameObservation? ObserveCompositeCore(HostObjectId source, bool nativeGraph)
         {
             Holder holder;
             PreparedTransformFrameSet set;
@@ -134,7 +134,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
             IFrameUse use;
             lock (gate)
             {
-                if (disposed || !sources.TryGetValue(source, out holder!) || !IsCompositeAvailable(holder) || holder.NativePreviewComposite != nativePreview)
+                if (disposed || !sources.TryGetValue(source, out holder!) || !IsCompositeAvailable(holder) || holder.NativeGraphComposite != nativeGraph)
                 {
                     return null;
                 }

@@ -21,6 +21,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private readonly ConditionalWeakTable<object, object> disposed = new();
         private readonly Action<Action> schedule;
         private readonly Action<int>? afterPatch;
+        private readonly Action<object>? playerClosing;
         private readonly Harmony harmony = new("YMM4ColorManagementPlugin.Integration.TimelineReprocess");
         private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<Exception> failures = [];
@@ -40,10 +41,11 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                 }
             }
         }
-        internal TimelineReprocessConnection(Action<Action>? schedule = null, Action<int>? afterPatch = null)
+        internal TimelineReprocessConnection(Action<Action>? schedule = null, Action<int>? afterPatch = null, Action<object>? playerClosing = null)
         {
             this.schedule = schedule ?? (work => { _ = Task.Run(work); });
             this.afterPatch = afterPatch;
+            this.playerClosing = playerClosing;
         }
         private static readonly Type nativeType = typeof(Project).Assembly.GetType("YukkuriMovieMaker.Player.TimelineVideoPlayer", true)!;
         private static readonly FieldInfo changed = Field("isTimelineChanged", typeof(bool)), disposeStarted = Field("disposeStarted", typeof(int));
@@ -137,22 +139,33 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private MethodInfo CreatePrefix(bool ending)
         {
             var exact = binding;
-            var callbackType = typeof(Action<object>);
+            var callbackType = ending ? typeof(Action<object, bool>) : typeof(Action<object>);
             var assembly = AssemblyBuilder.DefineDynamicAssembly(new("NativeReprocess" + (ending ? "End_" : "Begin_") + exact), AssemblyBuilderAccess.RunAndCollect);
             var type = assembly.DefineDynamicModule("Callbacks").DefineType("Callbacks", TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Abstract);
             var receiver = type.DefineField("Receiver", callbackType, FieldAttributes.Public | FieldAttributes.Static);
-            var method = type.DefineMethod("Prefix", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [typeof(object)]);
+            var method = type.DefineMethod("Prefix", MethodAttributes.Public | MethodAttributes.Static, typeof(void),
+                ending ? [typeof(object), typeof(bool)] : [typeof(object)]);
             method.DefineParameter(1, ParameterAttributes.None, "__instance");
+            if (ending)
+            {
+                method.DefineParameter(2, ParameterAttributes.None, "__0");
+            }
             var il = method.GetILGenerator();
             il.Emit(OpCodes.Ldsfld, receiver);
             il.Emit(OpCodes.Ldarg_0);
+            if (ending)
+            {
+                il.Emit(OpCodes.Ldarg_1);
+            }
             il.Emit(OpCodes.Callvirt, callbackType.GetMethod("Invoke")!);
             il.Emit(OpCodes.Ret);
             var created = type.CreateType()!;
-            created.GetField("Receiver")!.SetValue(null, new Action<object>(player => Observe(exact, player, ending)));
+            created.GetField("Receiver")!.SetValue(null, ending
+                ? new Action<object, bool>((player, disposing) => Observe(exact, player, true, disposing))
+                : new Action<object>(player => Observe(exact, player, false, false)));
             return created.GetMethod("Prefix")!;
         }
-        private static void Observe(long exact, object player, bool ending)
+        private static void Observe(long exact, object player, bool ending, bool disposing)
         {
             TimelineReprocessConnection? owner;
             lock (nativeGate)
@@ -165,6 +178,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                 return;
             }
 
+            bool notify = false;
             lock (owner.gate)
             {
                 if (owner.closing)
@@ -182,6 +196,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
 
                     if (ending)
                     {
+                        notify = disposing && !owner.disposed.TryGetValue(player, out _);
                         owner.disposed.GetValue(player, _ => new());
                         owner.players.Remove(player);
                     }
@@ -191,9 +206,24 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                     }
                 }
                 catch (Exception error) { owner.Fail(error); }
-                finally { owner.callbacks--; owner.CompleteIfDrained(); }
             }
-            owner.StartClose(); // ネイティブ側の後片付けと開始は常に続行する。
+            try
+            {
+                // 外部の解放処理の完了まで終了を待つ。通知先から再入できるようにロックは外す。
+                if (notify)
+                {
+                    owner.playerClosing?.Invoke(player);
+                }
+            }
+            finally
+            {
+                lock (owner.gate)
+                {
+                    owner.callbacks--;
+                    owner.CompleteIfDrained();
+                }
+                owner.StartClose();
+            }
         }
         // 複数の再処理要求をまとめる。返した件数は起動要求を受け付けたことだけを示す。
         // 描画結果やソース更新の確定は、それぞれの経路で確認する。

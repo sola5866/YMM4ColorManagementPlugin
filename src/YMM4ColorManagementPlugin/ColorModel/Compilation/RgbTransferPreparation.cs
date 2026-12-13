@@ -6,72 +6,120 @@ using YMM4ColorManagementPlugin.PluginApi.Color;
 
 namespace YMM4ColorManagementPlugin.ColorModel.Compilation
 {
-    /// <summary>公開の伝達関数から共通シェーダー用の復号・符号化の式を作ります。</summary>
+    /// <summary>公開の伝達関数から共通シェーダー用の復号・符号化の計画を作ります。</summary>
     internal static class RgbTransferPreparation
     {
-        internal static TransferPlan Create(TransferFunction transfer)
+        internal static TransferPlan Create(TransferFunction transfer, (double Red, double Green, double Blue)? hlgWeights = null)
         {
-            if (transfer.Kind == TransferFunctionKind.Sampled)
+            ValidateConstants(transfer);
+            var sampled = transfer.Kind == TransferFunctionKind.Sampled;
+            var curve = new ChannelCurvePlan(ChannelCurveKind.BuiltIn, transfer.Kind, gamma: transfer.DecodingExponent,
+                sampledTransfer: sampled ? transfer : null);
+            if (sampled)
             {
                 var samples = transfer.DecodeSamples;
-                var curve = new ChannelCurvePlan(ChannelCurveKind.ScalarAst, Sampled(samples, inverse: false),
-                    Sampled(samples, inverse: true));
                 return new(curve, curve, curve, samples[0].Encoded, samples[^1].Encoded, false, ExtensionMode.ExpressionDefined);
             }
 
-            string preset = transfer.Kind switch
+            var preset = SharedColorPresetCatalog.GetBuiltIn().GetDocument(PresetId(transfer));
+            var definition = (TransferDefinition)TypedColorDefinition.Read(preset);
+            return new(curve, curve, curve, definition.Domain.Minimum, definition.Domain.Maximum, false,
+                ExtensionMode.ExpressionDefined, hlg: PrepareHlg(transfer, hlgWeights));
+        }
+
+        internal static HlgOotfParameters? PrepareHlg(TransferFunction transfer, (double Red, double Green, double Blue)? hlgWeights)
+        {
+            var weights = hlgWeights ?? (.2627, .6780, .0593);
+            return transfer.Kind == TransferFunctionKind.Hlg
+                ? new(ScalarEncodingPreparation.PositiveFloat(transfer.NominalPeakNits!.Value),
+                    ScalarEncodingPreparation.PositiveFloat(transfer.SystemGamma!.Value),
+                    ScalarEncodingPreparation.PositiveFloat(weights.Red), ScalarEncodingPreparation.PositiveFloat(weights.Green),
+                    ScalarEncodingPreparation.PositiveFloat(weights.Blue))
+                : null;
+        }
+
+        // 復号・符号化の両方向が FP32 で表現できることを準備時に確認する。
+        internal static void ValidateConstants(TransferFunction transfer)
+        {
+            if (transfer.DecodingExponent is { } exponent)
+            {
+                ScalarEncodingPreparation.PositiveFloat(exponent);
+                ScalarEncodingPreparation.PositiveFloat(1 / exponent);
+            }
+            if (transfer.Kind != TransferFunctionKind.Sampled)
+            {
+                return;
+            }
+
+            var samples = transfer.DecodeSamples;
+            // 公開グラフと個別の変換で受け入れる点数を揃える。
+            if (samples.Count > 373)
+            {
+                throw new ArgumentException("color-expression-tree-limit");
+            }
+
+            var first = ScalarEncodingPreparation.Float(samples[0].Encoded);
+            var x = first;
+            var y = ScalarEncodingPreparation.Float(samples[0].Linear);
+            for (int index = 1; index < samples.Count; index++)
+            {
+                var nextX = ScalarEncodingPreparation.Float(samples[index].Encoded);
+                var nextY = ScalarEncodingPreparation.Float(samples[index].Linear);
+                double width = (double)nextX - x;
+                double height = (double)nextY - y;
+                Slope(width, height);
+                Slope(height, width);
+                x = nextX;
+                y = nextY;
+            }
+            if (!float.IsFinite(x - first))
+            {
+                throw new ArgumentException("color-transfer-domain-invalid");
+            }
+        }
+
+        internal static string PresetId(TransferFunction transfer)
+            => transfer.Kind switch
             {
                 TransferFunctionKind.Linear => "linear",
                 TransferFunctionKind.Srgb => "srgb",
                 TransferFunctionKind.Bt709 => "bt709",
+                TransferFunctionKind.Bt709Scene => "bt709-scene",
                 TransferFunctionKind.Pq => "pq",
                 TransferFunctionKind.Gamma => "gamma",
                 TransferFunctionKind.Hlg => "hlg",
+                TransferFunctionKind.HlgScene => "hlg-scene",
+                TransferFunctionKind.SonySLog3 => "sony-s-log3",
+                TransferFunctionKind.FujifilmFLog2 => "fujifilm-f-log2",
+                TransferFunctionKind.AppleLog => "apple-log",
+                TransferFunctionKind.NikonNLog => "nikon-n-log",
+                TransferFunctionKind.PanasonicVLog => "panasonic-v-log",
+                TransferFunctionKind.CanonLog3 => "canon-log-3",
                 _ => throw new ArgumentOutOfRangeException(nameof(transfer)),
             };
-            var definition = (TransferDefinition)TypedColorDefinition.Read(SharedColorPresetCatalog.GetBuiltIn().GetDocument(preset));
-            var parameters = transfer.DecodingExponent is { } exponent ? new Dictionary<string, double> { ["gamma"] = exponent } : null;
-            var decode = ScalarExpression.Parse(definition.Decode, parameters).Ast;
-            var encode = ScalarExpression.Parse(definition.Encode!, parameters).Ast;
-            var channel = new ChannelCurvePlan(ChannelCurveKind.ScalarAst, decode, encode);
-            HlgOotfParameters? hlg = transfer.Kind == TransferFunctionKind.Hlg
-                ? new(ScalarEncodingPreparation.PositiveFloat(transfer.NominalPeakNits!.Value),
-                    ScalarEncodingPreparation.PositiveFloat(transfer.SystemGamma!.Value), .2627f, .6780f, .0593f)
-                : null;
-            return new(channel, channel, channel, definition.Domain.Minimum, definition.Domain.Maximum, false,
-                ExtensionMode.ExpressionDefined, hlg: hlg);
-        }
 
-        private static ScalarAstNode Sampled(IReadOnlyList<TransferSample> samples, bool inverse)
-        {
-            // 区間選択を二分木にし、両端の区間をそのまま外側の一次延長にも使います。
-            var x = new ScalarAstNode("x", false, 0);
-            var xs = samples.Select(p => ScalarEncodingPreparation.Float(inverse ? p.Linear : p.Encoded)).ToArray();
-            var ys = samples.Select(p => ScalarEncodingPreparation.Float(inverse ? p.Encoded : p.Linear)).ToArray();
-            return Range(0, samples.Count - 2);
-
-            ScalarAstNode Range(int first, int last)
+        internal static TransferFunction? SceneTransfer(string preset)
+            => preset switch
             {
-                if (first == last)
-                {
-                    double width = (double)xs[first + 1] - xs[first];
-                    double height = (double)ys[first + 1] - ys[first];
-                    if (width <= 0 || height <= 0)
-                    {
-                        throw new NotSupportedException("伝達関数のサンプルがFP32で区別できません。");
-                    }
+                "bt709-scene" => TransferFunction.Bt709Scene,
+                "hlg-scene" => TransferFunction.HlgScene,
+                "sony-s-log3" => TransferFunction.SonySLog3,
+                "fujifilm-f-log2" => TransferFunction.FujifilmFLog2,
+                "apple-log" => TransferFunction.AppleLog,
+                "nikon-n-log" => TransferFunction.NikonNLog,
+                "panasonic-v-log" => TransferFunction.PanasonicVLog,
+                "canon-log-3" => TransferFunction.CanonLog3,
+                _ => null,
+            };
 
-                    var slope = ScalarEncodingPreparation.PositiveFloat(height / width);
-                    return new("+", false, 0, Constant(ys[first]),
-                        new ScalarAstNode("*", false, 0, new ScalarAstNode("-", false, 0, x, Constant(xs[first])), Constant(slope)));
-                }
-
-                int split = first + (last - first + 1) / 2;
-                return new("?:", false, 0, new ScalarAstNode("<", true, 0, x, Constant(xs[split])),
-                    Range(first, split - 1), Range(split, last));
+        private static float Slope(double width, double height)
+        {
+            if (width <= 0 || height <= 0)
+            {
+                throw new NotSupportedException("伝達関数のサンプルがFP32で区別できません。");
             }
-        }
 
-        private static ScalarAstNode Constant(double value) => new("constant", false, value);
+            return ScalarEncodingPreparation.PositiveFloat(height / width);
+        }
     }
 }

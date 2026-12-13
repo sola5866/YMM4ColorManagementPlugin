@@ -93,44 +93,56 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             var mobius = method.Mobius!;
             var clip = method.RgbClip!;
             var lut = CstToneLutPlan.Resolve(method.Method!, 100);
-            try
+            if (method.Method == "Clip")
             {
-                if (method.Method == "Clip")
+                var limit = clip.Automatic == true ? output.NominalPeak : clip.LuminanceNits;
+                if (limit is { } peak)
                 {
-                    tone = MobiusToneMappingPlan.CreateRgbClip(clip.Automatic == true ? output.NominalPeak ?? throw new ArgumentException("cst-auto-peak-unavailable") : clip.LuminanceNits!.Value);
+                    MobiusToneMappingPlan.TryCreateRgbClip(peak, out tone, out error);
                 }
-                else if (method.Method == "Mobius")
+                else
                 {
-                    if (mobius.Automatic == true)
-                    {
-                        var target = output.NominalPeak ?? throw new ArgumentException("cst-auto-peak-unavailable");
-                        tone = target == 0 ? MobiusToneMappingPlan.CreateRgbClip(0) : MobiusToneMappingPlan.Create(input.NominalPeak ?? throw new ArgumentException("cst-auto-peak-unavailable"), target, target * .5, 1, 0);
-                    }
-                    else
-                    {
-                        var source = mobius.InputPeakNits!.Value;
-                        tone = MobiusToneMappingPlan.Create(source, mobius.OutputPeakNits!.Value, mobius.KneeNits!.Value, mobius.ExposureScale!.Value, mobius.ChannelMixPercent!.Value / 100);
-                    }
-                }
-                else if (method.Method != "None" && lut is null)
-                {
-                    throw new NotSupportedException("cst-mapping-not-yet-supported");
+                    error = "cst-auto-peak-unavailable";
                 }
             }
-            catch (ArgumentException failure)
+            else if (method.Method == "Mobius")
             {
-                error = failure.Message;
+                if (mobius.Automatic != true)
+                {
+                    MobiusToneMappingPlan.TryCreate(mobius.InputPeakNits!.Value, mobius.OutputPeakNits!.Value,
+                        mobius.KneeNits!.Value, mobius.ExposureScale!.Value, mobius.ChannelMixPercent!.Value / 100, out tone, out error);
+                }
+                else if (output.NominalPeak == 0)
+                {
+                    MobiusToneMappingPlan.TryCreateRgbClip(0, out tone, out error);
+                }
+                else if (input.NominalPeak is { } source && output.NominalPeak is { } target)
+                {
+                    MobiusToneMappingPlan.TryCreate(source, target, target * .5, 1, 0, out tone, out error);
+                }
+                else
+                {
+                    error = "cst-auto-peak-unavailable";
+                }
+            }
+            else if (method.Method != "None" && lut is null)
+            {
+                throw new NotSupportedException("cst-mapping-not-yet-supported");
+            }
+
+            if (error is not null)
+            {
                 var accepted = snapshot.Tone;
                 if (error == "cst-auto-peak-unavailable")
                 {
                     if (usage == TimelineSourceUsage.Exporting)
                     {
-                        throw new NotSupportedException("cst-configuration-failure:" + error, failure);
+                        throw new NotSupportedException("cst-configuration-failure:" + error);
                     }
                 }
                 else if (usage == TimelineSourceUsage.Exporting || accepted.InvalidSaved || !accepted.HasAccepted || accepted.Project is not null)
                 {
-                    throw new NotSupportedException("cst-configuration-failure:" + error, failure);
+                    throw new NotSupportedException("cst-configuration-failure:" + error);
                 }
                 else
                 {

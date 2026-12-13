@@ -89,7 +89,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
             return (source ? transfer ? display.SourceObservedTransfer : display.SourceObservedGamut
                 : transfer ? display.DestinationObservedTransfer : display.DestinationObservedGamut) ?? "unavailable";
         }
-        internal string? SourceIccProfileKey => effect.UseAutomaticInputColor ? Current.SourceIccProfileKey : null;
+        internal YMM4ColorManagementPlugin.PluginApi.IccRgbProfile? SourceIccProfile => effect.UseAutomaticInputColor ? Current.SourceIccProfile : null;
 
         internal string? TimelineAxisDisplayName(bool source, bool transfer, string id)
         {
@@ -214,19 +214,11 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
                 return new("cst-auto-peak-unavailable", false, false, false);
             }
 
-            try
-            {
-                if (effect.RgbClipTone)
-                {
-                    CstManualToneValidation.ValidateRgbClip(effect.ClippingLuminanceNits);
-                }
-                else
-                {
-                    CstManualToneValidation.Validate(effect.ToneInputPeakNits, effect.ToneOutputPeakNits, effect.ToneKneeNits, effect.ToneScale, effect.ToneChannelMixPercent / 100);
-                }
-                return new(null, false, false, false);
-            }
-            catch (ArgumentException error) { return new(error.Message, false, false, false); }
+            var error = effect.RgbClipTone
+                ? CstManualToneValidation.ClipError(effect.ClippingLuminanceNits)
+                : CstManualToneValidation.MobiusError(effect.ToneInputPeakNits, effect.ToneOutputPeakNits,
+                    effect.ToneKneeNits, effect.ToneScale, effect.ToneChannelMixPercent / 100);
+            return new(error, false, false, false);
         }
 
         internal void UpdateRoutedColorDisplay(CstDisplayValues value, bool requiresStandard, string? notification = null)

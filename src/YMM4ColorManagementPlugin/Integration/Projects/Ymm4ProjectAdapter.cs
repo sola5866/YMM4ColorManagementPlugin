@@ -1,7 +1,6 @@
 using YMM4ColorManagementPlugin.Integration.Composition;
 using YMM4ColorManagementPlugin.Integration.Settings;
 using YMM4ColorManagementPlugin.ColorPipeline.Projects.Serialization;
-using YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters;
 using YMM4ColorManagementPlugin.PluginApi.Effects;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using System.Runtime.CompilerServices;
@@ -9,7 +8,7 @@ using YMM4ColorManagementPlugin.ColorModel.Catalog;
 using YMM4ColorManagementPlugin.ColorModel.Presets;
 using YMM4ColorManagementPlugin.ColorPipeline.Projects;
 using YMM4ColorManagementPlugin.Integration.VideoEffects;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
+using YMM4ColorManagementPlugin.Integration.VideoEffects.Updates;
 using YMM4ColorManagementPlugin.PluginApi;
 using YukkuriMovieMaker.Plugin;
 using YukkuriMovieMaker.Project;
@@ -23,11 +22,11 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
     /// 現在値を別の表に持たず、エディターから所属を推定しません。</summary>
     internal sealed partial class Ymm4ProjectAdapter(ProjectColorPolicyStore store, HostObjectIdentityMap identities) : IDisposable
     {
-        internal sealed class Registration(ProjectOwnerHandle owner, IReadOnlyList<Timeline> timelines, SerializableToolState? unreadableColor)
+        internal sealed class Registration(ProjectOwnerHandle owner, IReadOnlyList<Timeline> timelines, bool colorSettingsReadFailed)
         {
             internal readonly ProjectOwnerHandle Owner = owner;
             internal readonly SceneMembership Membership = new(timelines);
-            internal readonly SerializableToolState? UnreadableColor = unreadableColor;
+            internal readonly bool ColorSettingsReadFailed = colorSettingsReadFailed;
             internal bool Replaced, Closed;
             internal bool PreparedOnly;
             internal int PendingLoads;
@@ -91,10 +90,7 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
                     }
                 }
                 var owner = store.OpenProject(identities.Get(project), scenes, loaded.Settings, loaded.Definitions);
-                var unreadable = loaded.Settings.SettingsReadError is not null
-                    && project.ToolStates?.TryGetValue(ProjectToolStateCodec.PolicyKey, out var raw) == true
-                    ? raw : null;
-                projects.Add(project, new(owner, timelines, unreadable));
+                projects.Add(project, new(owner, timelines, loaded.ReadFailed));
                 nativeProjects.Add(owner.Project, (new(project), owner));
                 return owner;
             }
@@ -245,6 +241,7 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
             ModelBinding next;
             ModelBinding? retired;
             ProjectOwnerHandle owner;
+            bool colorSettingsReadFailed;
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(closed, this);
@@ -272,21 +269,21 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
 
                     next = CreateModelBinding(model, project, owner, scenes);
                     retired = ReplaceModel(model, next);
-                    projects.GetValue(project, _ => throw new InvalidOperationException("Loaded Project registration absent.")).PreparedOnly = false;
+                    var registration = projects.GetValue(project, _ => throw new InvalidOperationException("Loaded Project registration absent."));
+                    registration.PreparedOnly = false;
+                    colorSettingsReadFailed = registration.ColorSettingsReadFailed;
                 }
                 catch { if (!alreadyOpen) { Close(project); } throw; }
             }
             retired?.Observer?.Close();
             next.Observer!.Refresh();
-            if (newProjectSettings is not null && (admission?.Invoke() ?? true)
+            // 復旧用の既定値で、新規プロジェクトへ引き継ぐ色設定を上書きしない。
+            if (!colorSettingsReadFailed && newProjectSettings is not null && (admission?.Invoke() ?? true)
                 && modelTimeline.GetValue(model) is Timeline selected
                 && scenes.Timelines.Contains(selected, ReferenceEqualityComparer.Instance))
             {
                 var accepted = store.CaptureSaveSnapshot(owner).Settings;
-                if (accepted.SettingsReadError is null)
-                {
-                    newProjectSettings.RememberNewProjectScene(accepted.SceneValue(selected.ID));
-                }
+                newProjectSettings.RememberNewProjectScene(accepted.SceneValue(selected.ID));
             }
             NotifyProjectBound(scenes, modelTimeline.GetValue(model) as Timeline);
             return owner;
@@ -590,7 +587,7 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
 
             foreach (var (effect, placement) in unbound)
             {
-                SelectedVideoEffectAdapter.Find(effect)?.Notify(effect, placement);
+                NotifyEffectPlacement(effect, placement);
             }
         }
         internal ProjectColorOperationSnapshot CaptureOperation(ProjectOwnerHandle owner, VideoInfo root, IEnumerable<VideoInfo> observedAliases)
@@ -818,7 +815,6 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
             EffectContextObserver? observer;
             (ProjectColorSettings Settings, ProjectColorPolicyState State, ProjectColorDefinitionSnapshot Definitions) snapshot;
             var saving = scenes.Timelines;
-            SerializableToolState? unreadable;
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(closed, this);
@@ -844,30 +840,21 @@ namespace YMM4ColorManagementPlugin.Integration.Projects
                     throw new InvalidOperationException("Save has no matching native Project timelines.");
                 }
                 snapshot = store.CaptureSaveSnapshot(owner);
-                unreadable = registration.UnreadableColor;
-            }
-            if (snapshot.Settings.SettingsReadError is null)
-            {
-                // 未対応版や不正な原文は、有効な設定を適用するまで保持する。
-                var settings = snapshot.Settings;
-                var liveTimelines = saving.Select(timeline => timeline.ID).ToHashSet();
-                settings.Scenes = settings.Scenes.Where(pair => liveTimelines.Contains(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value);
-                foreach (var id in liveTimelines)
-                {
-                    if (!settings.Scenes.ContainsKey(id))
-                    {
-                        settings.Scenes.Add(id, settings.SceneValue(id));
-                    }
-                }
-                states[ProjectToolStateCodec.PolicyKey] = ProjectToolStateCodec.Prepare(settings, snapshot.Definitions);
-            }
-            else if (unreadable is not null)
-            {
-                // YMM4 のツール一覧から再構築した辞書に、読み取れなかった原文を戻す。
-                states[ProjectToolStateCodec.PolicyKey] = unreadable;
             }
 
+            var settings = snapshot.Settings;
+            var liveTimelines = saving.Select(timeline => timeline.ID).ToHashSet();
+            settings.Scenes = settings.Scenes.Where(pair => liveTimelines.Contains(pair.Key))
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+            foreach (var id in liveTimelines)
+            {
+                if (!settings.Scenes.ContainsKey(id))
+                {
+                    settings.Scenes.Add(id, settings.SceneValue(id));
+                }
+            }
+
+            states[ProjectToolStateCodec.PolicyKey] = ProjectToolStateCodec.Prepare(settings, snapshot.Definitions);
             observer?.ScheduleRefresh();
         }
         internal void Close(Project project)

@@ -36,7 +36,10 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
             internal readonly int Thread = Environment.CurrentManagedThreadId; internal readonly Func<bool> Draw = draw;
             internal bool Active = true, Pumping, WakeQueued, Waking; internal long LastCapture = long.MinValue, LastWake = long.MinValue;
             internal CompositeFrameInfo? CachedInfo; internal CompositeSnapshotPixels? Cached; internal IDisposable? Timer;
-            public CompositeFrameStatus PumpBeforeDraw(ExecutionContextStamp context) => owner.Pump(this, context);
+            public CompositeFrameStatus SubmitCpuReads(ExecutionContextStamp context) =>
+                owner.RunReadbackPhase(this, context, static (provider, root) => provider.SubmitCpuReads(root));
+            public CompositeFrameStatus CompleteCpuReads(ExecutionContextStamp context) =>
+                owner.RunReadbackPhase(this, context, static (provider, root) => provider.CompleteCpuReads(root));
             public void Dispose() => owner.RemoveRoot(this);
         }
         private sealed class Pending(Root root, CompositeFrameInfo info, ICompositeFrameCapture capture, IResourceMemoryAllocation cpu, long deadline, Dictionary<Reader, long> waiters)
@@ -160,7 +163,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
                 return CompositeFrameStatus.Unavailable;
             }
 
-            if (!observed.NativePreview)
+            if (!observed.NativeGraph)
             {
                 return presenter.TryGetCurrentFrame(source, out info);
             }
@@ -240,7 +243,8 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
                 catch { reservation!.Dispose(); throw; }
             }
         }
-        private CompositeFrameStatus Pump(Root root, ExecutionContextStamp context)
+        private CompositeFrameStatus RunReadbackPhase(Root root, ExecutionContextStamp context,
+            Func<CompositeFrameProvider, Root, CompositeFrameStatus> run)
         {
             lock (gate)
             {
@@ -272,129 +276,82 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
                 root.Pumping = true;
                 calls++;
             }
+            try { return run(this, root); }
+            catch (Exception error) { Failure(root, error); try { RemoveRoot(root); } catch (Exception cleanup) { throw new AggregateException(error, cleanup); } throw; }
+            finally { lock (gate) { root.Pumping = false; } Exit(); QueueWake(root); }
+        }
+        private CompositeFrameStatus SubmitCpuReads(Root root)
+        {
+            ExpireCaptures(root, true);
+            CompositeFrameInfo info;
+            long deadline;
+            Dictionary<Reader, long> waiters;
+            lock (gate)
+            {
+                Expire();
+                var current = Active(root) ? frames.ObserveCompositeMetadata(root.Source) : null;
+                if (current is null)
+                {
+                    return CompositeFrameStatus.Unavailable;
+                }
+
+                if (current.Info.Usage is not ("Playing" or "Paused"))
+                {
+                    return CompositeFrameStatus.UnsupportedStage;
+                }
+
+                info = current.Info;
+                if (root.CachedInfo is not null && !Same(root.CachedInfo, info))
+                {
+                    root.Cached?.Dispose();
+                    root.Cached = null;
+                    root.CachedInfo = null;
+                }
+                if (root.Cached is not null)
+                {
+                    return CompositeFrameStatus.Success;
+                }
+
+                var demand = readers.Where(reader => ReferenceEquals(reader.PendingRoot, root)).ToArray();
+                if (demand.Length == 0)
+                {
+                    return CompositeFrameStatus.Success;
+                }
+                if (captures.Any(item => ReferenceEquals(item.Root, root)) || root.LastCapture != long.MinValue && now() - root.LastCapture < 100)
+                {
+                    return CompositeFrameStatus.Busy;
+                }
+
+                deadline = demand.Min(reader => reader.RequestedAt) + 1000;
+                root.LastCapture = now();
+                waiters = demand.ToDictionary(reader => reader, reader => reader.Serial);
+            }
+            var layout = CompositeSnapshotPixels.TryGetLayout(info.Info.Storage.Width, info.Info.Storage.Height, (long)info.Info.Storage.Width * 16, out _, out var length);
+            if (layout != CompositeFrameStatus.Success)
+            {
+                lock (gate)
+                {
+                    Deliver(root, info, layout, null, waiters);
+                }
+
+                return layout;
+            }
+            if (!CompositeSnapshotBudget.Process.TryReserve((long)length * 2, true, out var native))
+            {
+                lock (gate)
+                {
+                    Deliver(root, info, CompositeFrameStatus.ResourceLimit, null, waiters);
+                }
+
+                return CompositeFrameStatus.ResourceLimit;
+            }
+            IResourceMemoryAllocation? cpu = null;
+            ICompositeFrameCapture? capture = null;
+            var transferred = false;
+            Exception? primary = null;
             try
             {
-                ExpireCaptures(root, true);
-                Pending[] pending;
-                lock (gate)
-                {
-                    Expire();
-                    pending = captures.Where(item => ReferenceEquals(item.Root, root)).ToArray();
-                }
-                foreach (var item in pending)
-                {
-                    bool wanted;
-                    lock (gate)
-                    {
-                        wanted = Active(root) && now() < item.Deadline && readers.Any(reader => ReferenceEquals(reader.PendingRoot, root));
-                    }
-
-                    var status = item.Capture.Poll(wanted, out var bytes);
-                    if (status is CompositeFrameStatus.Busy or CompositeFrameStatus.WrongThread)
-                    {
-                        continue;
-                    }
-
-                    CompositeSnapshotPixels? pixels = null;
-                    try
-                    {
-                        if (bytes is not null)
-                        {
-                            item.Cpu!.Commit();
-                        }
-
-                        if (status == CompositeFrameStatus.Success && bytes is not null && bytes.Length == checked(item.Info.Info.Storage.Width * item.Info.Info.Storage.Height * 16))
-                        {
-                            pixels = new(bytes, item.Cpu!);
-                            item.Cpu = null;
-                        }
-                        else if (status == CompositeFrameStatus.Success)
-                        {
-                            status = CompositeFrameStatus.InvalidPixels;
-                        }
-
-                        lock (gate)
-                        {
-                            captures.Remove(item);
-                            Expire();
-                            var current = Current(root);
-                            if (current is null || !Same(current.Info, item.Info))
-                            {
-                                status = CompositeFrameStatus.StaleFrame;
-                            }
-
-                            if (status == CompositeFrameStatus.Success && pixels is not null)
-                            {
-                                root.Cached?.Dispose();
-                                root.Cached = pixels;
-                                root.CachedInfo = item.Info;
-                                pixels = null;
-                                Deliver(root, item.Info, status, root.Cached);
-                            }
-                            else
-                            {
-                                Deliver(root, item.Info, status, null, item.Waiters);
-                            }
-                        }
-                    }
-                    finally { pixels?.Dispose(); item.Cpu?.Dispose(); item.Cpu = null; }
-                }
-                CompositeFrameInfo info;
-                long deadline;
-                Dictionary<Reader, long> waiters;
-                lock (gate)
-                {
-                    Expire();
-                    var raw = frames.ObserveCompositeMetadata(root.Source);
-                    if (raw is not null && raw.Info.Usage is not ("Playing" or "Paused"))
-                    {
-                        return CompositeFrameStatus.UnsupportedStage;
-                    }
-
-                    var current = Current(root);
-                    if (current is null)
-                    {
-                        return CompositeFrameStatus.Unavailable;
-                    }
-
-                    info = current.Info;
-                    if (root.CachedInfo is not null && !Same(root.CachedInfo, info))
-                    {
-                        root.Cached?.Dispose();
-                        root.Cached = null;
-                        root.CachedInfo = null;
-                    }
-                    var demand = readers.Where(reader => ReferenceEquals(reader.PendingRoot, root)).ToArray();
-                    if (demand.Length == 0)
-                    {
-                        return CompositeFrameStatus.Success;
-                    }
-
-                    if (root.Cached is not null)
-                    {
-                        Deliver(root, info, CompositeFrameStatus.Success, root.Cached);
-                        return CompositeFrameStatus.Success;
-                    }
-                    if (captures.Any(item => ReferenceEquals(item.Root, root)) || root.LastCapture != long.MinValue && now() - root.LastCapture < 100)
-                    {
-                        return CompositeFrameStatus.Busy;
-                    }
-
-                    deadline = demand.Min(reader => reader.RequestedAt) + 1000;
-                    root.LastCapture = now();
-                    waiters = demand.ToDictionary(reader => reader, reader => reader.Serial);
-                }
-                var layout = CompositeSnapshotPixels.TryGetLayout(info.Info.Storage.Width, info.Info.Storage.Height, (long)info.Info.Storage.Width * 16, out _, out var length);
-                if (layout != CompositeFrameStatus.Success)
-                {
-                    lock (gate)
-                    {
-                        Deliver(root, info, layout, null);
-                    }
-
-                    return layout;
-                }
-                if (!CompositeSnapshotBudget.Process.TryReserve((long)length * 2, true, out var native))
+                if (!TryReserveCpu(length, out cpu))
                 {
                     lock (gate)
                     {
@@ -403,92 +360,151 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
 
                     return CompositeFrameStatus.ResourceLimit;
                 }
-                IResourceMemoryAllocation? cpu = null;
-                ICompositeFrameCapture? capture = null;
-                var transferred = false;
-                Exception? primary = null;
-                try
+                transferred = true;
+                var status = createCapture(root.Source, info, root.Context, native!, out capture);
+                if (status == CompositeFrameStatus.Success && capture is null)
                 {
-                    if (!TryReserveCpu(length, out cpu))
-                    {
-                        lock (gate)
-                        {
-                            Deliver(root, info, CompositeFrameStatus.ResourceLimit, null, waiters);
-                        }
-
-                        return CompositeFrameStatus.ResourceLimit;
-                    }
-                    transferred = true;
-                    var status = createCapture(root.Source, info, context, native!, out capture);
-                    if (status == CompositeFrameStatus.Success && capture is null)
-                    {
-                        throw new InvalidOperationException("Capture success has no owned endpoint.");
-                    }
-
-                    if (status == CompositeFrameStatus.Success)
-                    {
-                        lock (gate)
-                        {
-                            if (Active(root))
-                            {
-                                captures.Add(new(root, info, capture!, cpu!, deadline, waiters));
-                                SubmittedCaptureCount++;
-                                capture = null;
-                                cpu = null;
-                            }
-                        }
-                    }
-                    else if (status != CompositeFrameStatus.Busy)
-                    {
-                        lock (gate)
-                        {
-                            Deliver(root, info, status, null, waiters);
-                        }
-                    }
-
-                    return status;
+                    throw new InvalidOperationException("Capture success has no owned endpoint.");
                 }
-                catch (Exception error) { primary = error; throw; }
-                finally
+
+                if (status == CompositeFrameStatus.Success)
                 {
-                    var cleanup = new List<Exception>();
-                    if (!transferred)
+                    lock (gate)
                     {
-                        try
+                        if (Active(root))
                         {
-                            native!.Dispose();
+                            captures.Add(new(root, info, capture!, cpu!, deadline, waiters));
+                            SubmittedCaptureCount++;
+                            capture = null;
+                            cpu = null;
                         }
-                        catch (Exception error) { cleanup.Add(error); Failure(native!, error); }
                     }
-
-                    if (capture is not null)
+                }
+                else if (status != CompositeFrameStatus.Busy)
+                {
+                    lock (gate)
                     {
-                        try
-                        {
-                            Abandon(capture, CompositeFrameStatus.ProviderStopped);
-                        }
-                        catch (Exception error) { cleanup.Add(error); }
+                        Deliver(root, info, status, null, waiters);
                     }
+                }
 
+                return status;
+            }
+            catch (Exception error) { primary = error; throw; }
+            finally
+            {
+                var cleanup = new List<Exception>();
+                if (!transferred)
+                {
                     try
                     {
-                        cpu?.Dispose();
+                        native!.Dispose();
                     }
-                    catch (Exception error) { cleanup.Add(error); Failure(cpu!, error); }
-                    if (cleanup.Count != 0)
-                    {
-                        if (primary is not null)
-                        {
-                            cleanup.Insert(0, primary);
-                        }
+                    catch (Exception error) { cleanup.Add(error); Failure(native!, error); }
+                }
 
-                        throw new AggregateException("Composite capture factory and cleanup failed.", cleanup);
+                if (capture is not null)
+                {
+                    try
+                    {
+                        Abandon(capture, CompositeFrameStatus.ProviderStopped);
+                    }
+                    catch (Exception error) { cleanup.Add(error); }
+                }
+
+                try
+                {
+                    cpu?.Dispose();
+                }
+                catch (Exception error) { cleanup.Add(error); Failure(cpu!, error); }
+                if (cleanup.Count != 0)
+                {
+                    if (primary is not null)
+                    {
+                        cleanup.Insert(0, primary);
+                    }
+
+                    throw new AggregateException("Composite capture factory and cleanup failed.", cleanup);
+                }
+            }
+        }
+
+        private CompositeFrameStatus CompleteCpuReads(Root root)
+        {
+            Pending? pending;
+            bool wanted;
+            lock (gate)
+            {
+                pending = captures.Find(item => ReferenceEquals(item.Root, root));
+                if (pending is null)
+                {
+                    if (root.Cached is { } cached && Current(root) is { } cachedFrame && Same(cachedFrame.Info, root.CachedInfo!))
+                    {
+                        Expire();
+                        Deliver(root, cachedFrame.Info, CompositeFrameStatus.Success, cached);
+                    }
+
+                    return CompositeFrameStatus.Success;
+                }
+
+                wanted = Active(root) && now() < pending.Deadline && readers.Any(reader => ReferenceEquals(reader.PendingRoot, root));
+            }
+
+            var status = pending.Capture.Poll(wanted, out var bytes);
+            if (status is CompositeFrameStatus.Busy or CompositeFrameStatus.WrongThread)
+            {
+                return status;
+            }
+
+            CompositeSnapshotPixels? pixels = null;
+            try
+            {
+                if (bytes is not null)
+                {
+                    pending.Cpu!.Commit();
+                }
+
+                if (status == CompositeFrameStatus.Success && bytes is not null
+                    && bytes.Length == checked(pending.Info.Info.Storage.Width * pending.Info.Info.Storage.Height * 16))
+                {
+                    pixels = new(bytes, pending.Cpu!);
+                    pending.Cpu = null;
+                }
+                else if (status == CompositeFrameStatus.Success)
+                {
+                    status = CompositeFrameStatus.InvalidPixels;
+                }
+
+                lock (gate)
+                {
+                    captures.Remove(pending);
+                    Expire();
+                    var current = Current(root);
+                    if (current is null || !Same(current.Info, pending.Info))
+                    {
+                        status = CompositeFrameStatus.StaleFrame;
+                    }
+
+                    if (status == CompositeFrameStatus.Success && pixels is not null)
+                    {
+                        // 同じ公開がまだ有効なら、提出後に来た要求もこの確定画素で満たせる。
+                        root.Cached?.Dispose();
+                        root.Cached = pixels;
+                        root.CachedInfo = pending.Info;
+                        pixels = null;
+                        Deliver(root, pending.Info, status, root.Cached);
+                    }
+                    else
+                    {
+                        Deliver(root, pending.Info, status, null, pending.Waiters);
                     }
                 }
             }
-            catch (Exception error) { Failure(root, error); try { RemoveRoot(root); } catch (Exception cleanup) { throw new AggregateException(error, cleanup); } throw; }
-            finally { lock (gate) { root.Pumping = false; } Exit(); QueueWake(root); }
+            finally { pixels?.Dispose(); pending.Cpu?.Dispose(); pending.Cpu = null; }
+
+            return status;
         }
+
         private void Deliver(Root root, CompositeFrameInfo info, CompositeFrameStatus status, CompositeSnapshotPixels? pixels, Dictionary<Reader, long>? waiters = null)
         {
             foreach (var reader in readers.Where(reader => ReferenceEquals(reader.PendingRoot, root)).ToArray())

@@ -22,15 +22,34 @@ flowchart TD
 - `Integration`: YMM4 が選んだ入力画像に今回の色定義を対応付ける。
 - `ColorModel`: 原色や伝達関数を数値計算に使える形へ解決する。
 - `ColorPipeline`: 今回の設定と受け渡すフレームを管理する。
-- `Rendering.DirectX`: GPU 上で必要な変換と資源保持を行う。
+- `Rendering.DirectX` が描画契約と借用ビューを公開し、`Rendering.DirectX.Runtime` が GPU 変換と資源保持を行う。
 - 外部の利用側・各コンポーネント: 描画セッションから借りたフレームの `Color` で画素の色を確認し、素材の復号・個別変換・表示・ファイル生成を受け持つ。
+
+### 色の定義と演算を追加する
+
+[組み込みの伝達関数](../../../src/YMM4ColorManagementPlugin/ColorModel/Presets/v1/transfers)は、関数の種類、係数、定義域、輝度の単位を持ちます。ColorModel は指定された色域と組み合わせて行列と係数を求めます。例えば固定ガンマの追加には既存の Gamma 演算を使います。設定に保存する ID と GPU 内部の演算番号は独立しています。
+
+画素の復号と符号化は [共通 HLSL](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/Shaders/ColorTransform/TransferFunctions.hlsli) にあります。CPU で必要な黒の符号値や単色背景、シーン基準値は [TransferCurveFunctions](../../../src/YMM4ColorManagementPlugin/ColorModel/Mathematics/TransferCurveFunctions.cs) を使います。新しい演算を追加するときは、両実装の分岐境界と範囲外での振る舞いを確認し、[GPU の対応表](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/GraphTransferSelectors.cs)に登録します。
+
+### シェーダーをコンパイルする時点
+
+処理の入口ごとに、演算の構成が決まる時点に合わせてコンパイルします。同じ入口で伝達関数を追加しても、コンパイルの時点は変わりません。
+
+- **ビルド時**　共通グラフと単体 CST は既定の処理系列をコンパイルします。共通グラフは入力と出力の演算を選び、行列、ガンマ、マッピング条件を定数で、サンプル曲線をテーブルで受け取ります。固定のコピー、検査、モニター表示、Writer のパッキングもビルド時に準備します。
+- **実行時**　作業色への入力描画と計算、プレビューの作業色復号では、変換計画が必要とする演算だけをコンパイルします。描画用と計算用はそれぞれの入出力に合わせて生成します。例えば Gamma 2.2 から Gamma 2.4 に変えるときは、同じ演算のバイトコードを再利用し、指数の値を更新します。
+
+同梱プレビューでは、プレーヤーの作業色が決まった時点で、表示用の復号コードを別スレッドで準備します。同時に先行準備するのは 1 件です。設定を連続で切り替えても、古い計画の完了によって表示色が切り替わることはありません。Draw は常に今回の計画でキャッシュを照合し、必要ならその場で準備します。GPU への登録と係数の設定は Draw で行います。
+
+`EncodingShaderCompiler` は実行時に用意したバイトコードを描画用と計算用でそれぞれ最大 8 件保持します。デバイスへの登録、描画ごとに使う係数と画像の保持・返却は、[フレームと GPU 資源の寿命](frame-lifetime.md)に従います。
+
+タイムラインから `ProjectOutput` や指定した色空間の画像を取得するとき、変換が必要なら、同じデバイス世代で同じ所有者が保持する計算シェーダーを再利用します。所有者ごとの上限は 8 件です。取得ごとに係数、曲線、出力画像を分けるので、別のガンマ値で再取得しても先に借りた画像は変わりません。デバイスの世代が変わるとシェーダーを作り直します。
 
 ### 起動時の接続と処理経路の選択
 
 - 同梱プラグインは、YMM4 がプラグイン一覧を公開した後に必要な機能を解決し、接続先を保持します（詳しくは[起動から終了まで](ymm4-integration.md#起動から終了まで)・[同梱機能の接続](ymm4-integration.md#同梱機能の接続)を参照）。
 - 入口が呼ばれた時点で、YMM4 が選んだ対象・用途・プロジェクト設定から処理経路を選びます。色情報付きフレームの接続と共通変換の利用可否は個別に扱います。
 - 共通変換を使う場合はコンポーネントが要求する色・画素形式・マッピングを決め、プラグイン本体が変換の実行と結果を担います。自前の変換を使う場合はコンポーネント側が画素と色の対応を担います。
-- プラグイン本体と SDK を置かない単体配置でも、同梱入力・CST・FFmpeg Writer・Preview はそれぞれの標準経路で動作します。
+- FFmpeg 動画入力、WIC 静止画入力、FFmpeg Writer、CST、Preview の単体配置にはそれぞれ公開 SDK 2 本を同梱します。中核がない場合、Preview は標準映像を使用します。
 
 ## 設計方針
 
@@ -67,14 +86,14 @@ FP32 は画素の保存精度であり、原色・伝達関数・白の意味・
 | [PluginApi](../../../src/YMM4ColorManagementPlugin/PluginApi) | 公開 SDK の色定義・変換条件・画素形式・結果と更新 ID、および内部パイプラインの処理契約を定義する。 |
 | [ColorModel](../../../src/YMM4ColorManagementPlugin/ColorModel) | 原色・伝達関数・プリセットの定義と解決、色変換の数式、入力 ICC プロファイルの検証を担当する。 |
 | [ColorPipeline](../../../src/YMM4ColorManagementPlugin/ColorPipeline) | プロジェクトの色設定から入力・エフェクト・出力の処理条件を決定し、フレームの取得と返却を調停する。 |
-| [Rendering.DirectX](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX) | 公開 SDK の描画セッションとフレーム借用を提供し、シェーダー・GPU 変換・画像/テクスチャ保持・GPU 完了確認を担当する。 |
+| [Rendering.DirectX](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX) | 描画セッション、所有面、同期ビュー、Writer と任意のホスト機能の契約を公開する。 |
+| [Rendering.DirectX.Runtime](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime) | 描画セッションを実装し、シェーダー・GPU 変換・画像保持・GPU 完了確認を担当する。 |
 | [Integration](../../../src/YMM4ColorManagementPlugin/Integration) | YMM4 の入力・エフェクト・合成・標準映像供給・書き出しをカラーマネジメント機能に接続し、プロジェクト設定の保存と読込みも担当する。 |
 | [FileSource.WIC](../../../src/YMM4ColorManagementPlugin/FileSource/WIC) | WIC でファイルを判定・復号し、1 回の取得で元の画素・アルファ・ICC を保持する。用途ごとに標準出力または原画の変換を選ぶ。 |
 | [FileSource.FFmpeg](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg) | FFmpeg の利用可否、素材のオープン、復号・シーク、素材色での FP32 RGB 再構成を担当し、用途に応じて BGRA8 または素材色付き FP32 を渡す。 |
-| [同梱 FFmpeg のファイル RGB 読取り](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/ColorManagement/Adapter/FileRgb) | YMM4 が選んだソースの更新から、ブラシなどへ量子化前の FP32 画素と素材色を渡す。 |
+| [同梱 FFmpeg のファイル RGB 読取り](../../../src/YMM4ColorManagementPlugin/FileSource/FFmpeg/Input/FfmpegVideoSource.FileRgb.cs) | YMM4 が選んだソースの更新から、ブラシなどへ量子化前の FP32 画素と素材色を渡す。 |
 | [VideoEffect.ColorSpaceTransform](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform) | CST の設定・保存・UI・入出力色とマッピングの計画を持つ。単体では固定の sRGB・100 nit で GPU 処理を実行する。 |
-| [同梱 CST のアダプター](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/ColorManagement/Adapter) | 配置と同じ更新のフレームを CST の計画に接続し、選ばれた計画を共通 GPU 処理へ渡して結果と借用の寿命を管理する。 |
-| [FileWriter.FFmpeg](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg) | 記録色・マッピング・コーデックと画素形式を決め、変換後の画素を FFmpeg へ渡して出力を確定する。 |
+| [FileWriter.FFmpeg](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg) | 記録色・マッピング・コーデックと画素形式を決め、映像と音声の受理、圧縮、ファイルの確定を管理する。 |
 | [Preview](../../../src/YMM4ColorManagementPlugin/Preview) | 単体の標準映像を補正し、カラーマネジメント時は借用した合成フレームとモニター条件から表示計画を作って変換・提示面接続・資源返却を担当する。 |
 
 ### ターゲットフレームワークと接続の構成
@@ -82,6 +101,12 @@ FP32 は画素の保存精度であり、原色・伝達関数・白の意味・
 - `PluginApi`、`ColorModel`、`ColorPipeline` は `.NET 11` を対象とします。
 - Windows の描画 API や YMM4 本体への接続は Windows 向けプロジェクトが担当します。
 - WIC 入力、FFmpeg 入力、CST、FFmpeg 出力は標準機能としての入口を持ち、カラーマネジメントを利用するときに `Integration` が実行中の入力やプロセッサへ接続します。
+
+### 同梱 FFmpeg Writer の依存関係
+
+標準ファクトリーが返す `FfmpegWriterSession` は、公開 SDK の `IColorVideoFileWriter` を実装し、管理接続時に `ProjectOutput` を要求します。Writer は公開 SDK 2 本を直接参照します。映像の変換はホストの `IColorTextureTransforms` が、ネイティブ API の照合と圧縮は Writer が担当します。
+
+単体配置では YMM4 の標準 BGRA8 を受け、Writer 自身が SDR の色変換を行い、別プロセスの FFmpeg に映像を送ります。管理接続時の GPU 面からの直接エンコードも含め、圧縮経路の選択は[同梱 FFmpeg Writer](../components/ffmpeg-writer.md) が担当します。
 
 ## 関連ドキュメント
 

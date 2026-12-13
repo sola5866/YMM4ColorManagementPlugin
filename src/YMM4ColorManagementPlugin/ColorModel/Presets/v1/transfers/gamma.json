@@ -3,11 +3,10 @@
     "kind": "transfer",
     "id": "gamma",
     "displayName": "Gamma",
-    "expressionLanguage": "scalar-expression-v1",
+    "function": "gamma",
     "mathSemanticsVersion": 1,
     "linearUnit": "relative-white",
-    "decode": "sign(x) * pow(abs(x), gamma)",
-    "encode": "sign(x) * pow(abs(x), 1 / gamma)",
+    "hasInverse": true,
     "parameters": [
         {
             "id": "gamma",

@@ -1,55 +1,67 @@
 # 外部プレビューで描く
 
-外部プレビューでは、更新済みのタイムラインから合成済みフレーム（Working RGB）を取得し、モニターの表示条件に合わせた変換結果を提示面へ描画します。
-
-表示先の ICC プロファイル、HDR・ACM の有効状態、Windows の SDR 白レベルを調べて変換計画と提示面を選ぶ処理は、外部プレビュー側が担当します。
+タイムラインの作業色を表示先に合わせて変換し、映像と編集オーバーレイを一回の描画で提示面へ出します。モニターの ICC、HDR・ACM の状態、Windows の SDR 白レベルを調べて変換計画と提示面を選ぶ処理は、外部プレビュー側が担当します。HDR や ACM の scRGB では、線形値 `1.0` が 80 nit に対応します。
 
 ## 描画の手順
 
-1. 標準のタイムラインソースと描画コンテキストを使ってセッションを作成し、`TryAttachTimeline` でリーダーを取得します。
-2. 標準の `Update` 後に `TryAcquireUpdated(TimelineRgbSpace.Timeline)` を呼び、合成済みフレームを借ります。
-3. モニターの表示条件から作った変換計画をフレームへ適用します（HDR・ACM の scRGB では、線形値 `1.0` が 80 nit に対応します）。
-4. `ColorDrawScope` に変換結果を `Track` し、提示面へ映像を描いてから編集オーバーレイを描きます。
-5. `EndDraw` と `CompleteDraw` が成功したら提示処理へ渡し、GPU 利用の完了を `scope.Completion` で確認します。
+1. タイムラインと同じ描画環境でセッションを作り、最初の標準 `Update` より前に `session.Attach(timeline)` で接続します。`session.Transforms.CreateGraphTransform()` で表示変換ノードを作り、次の描画でも使います。
+2. 標準の `Update` 後に `UseOutput` を呼び、借用中の画像で表示変換ノードを更新します。
+3. `RunDraw` 内で、表示変換後の映像とオーバーレイを描きます。`RunDraw` の結果が `Success` の場合に、呼び出し側が提示します。
 
 ```csharp
-if (!reader.TryAcquireUpdated(TimelineRgbSpace.Timeline).TryGet(out var timelineLease))
-{
-    return;
-}
+using System;
+using Vortice.Direct2D1;
+using YMM4ColorManagementPlugin.PluginApi;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 
-using (timelineLease)
+public static class PreviewDrawExample
 {
-    if (!transforms.ConvertToColorSpace(timelineLease, displayPlan).TryGet(out var displayLease))
+    public static ColorStatus Draw(IColorGraphicsSession session, IColorSourceOutput frames,
+        IColorTransformNode monitor, ColorDrawTarget target, ColorTransformPlan displayPlan,
+        ColorDrawOptions placement, Action<ID2D1DeviceContext> drawOverlay, Action present,
+        ColorConversionConditions conditions = default)
     {
-        return;
-    }
-
-    using (displayLease)
-    using (var scope = session.TryBeginDraw().TryGet(out var s) ? s : null)
-    {
-        if (scope is null || scope.Track(displayLease) != ColorStatus.Success)
+        var status = frames.UseOutput(frame =>
         {
-            return;
+            var converted = monitor.Update(frame.Image, frame.Info, displayPlan, conditions);
+            if (converted.Status != ColorStatus.Success)
+            {
+                return converted.Status;
+            }
+
+            return session.RunDraw(target, frame, (draw, source) =>
+            {
+                draw.DrawImage(source, monitor, placement);
+                drawOverlay(draw.DeviceContext);
+            });
+        });
+
+        if (status == ColorStatus.Success)
+        {
+            present();
         }
 
-        deviceContext.BeginDraw();
-        deviceContext.DrawImage(displayLease.Frame.Pixels.Image);
-        // 続いて編集オーバーレイを描画する
-        deviceContext.EndDraw();
-
-        if (scope.CompleteDraw() == ColorStatus.Success)
-        {
-            // 提示側へ渡し、scope.Completion で GPU 完了を確認する
-        }
+        return status;
     }
 }
 ```
 
-> [!NOTE]
-> モニター移動などで表示条件が変わった場合は、新しい表示計画で描き直します。なお、書き出しファイルへ渡る色はプレビュー設定ではなく、プロジェクトの出力色と Writer の設定で決まります。
+モニター移動などで表示条件が変わった場合は、変換計画や提示面を更新して描き直します。書き出すファイルは、プロジェクトの出力色と Writer の設定に従います。
+
+## 外側の描画ループに参加する
+
+タイムラインの作業色に `Attach` した結果が `IExternalColorDrawing` を実装していれば、描画先の所有者が `BeginDraw` と `EndDraw` を呼ぶ場合にも参加できます。セッションを作ったスレッドと同じデバイスコンテキストで次の順に操作します。
+
+1. 標準更新後に `OpenExternalDraw(expected)` を呼びます。`expected` は必要な更新 ID です。省略すると最新の更新を借ります。`scope.Timeline` には実キャンバスの画素数、作業色、時刻、出力意図、参照輝度と上流のマッピング結果があります。通常の同期読取りでも `view.Timeline` で参照できます。
+2. `scope.UseOutput` の同期コールバックで変換ノードを更新します。ビューを保持したり、コールバック内で再度借りたりしないでください。更新したノードまたは派生画像を `scope.TrackImage` に渡します。線形 BT.2020 が必要なら `DecodeLinearBt2020` で借りられます。
+3. 描画先を設定し、外側の `BeginDraw` 後、画像を提出する直前に `scope.BeginSubmission(context)` を呼びます。オーバーレイが例外を投げても `finally` で `EndDraw` し、実際の戻り値を `scope.ReportEndDraw` へ渡します。中間面やコマンドリストを使う場合は、提出ごとにこの組を繰り返します。
+4. `scope.Finish()` で借用を閉じます。未提出は `Cancelled`、中間描画だけならその結果で退役します。`Success` の場合に必要に応じて提示します。提示の省略は返却に影響しません。
+
+スコープを `using` で囲んでください。提出後に結果が届かないまま破棄された場合や描画が失敗した場合は、依存資源を隔離します。`TrackRetirement` に登録した処理にも隔離の要否が渡ります。デバイスを失った場合は古い接続を破棄し、新しい描画環境で接続し直します。
+
+標準の `Output` を必要に応じて生成するには、描画ループの所有者がホストの `IColorTimelineUpdates.RegisterPreDrawReader` に登録します。対象ソースのすべての標準読取りで、画像を外側の `BeginDraw` より前に用意できる場合だけ `prepare` から `true` を返します。登録を解除するときも、すでに引き受けた更新にはこの保証が必要です。
 
 ## 関連ドキュメント
 
-- **SDK ガイド**: [借りた画像を描く](frame-access.md#借りた画像を描く)
-- **内部仕様（参考）**: [同梱プレビューの表示経路](../../internals/components/preview.md)
+- [グラフを描くときの寿命と提出の契約](../reference/frame-contract.md#グラフを描くrundraw)
+- [同梱プレビューの表示経路](../../internals/components/preview.md)

@@ -7,12 +7,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.FrameHandoff
     internal sealed class StandardVideoWriter : IVideoFileWriter3
     {
         private readonly FfmpegWriterSession session;
-        internal StandardVideoWriter(WriterFactoryOptions options)
-        {
-            session = new(options, standardInput: true);
-            session.Attach(options.Input.Width, options.Input.Height, "sdr-bt709", WriterConfiguration.DefaultReferenceWhiteNits,
-                WriterConfiguration.DefaultTargetPeakNits, default, null, null);
-        }
+        internal StandardVideoWriter(WriterFactoryOptions options) => session = FfmpegWriterSession.CreateStandard(options);
+
         public VideoFileWriterSupportedStreams SupportedStreams => session.SupportedStreams;
         public bool IsGpuFrameSupported => false;
         public void WriteVideo(byte[] frame) => session.WriteVideo(frame);

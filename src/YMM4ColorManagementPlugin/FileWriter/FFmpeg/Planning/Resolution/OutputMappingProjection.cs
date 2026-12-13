@@ -1,26 +1,24 @@
+using YMM4ColorManagementPlugin.PluginApi;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution
 {
-    /// <summary>選んだトーン方式と色域圧縮の開始点を GPU 変換用の要求に写します。</summary>
+    /// <summary>保存された自動指定を今回の納品ピークで解決し、両入力経路で同じ数値を使います。</summary>
     internal static class OutputMappingProjection
     {
-        internal static OutputMappingRequest ResolveOutputMapping(this OutputMappingSettings m, double deliveryPeak)
+        internal static ColorMapping ResolveOutputMapping(this OutputMappingSettings m, double deliveryPeak)
         {
-            var tone = m.Tone;
-            double compressionStart = m.Gamut.SoftCompression.StartPercent;
-            if (tone.Method == "clip")
-            {
-                return new(tone.Method, m.Gamut.Method, tone.Clip.Automatic,
-                    ClippingNits: tone.Clip.ClippingLuminanceNits, CompressionStartPercent: compressionStart);
-            }
-
-            var mobius = tone.Mobius;
-            double target = mobius.TargetPeakNits ?? deliveryPeak;
-            return new(tone.Method, m.Gamut.Method, mobius.Automatic, mobius.InputPeakNits, target,
-                mobius.Knee ?? MobiusMappingSettings.AutomaticKnee(target),
-                mobius.ExposureEv ?? MobiusMappingSettings.AutomaticExposureEv,
-                mobius.HighlightSaturation ?? MobiusMappingSettings.AutomaticHighlightSaturation,
-                CompressionStartPercent: compressionStart);
+            var clip = m.Tone.Clip;
+            var mobius = m.Tone.Mobius;
+            double target = mobius.Automatic ? deliveryPeak : mobius.TargetPeakNits ?? deliveryPeak;
+            var tone = m.Tone.Method == "clip"
+                ? ToneMapping.RgbClip(clip.Automatic ? deliveryPeak : clip.ClippingLuminanceNits)
+                : ToneMapping.Mobius(mobius.InputPeakNits, target,
+                    mobius.Automatic ? MobiusMappingSettings.AutomaticKnee(target) : mobius.Knee ?? MobiusMappingSettings.AutomaticKnee(target),
+                    mobius.ExposureEv ?? MobiusMappingSettings.AutomaticExposureEv,
+                    mobius.HighlightSaturation ?? MobiusMappingSettings.AutomaticHighlightSaturation);
+            var gamut = m.Gamut.Method == "clip" ? GamutMapping.RgbClip
+                : GamutMapping.LuminancePreservingSoftCompression(m.Gamut.SoftCompression.StartPercent);
+            return new(tone, gamut);
         }
     }
 }

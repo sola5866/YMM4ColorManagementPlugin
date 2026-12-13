@@ -62,7 +62,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Diagnostics
                 plugin = "YMM4ColorManagementPlugin.FileSource.FFmpeg",
                 kind = "video-input-frame-commit",
                 processId = Environment.ProcessId,
-                h1FrameId = H1WaitProbe.CurrentFrameId,
+                h1FrameId = GpuWaitProbe.CurrentFrameId,
                 sourceInstanceId,
                 sourceIdentity = NormalizeSourcePath(sourcePath),
                 file = Path.GetFileName(sourcePath),

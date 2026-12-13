@@ -1,8 +1,8 @@
+using System.Diagnostics;
 using YMM4ColorManagementPlugin.ColorPipeline.Frames.State;
 using YMM4ColorManagementPlugin.ColorPipeline.Frames.Updates;
 using YMM4ColorManagementPlugin.PluginApi.Bindings;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
-using YMM4ColorManagementPlugin.PluginApi.Preview;
 using YMM4ColorManagementPlugin.ColorPipeline.Frames;
 using YMM4ColorManagementPlugin.PluginApi;
 
@@ -10,10 +10,10 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
 {
     // 借用した観測値は中核の対応表から受け取る。この窓口はフレーム表を所有しない。
     internal sealed record CompositeFrameObservation(FrameSourceHandle Source, IColorFrame Root, CompositeFrameInfo Info, int OwnerThread = 0);
-    internal sealed record CompositeFrameMetadata(FrameSourceHandle Source, CompositeFrameInfo Info, int OwnerThread, bool NativePreview);
+    internal sealed record CompositeFrameMetadata(FrameSourceHandle Source, CompositeFrameInfo Info, int OwnerThread, bool NativeGraph);
     internal sealed class CompositeFramePresenter(FrameStateOwner frames, Func<HostObjectId, CompositeFrameObservation?> observe) : ICompositeFramePresenter, IDisposable
     {
-        internal Func<ICompositeFrameReadScope, IPreviewFrameAccess>? FrameAccessFactory
+        internal Func<ICompositeFrameReadScope, ICompositeFrameAccess>? FrameAccessFactory
         {
             get; set;
         }
@@ -165,22 +165,22 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
         internal CompositeFrameStatus TryUseCurrentFrameForPresentation(HostObjectId source, FrameStamp expected, ExecutionContextStamp context,
             Action<ICompositeFrameReadScope> consumer, out ICompositeFrameSubmission? submission)
             => TryUseFrame(source, expected, context, consumer, out submission, queuedPresentation: true);
-        internal CompositeFrameStatus TryUseNativePreview(HostObjectId source, FrameStamp expected, ExecutionContextStamp context,
+        internal CompositeFrameStatus TryUseNativeGraph(HostObjectId source, FrameStamp expected, ExecutionContextStamp context,
             Action<ICompositeFrameReadScope> consumer, out ICompositeFrameSubmission? submission)
             => TryUseFrame(source, expected, context, consumer, out submission, true);
         internal CompositeFrameStatus TryUseNativeSelectedItem(HostObjectId source, FrameStamp expected, ExecutionContextStamp context,
             Action<ICompositeFrameReadScope> consumer, out ICompositeFrameSubmission? submission)
             => TryUseFrame(source, expected, context, consumer, out submission, true, FrameStage.ProcessedRgb);
-        internal CompositeFrameStatus TryGetNativePreviewMetadata(HostObjectId source, out CompositeFrameInfo? info)
+        internal CompositeFrameStatus TryGetNativeGraphMetadata(HostObjectId source, out CompositeFrameInfo? info)
         {
             var observed = frames.ObserveCompositeMetadata(source);
-            info = observed is { NativePreview: true } ? observed.Info : null;
+            info = observed is { NativeGraph: true } ? observed.Info : null;
             return info is null ? CompositeFrameStatus.Unavailable : CompositeFrameStatus.Success;
         }
-        internal bool IsNativePreviewFrame(HostObjectId source, CompositeFrameInfo info)
-            => ReferenceEquals(frames.ObserveNativePreview(source)?.Info, info);
+        internal bool IsNativeGraphFrame(HostObjectId source, CompositeFrameInfo info)
+            => ReferenceEquals(frames.ObserveNativeGraph(source)?.Info, info);
         private CompositeFrameStatus TryUseFrame(HostObjectId source, FrameStamp expected, ExecutionContextStamp context,
-            Action<ICompositeFrameReadScope> consumer, out ICompositeFrameSubmission? submission, bool nativePreview = false, FrameStage stage = FrameStage.WorkingRgb,
+            Action<ICompositeFrameReadScope> consumer, out ICompositeFrameSubmission? submission, bool nativeGraph = false, FrameStage stage = FrameStage.WorkingRgb,
             bool queuedPresentation = false)
         {
             ArgumentNullException.ThrowIfNull(consumer);
@@ -197,7 +197,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
             var accepted = false;
             try
             {
-                var value = nativePreview ? frames.ObserveNativePreview(source) : observe(source);
+                var value = nativeGraph ? frames.ObserveNativeGraph(source) : observe(source);
                 if (!Open)
                 {
                     return CompositeFrameStatus.ProviderStopped;
@@ -334,25 +334,25 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Preview
                 }
             }
         }
-        private sealed class ReadScope(CompositeFrameInfo info, IColorFrame input, FrameUpdateClaim claim, Func<ICompositeFrameReadScope, IPreviewFrameAccess>? factory) : ICompositeFrameNativeReadScope, IPreviewFrameAccess, IRgbFrameAccess
+        private sealed class ReadScope(CompositeFrameInfo info, IColorFrame input, FrameUpdateClaim claim, Func<ICompositeFrameReadScope, ICompositeFrameAccess>? factory) : ICompositeFrameNativeReadScope, ICompositeFrameAccess, IRgbFrameAccess
         {
             private readonly int ownerThread = Environment.CurrentManagedThreadId;
             private bool open = true;
-            private IPreviewFrameAccess? access;
+            private ICompositeFrameAccess? access;
             public int? MaximumInputViews
             {
                 get
                 {
                     if (Environment.CurrentManagedThreadId != ownerThread)
                     {
-                        throw new InvalidOperationException("preview-wrong-thread");
+                        throw new InvalidOperationException("composite-wrong-thread");
                     }
 
                     Check();
                     var maximum = factory is null ? null : (access ??= factory(this)).MaximumInputViews;
                     if (maximum is <= 0)
                     {
-                        throw new InvalidOperationException("preview-invalid-view-limit");
+                        throw new InvalidOperationException("composite-invalid-view-limit");
                     }
 
                     return maximum;

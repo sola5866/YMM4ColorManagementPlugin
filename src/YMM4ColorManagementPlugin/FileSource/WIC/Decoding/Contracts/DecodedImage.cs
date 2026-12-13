@@ -20,6 +20,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts
         string Container, ImageColorAuthority Authority, byte[] IccProfile, string SdrEvidence,
         Guid SourcePixelFormat, int SampleDepth, AlphaMode SourceAlphaMode, Guid AcquisitionId)
     {
+        internal PluginApi.ColorDpi? Dpi { get; init; }
         internal ImageDeviceColorModel ColorModel { get; init; } = ImageDeviceColorModel.Rgb;
         internal bool OriginalGray
         {

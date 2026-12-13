@@ -10,26 +10,69 @@ Release ビルドの成果物からユーザー配布用の `.ymme` パッケー
 ./tools/packaging/build-ymme.ps1
 ```
 
-YMM4 Lite の参照先には、`Directory.Build.props` または環境変数の `YMM4DirPath` を使います。展開先を直接指定する場合は `-Ymm4Directory` を付けます。[参照先の設定と前提環境](build-and-tests.md)
+YMM4 Lite の参照先には、`Directory.Build.props` または環境変数の `YMM4DirPath` を使います。展開先を直接指定する場合は `-Ymm4Directory` を付けます。必要な SDK と参照先の設定は[ビルド手順](build-and-tests.md)で確認できます。
 
 - **出力先**: `dist/YMM4ColorManagementPlugin.ymme`（`dist` は必要時に自動作成され、Git 管理対象外です）。
 - **ビルド済みの DLL を梱包する場合**: `./tools/packaging/create-ymme.ps1` を実行します。別の場所に出力する場合は、このスクリプトの `-PackagePath` に既存ディレクトリ内の新しい `.ymme` パスを指定します。
 - **置き換えタイミング**: 再作成時は自動検査に合格してから既存の配布物を置き換えます。
 
-### 配布物の構成（13 ファイル）
+### 配布物の構成（14 ファイル）
 
-ZIP の直下には次の 13 ファイルが収録されます。
+ZIP の直下に次のファイルを収録します。
 
-- コンポーネント DLL 10 本（日本語リソースは各 DLL 内に格納。Preview と Integration はそれぞれ Harmony を格納し、同一ロードコンテキストで読み込んだ Harmony を共有）
+- [製品 DLL 11 本](../../../tools/packaging/PluginComponents.psd1)（公開 SDK 2 本、中核 4 本、同梱プラグイン 5 本）
 - インストール画面用の `README.md`（編集元：[assets/README.md](../../../assets/README.md)）
 - 製品の `LICENSE`
 - [THIRD-PARTY-NOTICES.txt](../../../THIRD-PARTY-NOTICES.txt)
 
-ビルド検証用のマニフェストは配布物には含めず、各プロジェクトの Release 出力に残ります。
+日本語リソースは各 DLL 内に格納します。Preview と Integration はそれぞれ Harmony を格納し、同一ロードコンテキストで読み込んだ Harmony を共有します。ビルド検証用のマニフェストは各プロジェクトの Release 出力に残ります。
+
+### 動画入力と静止画入力の単体配置
+
+`copy-plugin-files.ps1` に `-Layout StandaloneVideo` または `-Layout StandaloneImage` を指定すると、該当する入力 DLL と公開 SDK 2 本を配置します。中核がない場合も YMM4 は標準の動画ソースと画像ビットマップを取得できます。
+
+### CST の単体配置
+
+次のコマンドで CST と公開 SDK 2 本を配置します。中核がない場合の入出力は sRGB・100 nit です。
+
+~~~powershell
+./tools/packaging/copy-plugin-files.ps1 -PluginDirectory ./artifacts/test-runs/cst -Layout StandaloneCst -ComponentDllsOnly
+~~~
+
+### Preview の単体配置
+
+次のコマンドで Preview と公開 SDK 2 本を配置します。Harmony と日本語リソースは Preview に格納されています。中核がない場合は YMM4 の標準映像を使い、通常の SDR 表示で sRGB と確認できた映像にモニター ICC の補正を適用します。HDR・ACM が有効な画面では、標準映像を Windows の表示経路へ渡します。
+
+~~~powershell
+./tools/packaging/copy-plugin-files.ps1 -PluginDirectory ./artifacts/test-runs/preview -Layout StandalonePreview -ComponentDllsOnly
+~~~
+
+### Writer の単体配置
+
+Release ビルド後、次のコマンドで新しいディレクトリに [Writer と SDK の 3 本](../../user-guide/installation.md#ffmpeg-出力だけを単体で使う場合)をそろえます。
+
+```powershell
+./tools/packaging/copy-plugin-files.ps1 -PluginDirectory ./artifacts/test-runs/writer -Layout StandaloneWriter -ComponentDllsOnly
+```
+
+`-Layout Standalone` は同梱プラグイン 5 本と公開 SDK 2 本、`-Layout Core` は中核 4 本と公開 SDK 2 本、`-Layout Managed` は中核を含む全製品を選びます。コピー前に、動画入力、静止画入力、Writer、CST、Preview がそれぞれ参照した SDK 2 本の SHA-256 と配置対象を照合します。SDK のアセンブリ版が一致していても、ビルド時と異なる組み合わせは拒否します。
+
+### Writer が使う FFmpeg
+
+管理接続と単体配置で使う Writer は同じ `YMM4ColorManagementPlugin.FileWriter.FFmpeg.dll` です。[Writer 本体](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/FFmpegVideoFileWriterPlugin.cs)が公開 SDK を介してホストに接続します。NVENC への直接入力で使う `FFmpeg.AutoGen` と `YukkuriMovieMaker.Interop.FFmpeg` は YMM4 側の DLL を参照します。
+
+Writer 本体は YMM4 の `FFmpegResourceLocator` で既定の実行ファイルを解決します。単体配置でも YMM4 側の FFmpeg 機能が必要です。パッケージには `ffmpeg.exe`、ホストの相互運用 DLL、FFmpeg のネイティブ DLL、GPU ベンダーの DLL や検証用プログラムを追加しません。
+
+管理接続で [NVENC の直接入力](../components/ffmpeg-writer.md#同梱-writer-が映像を圧縮する経路) を試すときは、構造体の配置や関数の呼び出し規約（ABI）が合うことを確認します。[FfmpegNativeRuntime](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/Encoding/Native/FfmpegNativeRuntime.cs) が照合するのは次の項目です。
+
+- YMM4 が選んだ実行ファイルの絶対パスと SHA-256、`FFmpeg.AutoGen` のアセンブリバージョン 8.0.0.1。
+- ホストが選んだ同一ディレクトリから `avutil-60.dll`、`avcodec-62.dll`、`avformat-62.dll` が各 1 本だけ読み込まれていること、必要な関数とライブラリのバージョンが一致すること。
+
+別のランタイムが設定済みの場合はその設定を上書きしません。照合できない場合は直接入力を選ばず、通常の FFmpeg 実行条件を適用します。ホストの参照を更新するときは、バージョン番号とハッシュだけを差し替えず、実際の [Writer の出力と資源返却](build-and-tests.md#writer-の実行試験) を確認してください。
 
 ### 作成時の自動検査と Harmony の検証
 
-- **収録ファイル・機密・識別子チェック**: ZIP を読み直して 13 件のファイル名と SHA-256 を照合し、絶対パス・秘密鍵ヘッダー・Git コミット ID を検査します。コミット ID は製品 DLL と埋め込み DLL の情報バージョン・リビジョン用メタデータ属性から検出し、見つかった場合は該当 DLL を示して中止します。
+- ZIP を読み直して 14 件のファイル名と SHA-256 を照合し、製品 11 本の参照方向、絶対パス・秘密鍵ヘッダー・Git コミット ID を検査します。コミット ID は製品 DLL と埋め込み DLL の情報バージョン・リビジョン用メタデータ属性から検出し、見つかった場合は該当 DLL を示して中止します。
 - **Harmony バイナリの検証**: Preview と Integration の Harmony が、[THIRD-PARTY-NOTICES.txt](../../../THIRD-PARTY-NOTICES.txt) の対象バイナリと SHA-256 一致することを確認します（このバイナリの既知パスと上流コミット ID を含む所定の情報バージョンは許容）。Harmony を更新する際は、依存コードを第三者通知と照合したうえで検査用の値を更新してください。
 
 ### 既存の `.ymme` を再検査する
@@ -37,7 +80,7 @@ ZIP の直下には次の 13 ファイルが収録されます。
 収録ファイル名を現行一覧と照合し、ZIP 内の文書・DLL・埋め込み DLL を再検査するには次のコマンドを実行します（別ファイルを指定する場合は `-PackagePath` を併用）。
 
 ```powershell
-./tools/packaging/create-ymme.ps1 -VerifyOnly -RequireCurrentLayout
+./tools/packaging/create-ymme.ps1 -VerifyOnly
 ```
 
 ## 非公開情報の混入を確認する
@@ -47,7 +90,7 @@ ZIP の直下には次の 13 ファイルが収録されます。
 - 照合は大文字・小文字を区別せず、UTF-8 と UTF-16LE の両方の文字列を対象に行います。
 - 検出された場合は、検出の種類と対象ファイルを診断メッセージに表示します。
 
-`./tools/verification/Test-Release.ps1` は、製品の Release ビルド後に `BuildVerification` を実行します。DLL の型と参照、埋め込みリソース、配布マニフェスト、日英の RESX を確認し、続いて架空の値を使って収録一覧と混入検査の規則を検証します。 [Release ビルドと配布物を確認する](build-and-tests.md#release-ビルドと配布物を確認する)
+[Release 検査](build-and-tests.md#release-ビルドと配布物を確認する)では、製品のビルド後に `BuildVerification` を実行します。DLL の型と参照、埋め込みリソース、配布マニフェスト、日英の RESX を確認し、続いて架空の値を使って収録一覧と混入検査の規則を検証します。
 
 ## 関連ドキュメント
 

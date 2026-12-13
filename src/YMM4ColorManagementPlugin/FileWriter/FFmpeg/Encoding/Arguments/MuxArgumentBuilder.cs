@@ -5,9 +5,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
     internal static class MuxArgumentBuilder
     {
         internal static IReadOnlyList<string> Prepared(WriterConfiguration c, ResolvedOutputTarget target, RationalFrameRate? rate,
-            ResolvedAudioEncodingPlan? audio, ResolvedAudioSpan? span, string? videoPath, string audioPath, string output)
+            ResolvedAudioEncodingPlan? audio, ResolvedAudioSpan? span, string? videoPath, string? audioPath, string output)
         {
-            string N(long n) => n.ToString(CultureInfo.InvariantCulture);
+            static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
             var args = new List<string> { "-hide_banner", "-loglevel", "warning", "-nostdin", "-n" };
             if (c.VideoEnabled)
             {
@@ -16,7 +16,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
 
             if (audio is not null)
             {
-                args.AddRange(["-f", "f32le", "-ar", N(audio.InputHz), "-ac", "2", "-i", audioPath]);
+                args.AddRange(["-f", "f32le", "-ar", N(audio.InputHz), "-ac", "2", "-i", audioPath ?? throw new ArgumentNullException(nameof(audioPath))]);
             }
             // 既に符号化された映像は再エンコードせずコピーする。音声は必要な長さに調整して符号化する。
             if (c.VideoEnabled)
@@ -62,24 +62,31 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
 
             if (target.Container.Token == "mp4")
             {
-                if (c.VideoEnabled)
-                {
-                    args.AddRange(["-video_track_timescale", N(rate!.Value.Numerator)]);
-                }
-
-                args.AddRange(["-movie_timescale", N(audio?.OutputHz ?? 48000)]);
-                string flags = (c.VideoEnabled ? "+write_colr" : "") + (target.FastStartEnabled ? "+faststart" : "");
-                if (flags.Length > 0)
-                {
-                    args.AddRange(["-movflags", flags]);
-                }
+                AppendMp4Options(args, rate, audio?.OutputHz, target.FastStartEnabled);
             }
             args.AddRange(["-f", target.Container.Muxer, output]);
             return args.AsReadOnly();
         }
+
+        // 音声がない MP4 も従来の最終多重化と同じ時刻単位にそろえる。
+        internal static void AppendMp4Options(List<string> args, RationalFrameRate? rate, int? audioHz, bool fastStart)
+        {
+            if (rate is { } videoRate)
+            {
+                args.AddRange(["-video_track_timescale", videoRate.Numerator.ToString(CultureInfo.InvariantCulture)]);
+            }
+
+            args.AddRange(["-movie_timescale", (audioHz ?? 48000).ToString(CultureInfo.InvariantCulture)]);
+            string flags = (rate.HasValue ? "+write_colr" : "") + (fastStart ? "+faststart" : "");
+            if (flags.Length > 0)
+            {
+                args.AddRange(["-movflags", flags]);
+            }
+        }
+
         private static string AudioFilter(ResolvedAudioEncodingPlan audio, ResolvedAudioSpan span)
         {
-            string N(long n) => n.ToString(CultureInfo.InvariantCulture);
+            static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
             var filter = $"atrim=end_sample={N(span.InputSamples)},apad=whole_len={N(checked(span.InputSamples + 512))},";
             if (audio.Channels == 1)
             {

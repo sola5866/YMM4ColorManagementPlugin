@@ -8,19 +8,30 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
     internal static class ModernCodecHdrMetadataPatcher
     {
         private const int Limit = 64 * 1024 * 1024;
+        private const int StreamBufferSize = 256 * 1024;
         private sealed class Box(string type, byte[] prefix, List<Box>? children = null)
         {
-            internal string Type = type; internal byte[] Data = prefix; internal List<Box>? Children = children;
+            internal string Type = type;
+            internal byte[] Data = prefix;
+            internal readonly List<Box>? Children = children;
+
             internal byte[] Encode()
             {
                 using var stream = new MemoryStream();
-                stream.Write(new byte[8]);
+                WriteTo(stream);
+                return stream.ToArray();
+            }
+
+            private void WriteTo(MemoryStream stream)
+            {
+                int start = checked((int)stream.Position);
+                stream.Position += 8;
                 stream.Write(Data);
                 if (Children is not null)
                 {
                     foreach (var child in Children)
                     {
-                        stream.Write(child.Encode());
+                        child.WriteTo(stream);
                     }
                 }
 
@@ -29,10 +40,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                     throw new InvalidDataException("MP4 metadata exceeds its bound.");
                 }
 
-                var bytes = stream.ToArray();
-                BinaryPrimitives.WriteUInt32BigEndian(bytes, checked((uint)bytes.Length));
-                System.Text.Encoding.ASCII.GetBytes(Type, bytes.AsSpan(4, 4));
-                return bytes;
+                var header = stream.GetBuffer().AsSpan(start, 8);
+                BinaryPrimitives.WriteUInt32BigEndian(header, checked((uint)(stream.Position - start)));
+                System.Text.Encoding.ASCII.GetBytes(Type, header[4..]);
             }
             internal IEnumerable<Box> Descendants()
             {
@@ -65,7 +75,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
             string temporary = owned + ".hdr-" + Guid.NewGuid().ToString("N");
             try
             {
-                using (var source = File.OpenRead(owned))
+                var access = plan.CodecName == "vp9" ? FileAccess.ReadWrite : FileAccess.Read;
+                using (var source = new FileStream(owned, FileMode.Open, access, FileShare.None, StreamBufferSize))
                 {
                     long moovAt = -1, mdatStart = -1, mdatEnd = -1;
                     byte[]? moov = null;
@@ -133,10 +144,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                     }
 
                     var entry = all.Single(b => b.Type == (plan.CodecName == "av1" ? "av01" : "vp09"));
-                    foreach (var addition in Parse(Mp4HdrMetadataWriter.Write(metadata), 0, Mp4HdrMetadataWriter.Write(metadata).Length))
+                    var additions = Mp4HdrMetadataWriter.Write(metadata);
+                    foreach (var addition in Parse(additions, 0, additions.Length))
                     {
-                        var existing = entry.Children!.Where(b => b.Type == addition.Type).ToArray();
-                        if (existing.Any(b => !b.Encode().AsSpan().SequenceEqual(addition.Encode())))
+                        // mdcv と clli は子を持たないので、既存のペイロードをそのまま比較できる。
+                        if (entry.Children!.Any(b => b.Type == addition.Type && !b.Data.AsSpan().SequenceEqual(addition.Data)))
                         {
                             throw new InvalidDataException("Conflicting container HDR metadata.");
                         }
@@ -146,11 +158,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                     }
                     if (plan.CodecName == "vp9")
                     {
-                        using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                        source.Position = 0;
-                        Copy(source, output, moovAt, cancellation);
-                        output.Write(root.Encode());
-                        output.Flush(true);
+                        // VP9 はサンプルを変えない。検証済みの末尾 moov だけを所有中の中間ファイルで置換する。
+                        var encoded = root.Encode();
+                        cancellation.ThrowIfCancellationRequested();
+                        source.Position = moovAt;
+                        source.Write(encoded);
+                        source.SetLength(source.Position);
+                        source.Flush(flushToDisk: true);
+                        return new(false, true);
                     }
                     else
                     {
@@ -166,28 +181,33 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                         var offsetBox = all.Single(b => b.Type is "stco" or "co64");
                         uint[] sizes = SampleSizes(stsz.Data);
                         long[] offsets = SampleOffsets(stsc.Data, offsetBox, sizes, mdatStart, mdatEnd);
-                        var rewrittenSizes = new uint[sizes.Length];
-                        var rewrittenOffsets = new long[sizes.Length];
-                        using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        uint maximumSize = sizes.Max();
+                        if (maximumSize > Limit)
+                        {
+                            throw new InvalidDataException("AV1 sample exceeds bounded parser size.");
+                        }
+
+                        var normalizer = new Av1MetadataObuWriter.Normalizer(metadata);
+                        var buffer = new byte[Math.Max((int)maximumSize, StreamBufferSize)];
+                        using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, StreamBufferSize);
                         source.Position = 0;
-                        Copy(source, output, prefix, cancellation);
+                        Copy(source, output, prefix, buffer, cancellation);
                         long mdatAt = output.Position;
                         output.Write(new byte[16]);
                         for (int i = 0; i < sizes.Length; i++)
                         {
                             cancellation.ThrowIfCancellationRequested();
-                            if (sizes[i] > Limit)
+                            if (source.Position != offsets[i])
                             {
-                                throw new InvalidDataException("AV1 sample exceeds bounded parser size.");
+                                source.Position = offsets[i];
                             }
 
-                            source.Position = offsets[i];
-                            var sample = new byte[(int)sizes[i]];
+                            var sample = buffer.AsSpan(0, (int)sizes[i]);
                             source.ReadExactly(sample);
-                            var changed = Av1MetadataObuWriter.Normalize(sample, metadata, true);
-                            rewrittenSizes[i] = checked((uint)changed.Length);
-                            rewrittenOffsets[i] = output.Position;
-                            output.Write(changed);
+                            // 読み終えたサンプルの位置と長さを、新しいチャンク表の値で置き換える。
+                            offsets[i] = output.Position;
+                            normalizer.WriteTo(output, sample, allowFinalWithoutSize: true);
+                            sizes[i] = checked((uint)(output.Position - offsets[i]));
                         }
                         long tail = output.Position;
                         output.Position = mdatAt;
@@ -201,7 +221,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                         BinaryPrimitives.WriteUInt32BigEndian(stsz.Data.AsSpan(8), checked((uint)sizes.Length));
                         for (int i = 0; i < sizes.Length; i++)
                         {
-                            BinaryPrimitives.WriteUInt32BigEndian(stsz.Data.AsSpan(12 + i * 4), rewrittenSizes[i]);
+                            BinaryPrimitives.WriteUInt32BigEndian(stsz.Data.AsSpan(12 + i * 4), sizes[i]);
                         }
 
                         stsc.Data = new byte[20];
@@ -216,7 +236,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                         BinaryPrimitives.WriteUInt32BigEndian(offsetBox.Data.AsSpan(4), checked((uint)sizes.Length));
                         for (int i = 0; i < sizes.Length; i++)
                         {
-                            BinaryPrimitives.WriteUInt64BigEndian(offsetBox.Data.AsSpan(8 + i * 8), checked((ulong)rewrittenOffsets[i]));
+                            BinaryPrimitives.WriteUInt64BigEndian(offsetBox.Data.AsSpan(8 + i * 8), checked((ulong)offsets[i]));
                         }
 
                         output.Write(root.Encode());
@@ -225,7 +245,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
                 }
                 cancellation.ThrowIfCancellationRequested();
                 File.Move(temporary, owned, true);
-                return new(plan.CodecName == "av1", true);
+                return new(true, true);
             }
             finally
             {
@@ -368,9 +388,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Metadata.Hdr
             }
             return result;
         }
-        private static void Copy(Stream source, Stream output, long bytes, CancellationToken cancellation)
+        private static void Copy(Stream source, Stream output, long bytes, byte[] buffer, CancellationToken cancellation)
         {
-            byte[] buffer = new byte[65536];
             while (bytes > 0)
             {
                 cancellation.ThrowIfCancellationRequested();

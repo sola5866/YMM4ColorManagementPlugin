@@ -15,10 +15,43 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Frames.State
                     throw new InvalidOperationException("Mutation guard requires the exact normally completed item publication read.");
                 }
 
-                var guard = new FramePublicationMutationGuard(this, read.Source, read.Token);
-                holder.MutationGuards.Add(guard);
-                return guard;
+                return AddItemGraphGuard(holder, read.Token);
             }
+        }
+        internal FramePublicationMutationGuard PinCompletedItemGraphForJoin(FrameItemUpdateBatch batch, FrameSourceHandle source, FrameExecutionToken token)
+        {
+            lock (gate)
+            {
+                var holder = Require(source);
+                if (!CanImportCompletedItem(batch, holder, token))
+                {
+                    throw new InvalidOperationException("Mutation guard requires a completed item of the joined parent Update.");
+                }
+
+                return AddItemGraphGuard(holder, token);
+            }
+        }
+        private bool CanImportCompletedItem(FrameItemUpdateBatch batch, Holder holder, FrameExecutionToken token)
+        {
+            if (!ReferenceEquals(batch.Owner, this))
+            {
+                return false;
+            }
+
+            CloseOnPendingFailure(holder);
+            var parent = batch.ParentToken.Frame;
+            var item = token.Frame;
+            return batch.Thread == Environment.CurrentManagedThreadId && batch.Active == 0 && batch.IsCurrent
+                && parent.Root == item.Root && parent.Domain == item.Domain && parent.Position == item.Position
+                && parent.UpdateSequence == item.UpdateSequence
+                && batch.Claimed.TryGetValue(holder.Handle.Source, out var claimed) && ReferenceEquals(claimed, token)
+                && IsItemPublicationCompleted(holder.Handle, token);
+        }
+        private FramePublicationMutationGuard AddItemGraphGuard(Holder holder, FrameExecutionToken token)
+        {
+            var guard = new FramePublicationMutationGuard(this, holder.Handle, token);
+            holder.MutationGuards.Add(guard);
+            return guard;
         }
         internal void ReturnItemGraphGuard(FramePublicationMutationGuard guard)
         {

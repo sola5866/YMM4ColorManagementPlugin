@@ -1,13 +1,13 @@
-using System.Globalization;
-using System.Runtime.InteropServices;
+using YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Audio;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
 {
-    /// <summary>映像はパイプ、ステレオ音声はディスクに書き込み、Writer の破棄時に多重化して出力先を置き換えます。</summary>
+    /// <summary>映像と音声の入力を受け、必要な HDR 追記・多重化を終えてから出力先を置き換えます。</summary>
     internal sealed class FfmpegEncodingSession : IDisposable
     {
         private readonly WriterConfiguration configuration;
         private readonly WriterMedia media;
+        private readonly WriterPipelineMetrics? metrics;
         private readonly ResolvedEncodingPlan? videoPlan;
         private readonly ResolvedAudioEncodingPlan? audioPlan;
         internal ResolvedAudioSpan? AudioSpan
@@ -18,30 +18,26 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
         internal ResolvedEncodingPlan Plan => videoPlan ?? throw new InvalidOperationException("Audio-only output has no video plan.");
         private readonly CancellationTokenSource cancellation;
         private readonly CancellationToken ownedCancellationToken;
-        private readonly object cancellationGate = new();
+        private readonly Lock cancellationGate = new();
         private bool cancellationDisposed;
         internal long InputFrames
         {
             get; private set;
         }
-        private readonly string finalPath, videoPath, audioPath, muxPath;
-        private readonly List<string> owned = new();
+        private readonly OutputFinalizationPlan finalization;
+        private readonly OutputFileTransaction files;
         private FfmpegProcess? video;
-        private readonly object processGate = new();
-        private readonly object executionGate = new();
+        private NativeVideoOutput? native;
+        private long stdinFrames;
+        private readonly Lock processGate = new();
+        private readonly Lock executionGate = new();
         private FfmpegProcess? activeProcess;
         private bool aborted;
-        private FileStream? audio;
-        private readonly object audioGate = new();
+        private readonly AudioSampleSpool? audio;
+        private readonly Lock audioGate = new();
         private bool closed, finalized, committed, disposed;
-        internal long Frames
-        {
-            get; private set;
-        }
-        internal long AudioSamples
-        {
-            get; private set;
-        }
+        internal long Frames => native?.Frames ?? stdinFrames;
+        internal long AudioSamples => audio?.Samples ?? 0;
         internal IReadOnlyList<string> VideoArguments
         {
             get;
@@ -55,20 +51,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
             get; private set;
         }
         internal FfmpegEncodingSession(WriterConfiguration config, WriterMedia media, string profile, string path,
-            ResolvedEncodingPlan? resolvedPlan, ResolvedOutputTarget resolvedOutputTarget, CancellationToken cancellationToken = default, ResolvedAudioEncodingPlan? resolvedAudio = null)
+            ResolvedEncodingPlan? resolvedPlan, ResolvedOutputTarget resolvedOutputTarget, CancellationToken cancellationToken = default, ResolvedAudioEncodingPlan? resolvedAudio = null,
+            WriterPipelineMetrics? metrics = null)
         {
             media.Validate();
             configuration = config;
             this.media = media;
-            finalPath = Path.GetFullPath(path);
-            // 出力先の選択と上書き確認は YMM4 が担当する。
-            // エンコード中は既存の出力先を保持し、新しいファイルの
-            // 確定と検証が終わってから置き換える。
-            if (Directory.Exists(finalPath))
-            {
-                throw new IOException("The output path is an existing directory.");
-            }
-
+            this.metrics = metrics;
             if (!Path.IsPathFullyQualified(config.FfmpegPath) || !File.Exists(config.FfmpegPath))
             {
                 throw new FileNotFoundException("Select an existing absolute FFmpeg executable path.");
@@ -79,31 +68,57 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
             outputTarget = resolvedOutputTarget ?? throw new ArgumentNullException(nameof(resolvedOutputTarget));
             if (config.VideoEnabled)
             {
-                if (Plan.Configuration != config || Plan.Media != media || Plan.ColorSpace != profile)
+                if (Plan.Configuration != config || Plan.Media != media || Plan.ColorSpace != profile || Plan.OutputTarget != outputTarget)
                 {
                     throw new InvalidDataException("Resolved encoder plan does not match the frozen job.");
                 }
             }
-            var prefix = finalPath + ".partial." + Guid.NewGuid().ToString("N");
-            videoPath = prefix + ".video.mp4";
-            audioPath = prefix + ".f32";
-            muxPath = prefix + "." + config.Container;
-            VideoArguments = config.VideoEnabled ? FfmpegArgumentBuilder.Video(Plan, videoPath) : Array.Empty<string>();
+            finalization = OutputFinalizationPlan.Create(config, outputTarget);
+            files = new(path, outputTarget.Container.Token, finalization);
+            VideoArguments = config.VideoEnabled ? FfmpegArgumentBuilder.Video(Plan, files.VideoPath) : [];
             cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             ownedCancellationToken = cancellation.Token;
             try
             {
-                audio = new FileStream(audioPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-                owned.Add(audioPath);
-                owned.Add(videoPath);
-                owned.Add(muxPath);
-                // 映像より先に届いた音声は、このセッションが映像プロセスを起動せずに一時ファイルへ書き込む。
+                // 映像より先に届く音声も受けられるよう、音声が有効なときだけ先に開く。
+                if (audioPlan is not null)
+                {
+                    audio = files.OpenAudio();
+                }
             }
             catch { Dispose(); throw; }
         }
-        internal void WriteVideo(byte[] packed)
+        internal void AcceptInput(long sequence)
         {
-            if (!configuration.VideoEnabled)
+            lock (audioGate)
+            {
+                ownedCancellationToken.ThrowIfCancellationRequested();
+                if (closed || disposed || !configuration.VideoEnabled || InputFrames != sequence)
+                {
+                    throw new InvalidOperationException("Encoder input is closed or out of order.");
+                }
+
+                // 出力のない区間も音声長に含める。送信側は実際に書いた Frames だけを更新する。
+                InputFrames = checked(InputFrames + 1);
+            }
+        }
+
+        internal NativeVideoOutput? TryOpenNative(NativeVideoFactory factory, NativeVideoDevice device,
+            VideoEncodingRoutePlan route)
+        {
+            if (InputFrames != 0 || video is not null || native is not null || closed || disposed)
+            {
+                throw new InvalidOperationException("The video route has already been selected.");
+            }
+
+            native = NativeVideoOutput.TryCreate(factory, device, route, Plan, files.VideoPath,
+                !finalization.RequiresMux && outputTarget.FastStartEnabled, ownedCancellationToken);
+            return native;
+        }
+
+        internal void WriteVideo(PackedFrame frame, int pending)
+        {
+            if (!configuration.VideoEnabled || native is not null)
             {
                 throw new InvalidOperationException("Video output is disabled.");
             }
@@ -113,32 +128,47 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                 throw new InvalidOperationException("Encoder input is closed.");
             }
 
-            if (packed.Length != Plan.Layout.ByteCount)
+            if (frame.ValidByteCount != Plan.Layout.ByteCount || frame.OwnedBuffer.Length != frame.ValidByteCount)
             {
                 throw new InvalidDataException("Packed frame size mismatch.");
             }
 
+            var observer = metrics?.Frame(frame.Sequence);
             cancellation.Token.ThrowIfCancellationRequested();
             if (video is null)
             {
                 lock (processGate)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    video = new FfmpegProcess(configuration.FfmpegPath, VideoArguments, cancellation.Token);
+                    using var startup = observer?.Measure(WriterStage.EncoderStart);
+                    video = new FfmpegProcess(configuration.FfmpegPath, VideoArguments, cancellation.Token, hardwareEncoder: Plan.IsHardware ? Plan.Encoder : null);
                     activeProcess = video;
                 }
             }
-            long target = Plan.InputRate.OutputCount(checked(InputFrames + 1), Plan.OutputRate);
-            while (Frames < target)
+            for (long i = 0; i < frame.RepeatCount; i++)
             {
-                video.Write(packed);
-                Frames++;
-            }
-            lock (audioGate)
-            {
-                InputFrames++;
+                using (observer?.Measure(WriterStage.PipeWrite, frame.ValidByteCount, pending))
+                {
+                    video.Write(frame.OwnedBuffer);
+                }
+
+                stdinFrames++;
             }
         }
+
+        internal void CompleteStdin()
+        {
+            using var finalize = metrics?.Measure(WriterStage.FinalizeVideo);
+            video?.Complete();
+            lock (processGate)
+            {
+                video?.Dispose();
+                video = null;
+                activeProcess = null;
+                ownedCancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
         internal bool OwnsRequestedCancellation(CancellationToken token) => token == ownedCancellationToken && ownedCancellationToken.IsCancellationRequested;
         internal void WriteAudio(float[] samples)
         {
@@ -147,17 +177,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                 throw new InvalidOperationException("Encoder input is closed.");
             }
 
-            if (!configuration.AudioEnabled)
+            if (audio is null)
             {
                 return;
             }
 
             cancellation.Token.ThrowIfCancellationRequested();
-            if (samples.Length % 2 != 0 || samples.Any(x => !float.IsFinite(x)))
-            {
-                throw new InvalidDataException("Audio must be finite interleaved stereo floats.");
-            }
-
+            using var write = metrics?.Measure(WriterStage.AudioWrite, bytes: samples.Length * sizeof(float));
             lock (audioGate)
             {
                 if (closed || disposed)
@@ -165,8 +191,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                     throw new InvalidOperationException("Encoder input is closed.");
                 }
 
-                audio!.Write(MemoryMarshal.AsBytes(samples.AsSpan()));
-                AudioSamples = checked(AudioSamples + samples.Length / 2);
+                audio.Write(samples);
             }
         }
         internal void CloseInput()
@@ -179,6 +204,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                 }
 
                 closed = true;
+                if (audio is null || audioPlan is null)
+                {
+                    return;
+                }
+
+                using var flush = metrics?.Measure(WriterStage.AudioFlush);
                 try
                 {
                     if (cancellation.IsCancellationRequested || (configuration.VideoEnabled ? InputFrames == 0 : AudioSamples == 0))
@@ -186,14 +217,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                         return;
                     }
 
-                    if (audioPlan is not null)
-                    {
-                        AudioSpan = ResolvedAudioSpan.Create(audioPlan, media, InputFrames, AudioSamples, configuration.VideoEnabled);
-                        TargetAudioSamples = AudioSpan.OutputSamples;
-                    }
-                    audio?.Flush(true);
+                    AudioSpan = ResolvedAudioSpan.Create(audioPlan, media, InputFrames, AudioSamples, configuration.VideoEnabled);
+                    TargetAudioSamples = AudioSpan.OutputSamples;
+                    audio.Flush();
                 }
-                finally { audio?.Dispose(); audio = null; }
+                finally
+                {
+                    audio.Dispose();
+                }
             }
         }
         internal void FinalizeOutput()
@@ -219,16 +250,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                     throw new InvalidDataException("Cannot finalize an empty video.");
                 }
 
-                video!.Complete();
-                lock (processGate)
+                if (native is { IsComplete: false } || video is not null)
                 {
-                    video.Dispose();
-                    video = null;
-                    activeProcess = null;
-                    if (aborted)
-                    {
-                        throw new OperationCanceledException();
-                    }
+                    throw new InvalidOperationException("Video input has not drained.");
                 }
             }
             else if (AudioSamples == 0)
@@ -236,15 +260,22 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                 throw new InvalidDataException("Cannot finalize empty audio.");
             }
 
-            if (configuration.VideoEnabled)
+            if (finalization.RequiresHdrPatch)
             {
-                ModernCodecHdrMetadataPatcher.Apply(videoPath, Plan, cancellation.Token);
+                using var hdr = metrics?.Measure(WriterStage.Hdr);
+                ModernCodecHdrMetadataPatcher.Apply(files.VideoPath, Plan, ownedCancellationToken);
             }
-            // 受け取ったフレームとサンプルの最終区間をここで確定する。一つのプロセスで
-            // 長さの調整、モノラル化、リサンプリング、エンコード、多重化を行う。
-            var args = MuxArgumentBuilder.Prepared(configuration, outputTarget, videoPlan?.OutputRate, audioPlan, AudioSpan, configuration.VideoEnabled ? videoPath : null, audioPath, muxPath);
-            MuxArguments = args;
-            RunOwned(args);
+
+            if (finalization.RequiresMux)
+            {
+                // 音声長は入力を閉じた時点のフレーム数とサンプル数で確定している。
+                var args = MuxArgumentBuilder.Prepared(configuration, outputTarget, videoPlan?.OutputRate, audioPlan, AudioSpan,
+                    configuration.VideoEnabled ? files.VideoPath : null, files.AudioPath, files.CompletedPath);
+                MuxArguments = args;
+                using var mux = metrics?.Measure(WriterStage.Mux);
+                RunOwned(args);
+            }
+
             lock (processGate)
             {
                 if (aborted)
@@ -253,11 +284,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                 }
             }
 
-            if (!File.Exists(muxPath) || new FileInfo(muxPath).Length == 0)
-            {
-                throw new IOException("FFmpeg produced no completed output.");
-            }
-
+            ownedCancellationToken.ThrowIfCancellationRequested();
+            files.CheckCompletedOutput();
             finalized = true;
         }
         private void RunOwned(IEnumerable<string> args)
@@ -293,8 +321,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                     throw new InvalidOperationException("Output has not finalized.");
                 }
 
-                File.Move(muxPath, finalPath, overwrite: true);
-                owned.Remove(muxPath);
+                using var commit = metrics?.Measure(WriterStage.Commit);
+                files.CommitOutput(ownedCancellationToken);
                 committed = true;
             }
         }
@@ -357,18 +385,18 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                     catch (Exception ex) { failure ??= ex; }
                 }
                 Attempt(() => current?.Dispose());
+                Attempt(() => native?.Dispose());
                 if (!ReferenceEquals(video, current))
                 {
                     Attempt(() => video?.Dispose());
                 }
 
                 video = null;
-                Attempt(() => audio?.Dispose());
-                audio = null;
-                foreach (var path in owned)
+                lock (audioGate)
                 {
-                    Attempt(() => { if (File.Exists(path)) { File.Delete(path); } });
+                    Attempt(() => audio?.Dispose());
                 }
+                Attempt(files.Dispose);
 
                 lock (cancellationGate)
                 {

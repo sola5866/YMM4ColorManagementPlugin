@@ -121,7 +121,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Export.Execution
         // 呼び出し時に新規受信側の所有権を受け取る。受け入れや Attach に失敗した場合もここで後片付けする。
         internal WriterSession AttachCurrentWriter(IColorManagedVideoFileWriter ownedReceiver, int width, int height, Func<bool> isCurrent,
             bool savesOnDispose = false, bool deferCancellationUntilDispose = false, bool useProjectOutput = false,
-            Action<Action>? withCurrentProject = null, YMM4ColorManagementPlugin.PluginApi.Color.IResourceMemoryHost? resourceMemory = null)
+            Action<Action>? withCurrentProject = null)
         {
             ArgumentNullException.ThrowIfNull(ownedReceiver);
             WriterSession? session = null;
@@ -139,7 +139,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Export.Execution
                 }
 
                 var operation = RequireCurrentOperation();
-                var context = Negotiation.WriterInputAgreement.CreateContext(operation.Frozen, Guid.NewGuid().ToString("N"), width, height, resourceMemory);
+                var context = Negotiation.WriterInputAgreement.CreateContext(operation.Frozen, Guid.NewGuid().ToString("N"), width, height);
                 lock (gate)
                 {
                     ObjectDisposedException.ThrowIf(disposed, this);

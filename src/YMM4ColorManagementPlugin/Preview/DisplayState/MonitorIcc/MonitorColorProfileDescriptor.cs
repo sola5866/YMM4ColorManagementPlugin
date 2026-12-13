@@ -9,13 +9,13 @@ namespace YMM4ColorManagementPlugin.Preview.DisplayState.MonitorIcc
         private readonly byte[] bytes;
         private readonly FileStamp stamp;
 
-        private MonitorColorProfileDescriptor(string path, string querySource, byte[] bytes, FileStamp stamp, string? generation = null)
+        private MonitorColorProfileDescriptor(string path, string querySource, byte[] bytes, FileStamp stamp)
         {
             Path = path;
             QuerySource = querySource;
             this.bytes = bytes;
             this.stamp = stamp;
-            GenerationKey = generation ?? Interlocked.Increment(ref nextGeneration).ToString(CultureInfo.InvariantCulture);
+            GenerationKey = Interlocked.Increment(ref nextGeneration).ToString(CultureInfo.InvariantCulture);
         }
 
         public string Path
@@ -32,10 +32,6 @@ namespace YMM4ColorManagementPlugin.Preview.DisplayState.MonitorIcc
         }
         internal byte[] CopyBytes() => (byte[])bytes.Clone();
 
-#if INTEGRATION_PREVIEW
-        internal static MonitorColorProfileDescriptor FromObservation(string path, string source, string generation, byte[] ownedBytes)
-            => new(path, source, ownedBytes, default, generation);
-#endif
 
         internal static bool SameProfile(MonitorColorProfileDescriptor? first, MonitorColorProfileDescriptor? second)
             => ReferenceEquals(first, second) || first is not null && second is not null

@@ -31,7 +31,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments.Backend
             }
             else if (configuration.Codec == "vp9")
             {
-                arguments.AddRange(["-deadline", "good", "-cpu-used", EncoderControl.Speed(configuration)]);
+                // 行単位の並列化を有効にし、タイル列数は解像度に応じて libvpx に選ばせる。
+                arguments.AddRange(["-deadline", "good", "-cpu-used", EncoderControl.Speed(configuration), "-row-mt", "1"]);
                 arguments.AddRange(EncoderControl.IsBitrate(configuration) ? ["-b:v", bitrate] : ["-crf", quality, "-b:v", "0"]);
             }
             else

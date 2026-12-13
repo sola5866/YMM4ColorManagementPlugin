@@ -4,8 +4,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
 {
     // 復号ワーカーがこのキューから取り出す。容量調整では、別スレッドが準備済み項目を除く場合がある。
     // ネイティブ資源の返却は、必ずキューのロックを解いてから行う。
-    // 各項目は完了済みコピーとそのメモリ予約を保持する。
-    // デコーダーの AVFrame やホストへの公開権限は引き継がない。
+    // 各項目はコピーとメモリ予約を保持する。発行済みのプレビューコピーは GPU が使い終えるまで AVFrame も保持する。
+    // 先読みの結果はホストへの公開権限を持たない。
     internal sealed class DecodedFramePrefetchBuffer : IDisposable
     {
         internal const int FrameLimit = 4;
@@ -61,13 +61,13 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
         }
 
         // キューが満杯の場合も含め、二つの引数の所有権を受け取る。
-        internal bool Add(DecodedFrameSelection selection, IDisposable reservation)
+        internal bool Add(DecodedFrameSelection selection, IDisposable reservation, bool allowQueuedCopy = false)
         {
             var entry = new Entry(selection, reservation);
             lock (gate)
             {
                 if (ready.Count < FrameLimit && selection.Timing.IsValid
-                    && selection.GpuInput is not null and not IQueuedDecodedGpuInput
+                    && selection.GpuInput is { } input && (allowQueuedCopy || input is not IQueuedDecodedGpuInput)
                     && (ready.Count == 0 || selection.Timing.TimelineTicks > ready.Last().Selection.Timing.TimelineTicks))
                 {
                     ready.Enqueue(entry);
@@ -114,6 +114,33 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
             }
             catch { selected?.Dispose(); throw; }
             return selected;
+        }
+
+        internal Entry? TakeExact(DecodedFrameTiming timing, int presentationIndex, string key)
+        {
+            Entry? stale = null;
+            lock (gate)
+            {
+                if (key != cursorKey || !ready.TryPeek(out var entry))
+                {
+                    return null;
+                }
+
+                // プレビュー側が準備するのは一枚だけ。まだ選択されていない先のコピーは次の要求に残す。
+                var frame = entry.Selection;
+                if (frame.Timing == timing && frame.PresentationIndex == presentationIndex)
+                {
+                    return ready.Dequeue();
+                }
+
+                if (frame.Timing.TimelineTicks < timing.TimelineTicks
+                    || frame.Timing.TimelineTicks == timing.TimelineTicks && frame.PresentationIndex <= presentationIndex)
+                {
+                    stale = ready.Dequeue();
+                }
+            }
+            stale?.Dispose();
+            return null;
         }
 
         public void Dispose()

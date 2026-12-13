@@ -12,7 +12,6 @@ using YMM4ColorManagementPlugin.Rendering.DirectX.Frames.Ownership;
 using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Plugin;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
 using YMM4ColorManagementPlugin.PluginApi;
 
 namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
@@ -31,7 +30,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             Unobserved, OriginalRequired, StandardCompleted
         }
         private sealed record Facts(nint Pointer, IGraphicsDevicesAndContext Devices, ExecutionContextStamp Context, nint D2DDevice, InputKind Kind,
-            string? Path, IColorManagedImageFileRgbSource? RgbSource, string? StandardWicReason);
+            string? Path, string? StandardWicReason, ColorOutputInfo? OutputColor);
         private readonly ConditionalWeakTable<ID2D1Bitmap, Facts> bitmaps = new();
         private sealed record Original(OriginalImageAcquisition? Image, string? Failure)
         {
@@ -306,7 +305,8 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             }
         }
         internal void Observe(ID2D1Bitmap bitmap, IGraphicsDevicesAndContext devices, InputKind kind,
-            string? path = null, IColorManagedImageFileRgbSource? rgbSource = null, string? standardWicReason = null)
+            string? path = null, string? standardWicReason = null,
+            ColorOutputInfo? outputColor = null)
         {
             ArgumentNullException.ThrowIfNull(bitmap);
             ArgumentNullException.ThrowIfNull(devices);
@@ -317,7 +317,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
 
             var context = DirectXFrameInputLease.ContextStamp(devices.DeviceContext, 1);
             using var device = devices.DeviceContext.Device;
-            var facts = new Facts(bitmap.NativePointer, devices, context, device.NativePointer, kind, path, rgbSource, standardWicReason);
+            var facts = new Facts(bitmap.NativePointer, devices, context, device.NativePointer, kind, path, standardWicReason, outputColor);
             if (bitmaps.TryGetValue(bitmap, out var previous) && previous != facts)
             {
                 throw new InvalidOperationException("Stock bitmap changed its physical creation domain.");
@@ -325,32 +325,22 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
 
             bitmaps.GetValue(bitmap, _ => facts);
         }
-        internal bool TryGetFileRgbSource(IImageFileSource source, IGraphicsDevicesAndContext devices,
-            out ID2D1Bitmap? bitmap, out string? path, out IColorManagedImageFileRgbSource? provider)
+
+        internal (ID2D1Bitmap Bitmap, string Path)? GetFileOriginal(IImageFileSource source, IGraphicsDevicesAndContext devices)
         {
-            bitmap = null;
-            path = null;
-            provider = null;
             lock (gate)
             {
                 if (closed || !IsObservedStock(source, devices) || source.Output is not { } current
-                    || !bitmaps.TryGetValue(current, out var facts))
+                    || !bitmaps.TryGetValue(current, out var facts) || facts.Kind != InputKind.OriginalRequired
+                    || facts.Path is null || !originals.TryGetValue(current, out var original) || original.Image is null)
                 {
-                    return false;
+                    return null;
                 }
 
-                provider = facts.RgbSource;
-                if (provider is null && (facts.Kind != InputKind.OriginalRequired ||
-                    !originals.TryGetValue(current, out var original) || original.Image is null))
-                {
-                    return false;
-                }
-
-                bitmap = current;
-                path = facts.Path;
-                return true;
+                return (current, facts.Path);
             }
         }
+
         internal string? GetFileRgbFailure(IImageFileSource source, IGraphicsDevicesAndContext devices)
         {
             lock (gate)
@@ -366,21 +356,43 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             }
         }
 
+        internal bool TryGetStandardFileColor(IImageFileSource source, IGraphicsDevicesAndContext devices, out ColorOutputInfo? publication)
+        {
+            lock (gate)
+            {
+                publication = null;
+                if (!closed && ObserveInput(source, devices) is { Kind: InputKind.StandardCompleted } facts)
+                {
+                    publication = facts.OutputColor;
+                    return true;
+                }
+
+                return false;
+            }
+        }
+
         internal InputKind GetInputKind(IImageFileSource source, IGraphicsDevicesAndContext consumer)
+            => GetInputKind(source, consumer, out _);
+
+        internal InputKind GetInputKind(IImageFileSource source, IGraphicsDevicesAndContext consumer, out ColorOutputInfo? publication)
         {
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(closed, this);
-                return IsObservedStock(source, consumer) && bitmaps.TryGetValue(source.Output, out var facts)
-                    ? facts.Kind : InputKind.Unobserved;
+                var facts = ObserveInput(source, consumer);
+                publication = facts?.OutputColor;
+                return facts?.Kind ?? InputKind.Unobserved;
             }
         }
         internal bool IsObservedStock(IImageFileSource source, IGraphicsDevicesAndContext consumer)
+            => ObserveInput(source, consumer) is not null;
+
+        private Facts? ObserveInput(IImageFileSource source, IGraphicsDevicesAndContext consumer)
         {
             if (source.GetType() != cached || (bool)cachedDisposed.GetValue(source)!
                 || source.Output is not { } bitmap || !bitmaps.TryGetValue(bitmap, out var facts))
             {
-                return false;
+                return null;
             }
             // ネイティブのコンストラクターは、BitmapResource にも同じマネージドのビットマップを保持する。
             // 利用のたびに、このビットマップが作られた領域と現在の利用側の両方を照合する。
@@ -389,7 +401,8 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             using var original = facts.Devices.DeviceContext.Device;
             using var device = consumer.DeviceContext.Device;
             return bitmap.NativePointer != 0 && bitmap.NativePointer == facts.Pointer && creation == facts.Context &&
-                current.DeviceId == creation.DeviceId && current.QueueId == creation.QueueId && original.NativePointer == facts.D2DDevice && device.NativePointer == facts.D2DDevice;
+                current.DeviceId == creation.DeviceId && current.QueueId == creation.QueueId && original.NativePointer == facts.D2DDevice && device.NativePointer == facts.D2DDevice
+                ? facts : null;
         }
     }
 }

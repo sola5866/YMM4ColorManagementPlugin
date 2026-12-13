@@ -1,17 +1,9 @@
 using System.IO;
 using Newtonsoft.Json;
-#if !YMM4_CST_ADAPTER_WIRE
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform;
 using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Color;
-#endif
 
-#if YMM4_CST_ADAPTER_WIRE
-using YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorManagement.Adapter.ColorSettings;
-
-namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.ColorManagement.Adapter.Projection
-#else
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Serialization
-#endif
 {
 
     // CST の既定値と検証範囲を持つ保存用の型。観測値や画面の編集状態は別に管理する。
@@ -53,13 +45,16 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Ser
             var c = t.RgbClip ?? throw Bad("null-rgb-clip");
             _ = m.Automatic ?? throw Bad("null-mobius-automatic");
             _ = c.Automatic ?? throw Bad("null-clip-automatic");
-            CstManualToneValidation.Validate(Number(m.InputPeakNits, .001, 10000), Number(m.OutputPeakNits, 0, 10000),
-                Number(m.KneeNits, 0, 10000), Number(m.ExposureScale, 1d / 65536, 65536), Number(m.ChannelMixPercent, 0, 100) / 100);
-            CstManualToneValidation.ValidateRgbClip(Number(c.LuminanceNits, 0, 10000));
+            var error = CstManualToneValidation.MobiusError(Number(m.InputPeakNits, .001, 10000), Number(m.OutputPeakNits, 0, 10000),
+                Number(m.KneeNits, 0, 10000), Number(m.ExposureScale, 1d / 65536, 65536), Number(m.ChannelMixPercent, 0, 100) / 100)
+                ?? CstManualToneValidation.ClipError(Number(c.LuminanceNits, 0, 10000));
+            if (error is not null)
+            {
+                throw Bad(error);
+            }
             _ = Number(g.CompressionStartPercent, 0, 99);
         }
 
-#if !YMM4_CST_ADAPTER_WIRE
         internal static CstSettingsDocument Capture(ColorSpaceTransformVideoEffect e)
         {
             var value = new CstSettingsDocument { UnresolvedMappingId = e.UnresolvedMappingId };
@@ -151,7 +146,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Settings.Ser
             e.GamutMapping = Choice<ColorSpaceTransformGamutMappingMode>(g.Method);
         }
 
-#endif
         private static T Choice<T>(string? value) where T : struct, Enum
             => Enum.TryParse<T>(value, out var parsed) && Enum.GetName(parsed) == value ? parsed : throw Bad("choice:" + value);
         private static double Number(double? value, double minimum, double maximum)

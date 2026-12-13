@@ -79,13 +79,14 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
                     RequireCurrent();
                     return generatedText.Publication;
                 }
-                if (leaf?.GeneratedRgb is null && shapeSource is not (IGeneratedRgbSource or IColorGeneratedSource))
+                var publishesGeneratedColor = shapeSource is IGeneratedRgbSource or IColorGeneratedSource;
+                if (leaf?.GeneratedRgb is null && !publishesGeneratedColor)
                 {
                     return null;
                 }
 
                 RequireCurrent();
-                if (shapeSource is (IGeneratedRgbSource or IColorGeneratedSource) && leaf?.GeneratedRgb is null)
+                if (publishesGeneratedColor && leaf?.GeneratedRgb is null)
                 {
                     throw new InvalidOperationException("generated-rgb-output-not-observed");
                 }

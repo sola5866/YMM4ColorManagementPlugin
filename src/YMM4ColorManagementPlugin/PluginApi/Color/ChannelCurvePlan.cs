@@ -2,15 +2,16 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
 {
     internal enum ChannelCurveKind
     {
-        ScalarAst, Identity, Gamma, Srgb, Parametric, Table
+        BuiltIn, Identity, Gamma, Srgb, Parametric, Table
     }
 
     /// <summary>選択した曲線の種類で使用する項目だけを指定します。</summary>
     internal sealed class ChannelCurvePlan
     {
-        public ChannelCurvePlan(ChannelCurveKind kind, ScalarAstNode? decodeAst = null,
-            ScalarAstNode? encodeAst = null, double? gamma = null, int? parametricType = null,
-            IReadOnlyList<double>? parameters = null, int? tableChannel = null)
+        public ChannelCurvePlan(ChannelCurveKind kind, TransferFunctionKind function = TransferFunctionKind.Linear,
+            bool hasInverse = true, double? gamma = null, int? parametricType = null,
+            IReadOnlyList<double>? parameters = null, int? tableChannel = null, double? linearUnitNits = null,
+            TransferFunction? sampledTransfer = null)
         {
             if (!Enum.IsDefined(kind))
             {
@@ -20,11 +21,12 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
             var copy = parameters?.ToArray() ?? [];
             foreach (var value in copy)
             {
-                ScalarAstNode.RequireFloat(value);
+                RequireFloat(value);
             }
 
-            if (kind != ChannelCurveKind.ScalarAst && (decodeAst is not null || encodeAst is not null) ||
-                kind != ChannelCurveKind.Gamma && gamma is not null ||
+            if (kind != ChannelCurveKind.BuiltIn &&
+                    (function != TransferFunctionKind.Linear || !hasInverse || linearUnitNits is not null || sampledTransfer is not null) ||
+                kind is not (ChannelCurveKind.Gamma or ChannelCurveKind.BuiltIn) && gamma is not null ||
                 kind != ChannelCurveKind.Parametric && (parametricType is not null || copy.Length != 0) ||
                 kind != ChannelCurveKind.Table && tableChannel is not null)
             {
@@ -33,12 +35,25 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
 
             switch (kind)
             {
-                case ChannelCurveKind.ScalarAst:
-                    if (decodeAst is null || decodeAst.Boolean || encodeAst?.Boolean == true)
+                case ChannelCurveKind.BuiltIn:
+                    if (!Enum.IsDefined(function) || (function == TransferFunctionKind.Gamma) != gamma.HasValue ||
+                        (function == TransferFunctionKind.Sampled) != (sampledTransfer is not null) ||
+                        sampledTransfer is not null && (sampledTransfer.Kind != TransferFunctionKind.Sampled || linearUnitNits is not null))
                     {
-                        throw new ArgumentException("color-curve-numeric-ast-required");
+                        throw new ArgumentException("color-curve-invalid-function");
                     }
 
+                    if (linearUnitNits is { } unit)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(unit);
+                        RequireFloat(unit);
+                        RequireFloat(1 / unit);
+                    }
+                    if (gamma is { } exponent)
+                    {
+                        RequireFloat(1 / exponent);
+                        goto case ChannelCurveKind.Gamma;
+                    }
                     break;
                 case ChannelCurveKind.Gamma:
                     if (gamma is null || gamma <= 0)
@@ -46,7 +61,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
                         throw new ArgumentException("color-curve-positive-gamma-required");
                     }
 
-                    ScalarAstNode.RequireFloat(gamma.Value);
+                    RequireFloat(gamma.Value);
                     break;
                 case ChannelCurveKind.Parametric:
                     var required = parametricType switch
@@ -73,8 +88,10 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
                     break;
             }
             Kind = kind;
-            DecodeAst = decodeAst;
-            EncodeAst = encodeAst;
+            Function = function;
+            LinearUnitNits = linearUnitNits;
+            SampledTransfer = sampledTransfer;
+            HasInverse = hasInverse;
             Gamma = gamma;
             ParametricType = parametricType;
             Parameters = Array.AsReadOnly(copy);
@@ -84,14 +101,11 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
         {
             get;
         }
-        public ScalarAstNode? DecodeAst
-        {
-            get;
-        }
-        public ScalarAstNode? EncodeAst
-        {
-            get;
-        }
+        public TransferFunctionKind Function { get; }
+        public double? LinearUnitNits { get; }
+        public TransferFunction? SampledTransfer { get; }
+        public bool HasInverse { get; }
+
         public double? Gamma
         {
             get;
@@ -107,6 +121,15 @@ namespace YMM4ColorManagementPlugin.PluginApi.Color
         public int? TableChannel
         {
             get;
+        }
+
+        internal static void RequireFloat(double value)
+        {
+            var narrowed = (float)value;
+            if (!float.IsFinite(narrowed) || value != 0 && narrowed == 0)
+            {
+                throw new ArgumentException("color-expression-constant-outside-float32");
+            }
         }
     }
 }

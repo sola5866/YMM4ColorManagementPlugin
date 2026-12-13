@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Resources;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -64,23 +65,33 @@ internal static partial class BuildVerification
         throw new InvalidOperationException($"Missing type {fullName}.");
     }
 
-    private static void AdapterProviders()
+    private static void NoEmbeddedAdapters()
     {
-        (string Component, string Provider)[] providers =
-        [
-            ("VideoEffect.ColorSpaceTransform", "CstAdapterProvider"),
-            ("FileSource.FFmpeg", "VideoSourceAdapterProvider"),
-            ("FileSource.WIC", "ImageSourceAdapterProvider"),
-            ("FileWriter.FFmpeg", "WriterAdapterProvider"),
-            ("Preview", "PreviewAdapterProvider"),
-        ];
         const string key = ProductIdentityPrefix + ".AdapterProvider.v1";
-        foreach (var (component, provider) in providers)
+        foreach (var component in Products.Keys)
         {
             using var pe = new PEReader(File.OpenRead(ProductOutput(component)));
             var metadata = pe.GetMetadataReader();
-            var expected = $"{ProductIdentityPrefix}.{component}.Connection.{provider}";
-            var values = new List<string?>();
+            const string satellite = "EmbeddedDependencies.ja-JP.resources.dll";
+            string[] expected = component switch
+            {
+                "Integration" or "Preview" => [satellite, "EmbeddedDependencies.0Harmony.dll"],
+                _ when Participants.Contains(component) => [satellite],
+                _ => [],
+            };
+            RequireSameNames(component + " embedded assemblies",
+                [.. ResourceNames(pe).Where(name => name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))], expected);
+            if (expected.Contains(satellite))
+            {
+                using var resource = new PEReader(new MemoryStream(ReadResource(pe, satellite)));
+                var reader = resource.GetMetadataReader();
+                var assembly = reader.GetAssemblyDefinition();
+                Check(reader.GetString(assembly.Name) == $"{ProductIdentityPrefix}.{component}.resources"
+                    && reader.GetString(assembly.Culture) == "ja-JP"
+                    && assembly.Version == metadata.GetAssemblyDefinition().Version
+                    && reader.MethodDefinitions.Count == 0 && reader.ManifestResources.Count > 0);
+            }
+
             foreach (var handle in metadata.GetAssemblyDefinition().GetCustomAttributes())
             {
                 var attribute = metadata.GetCustomAttribute(handle);
@@ -106,50 +117,42 @@ internal static partial class BuildVerification
                 Check(value.ReadUInt16() == 1);
                 if (value.ReadSerializedString() == key)
                 {
-                    values.Add(value.ReadSerializedString());
+                    throw new InvalidOperationException($"{component} still declares {key}.");
                 }
             }
-
-            if (values.Count != 1 || values[0] != expected)
-            {
-                throw new InvalidOperationException($"{component} must declare {key} exactly once with value {expected}.");
-            }
-
-            FindType(metadata, expected);
         }
+    }
+
+    private static byte[] ReadResource(PEReader pe, string name)
+    {
+        var metadata = pe.GetMetadataReader();
+        foreach (var handle in metadata.ManifestResources)
+        {
+            var resource = metadata.GetManifestResource(handle);
+            if (resource.Implementation.IsNil && metadata.GetString(resource.Name) == name)
+            {
+                var resources = pe.PEHeaders.CorHeader!.ResourcesDirectory;
+                var reader = pe.GetSectionData(resources.RelativeVirtualAddress).GetReader();
+                reader.Offset = checked((int)resource.Offset);
+                var size = reader.ReadInt32();
+                if (size <= 0 || size > resources.Size - reader.Offset)
+                {
+                    throw new InvalidOperationException($"Invalid embedded resource size for {name}.");
+                }
+                return reader.ReadBytes(size);
+            }
+        }
+        throw new InvalidOperationException($"Missing embedded resource {name}.");
     }
 
     private static void RequiredResources()
     {
         const string cst = "VideoEffect.ColorSpaceTransform";
         const string ffmpeg = "FileSource.FFmpeg";
-        byte[] Read(PEReader pe, string name)
+
+        static void Require(PEReader pe, string name, Func<byte[], bool> valid)
         {
-            var metadata = pe.GetMetadataReader();
-            foreach (var handle in metadata.ManifestResources)
-            {
-                var resource = metadata.GetManifestResource(handle);
-                if (resource.Implementation.IsNil && metadata.GetString(resource.Name) == name)
-                {
-                    var resources = pe.PEHeaders.CorHeader!.ResourcesDirectory;
-                    var reader = pe.GetSectionData(resources.RelativeVirtualAddress).GetReader();
-                    reader.Offset = checked((int)resource.Offset);
-                    var size = reader.ReadInt32();
-                    if (size <= 0 || size > resources.Size - reader.Offset)
-                    {
-                        throw new InvalidOperationException($"Invalid embedded resource size for {name}.");
-                    }
-
-                    return reader.ReadBytes(size);
-                }
-            }
-
-            throw new InvalidOperationException($"Missing embedded resource {name}.");
-        }
-
-        void Require(PEReader pe, string name, Func<byte[], bool> valid)
-        {
-            if (!valid(Read(pe, name)))
+            if (!valid(ReadResource(pe, name)))
             {
                 throw new InvalidOperationException($"Invalid embedded resource format for {name}.");
             }
@@ -160,6 +163,8 @@ internal static partial class BuildVerification
             using var doc = JsonDocument.Parse(bytes);
             return doc.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
         }
+
+        static bool IsDxbc(byte[] bytes) => bytes.AsSpan().StartsWith("DXBC"u8);
 
         static bool IsToneLut(byte[] bytes)
         {
@@ -174,9 +179,27 @@ internal static partial class BuildVerification
         }
 
         using var cstPe = new PEReader(File.OpenRead(ProductOutput(cst)));
-        Require(cstPe, $"{ProductIdentityPrefix}.Cst.Bytecode", bytes => bytes.AsSpan().StartsWith("DXBC"u8));
+        Require(cstPe, $"{ProductIdentityPrefix}.Cst.Bytecode", IsDxbc);
         Require(cstPe, $"{ProductIdentityPrefix}.Cst.Coefficients", IsJson);
-        foreach (var component in new[] { cst, "Rendering.DirectX" })
+
+        using var preview = new PEReader(File.OpenRead(ProductOutput("Preview")));
+        foreach (var shader in new[]
+        {
+            "WindowsManagedPreviewShader", "WindowsProjectPreviewAppearanceShader", "PreviewSrgbEncodingShader",
+            "ControllerShadowCutoffShader", "ControllerShadowMultiplyShader",
+        })
+        {
+            Require(preview, $"{ProductIdentityPrefix}.Preview.Shaders.{shader}.cso", IsDxbc);
+        }
+
+        var previewMetadata = preview.GetMetadataReader();
+        if (previewMetadata.AssemblyReferences.Select(previewMetadata.GetAssemblyReference)
+            .Any(reference => previewMetadata.GetString(reference.Name) == "Vortice.D3DCompiler"))
+        {
+            throw new InvalidOperationException("Preview must use embedded shader bytecode.");
+        }
+
+        foreach (var component in new[] { cst, "Rendering.DirectX.Runtime" })
         {
             using var pe = new PEReader(File.OpenRead(ProductOutput(component)));
             foreach (var lut in new[] { "Ymm4Hlg", "Ymm4Pq" })
@@ -190,26 +213,67 @@ internal static partial class BuildVerification
         {
             "bt709-d65-srgb", "bt709-d65-gamma-2.4", "bt2020-d65-gamma-2.4",
             "bt709-d65-pq", "bt2020-d65-pq", "bt709-d65-hlg", "bt2020-d65-hlg",
-            "smpte170m-d65-gamma-2.4", "bt470bg-d65-gamma-2.4",
+            "smpte170m-d65-gamma-2.4", "bt470bg-d65-gamma-2.4", "QuantizeVideoRgb",
         })
         {
-            Require(ffmpegPe, $"{ProductIdentityPrefix}.{ffmpeg}.StandaloneShaders.{profile}.hlsl",
-                bytes => Encoding.UTF8.GetString(bytes).Contains("float", StringComparison.Ordinal));
+            Require(ffmpegPe, $"{ProductIdentityPrefix}.{ffmpeg}.StandaloneShaders.{profile}.cso", IsDxbc);
         }
 
-        foreach (var file in new[]
+        (string Component, string[] Names)[] fixedShaders =
+        [
+            ("Integration", ["TimelineBackground"]),
+            ("Rendering.DirectX.Runtime", [
+                "AnalyticTransform", "FixedGraph", "DrawingScan", "EncodedValidation", "CanonicalRgbCopy",
+            ]),
+            ("FileWriter.FFmpeg", [
+                "ResizeFp16", "ResizeFp32", "StandardSdr", "PackGeneral", "PackNativeY", "PackNativeUv", "TieQuant",
+            ]),
+        ];
+        foreach (var (component, names) in fixedShaders)
         {
-            "ShaderConstants.hlsli", "Sampling.SemiPlanarYuv420.hlsl", "Sampling.PackedYuv.hlsl",
-            "Sampling.PackedRgb.hlsl", "Range.RangeExpansion.hlsli", "Matrix.ReconstructDecodedYuv.hlsli",
-        })
+            using var pe = new PEReader(File.OpenRead(ProductOutput(component)));
+            var resourceNamespace = component == "Rendering.DirectX.Runtime" ? "Rendering.DirectX" : component;
+            foreach (var name in names)
+            {
+                Require(pe, $"{ProductIdentityPrefix}.{resourceNamespace}.Shaders.{name}.cso", IsDxbc);
+            }
+
+            // Raw Buffer と P010 の Y・UV 各面を検査し、旧形式別シェーダーの再混入も検出する。
+            if (component == "FileWriter.FFmpeg")
+            {
+                var metadata = pe.GetMetadataReader();
+                var prefix = $"{ProductIdentityPrefix}.{component}.Shaders.";
+                var resources = metadata.ManifestResources.Select(handle => metadata.GetString(metadata.GetManifestResource(handle).Name));
+                if (resources.Count(name => name.StartsWith(prefix, StringComparison.Ordinal)
+                    && name.EndsWith(".cso", StringComparison.Ordinal)) != names.Length)
+                {
+                    throw new InvalidOperationException("Unexpected fixed shader in the FFmpeg Writer.");
+                }
+            }
+        }
+
+        // 作業色の実行時コンパイルでも、共通グラフの生成に使った HLSL を読み出せることを確かめる。
+        using var rendering = new PEReader(File.OpenRead(ProductOutput("Rendering.DirectX.Runtime")));
+        foreach (var file in new[] { "TransferFunctions.hlsli", "GraphTransfers.hlsli" })
         {
-            Require(ffmpegPe, $"{ProductIdentityPrefix}.{ffmpeg}.SourceRgb.Gpu.D3D11.Shaders.{file}",
-                bytes => !string.IsNullOrWhiteSpace(Encoding.UTF8.GetString(bytes)));
+            var source = Path.Combine(ProductDirectory("Rendering.DirectX.Runtime"), "Shaders", "ColorTransform", file);
+            Require(rendering, $"{ProductIdentityPrefix}.Rendering.DirectX.Shaders.{file}",
+                bytes => bytes.AsSpan().SequenceEqual(File.ReadAllBytes(source)));
+        }
+
+        Require(ffmpegPe, $"{ProductIdentityPrefix}.{ffmpeg}.DecodedVideoShaders.resources", IsDecodedVideoShaderTable);
+        var ffmpegMetadata = ffmpegPe.GetMetadataReader();
+        if (ffmpegMetadata.AssemblyReferences.Select(ffmpegMetadata.GetAssemblyReference)
+            .Any(reference => ffmpegMetadata.GetString(reference.Name) == "Vortice.D3DCompiler"))
+        {
+            throw new InvalidOperationException("The FFmpeg input must use embedded shader bytecode.");
         }
 
         using var model = new PEReader(File.OpenRead(ProductOutput("ColorModel")));
-        Require(model, $"{ProductIdentityPrefix}.ColorModel.Assets.Icc.ITU-R_BT2020_D65_linear.icc",
-            bytes => bytes.Length >= 128 && bytes.AsSpan(36, 4).SequenceEqual("acsp"u8));
+        const string linearIcc = ProductIdentityPrefix + ".ColorModel.Assets.Icc.ITU-R_BT2020_D65_linear.icc";
+        var linearProfile = ReadResource(model, linearIcc);
+        Check(linearProfile.Length >= 128 && linearProfile.AsSpan(36, 4).SequenceEqual("acsp"u8));
+        Check(ReadResource(preview, linearIcc).AsSpan().SequenceEqual(linearProfile));
         var modelDirectory = ProductDirectory("ColorModel");
         foreach (var folder in new[] { "Presets/v1", "Presets/Ui/v1" })
         {
@@ -232,6 +296,32 @@ internal static partial class BuildVerification
                 return metadata.GetString(metadata.GetAssemblyDefinition().Name) == "0Harmony";
             });
         }
+    }
+
+    private static bool IsDecodedVideoShaderTable(byte[] bytes)
+    {
+        using var reader = new ResourceReader(new MemoryStream(bytes));
+        var entries = reader.GetEnumerator();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        while (entries.MoveNext())
+        {
+            if (entries.Key is not string key || !keys.Add(key))
+            {
+                return false;
+            }
+
+            reader.GetResourceData(key, out var type, out var data);
+            if (type != "ResourceTypeCode.ByteArray" || data.Length < 8
+                || BinaryPrimitives.ReadInt32LittleEndian(data) != data.Length - sizeof(int)
+                || !data.AsSpan(sizeof(int)).StartsWith("DXBC"u8))
+            {
+                return false;
+            }
+        }
+
+        return keys.SetEquals([
+            "decoded-semiplanar", "decoded-packed-yuv", "decoded-packed-rgb", "decoded-planar-yuv", "decoded-planar-rgb",
+        ]);
     }
 
     private static IEnumerable<(string Name, Action Run)> LocalizationCases()

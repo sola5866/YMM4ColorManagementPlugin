@@ -14,17 +14,12 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
 
         private static readonly ConditionalWeakTable<OriginalImageDescription, Admission> admissions = new();
 
-        internal static void RequireIcc(OriginalImageDescription description, bool providerValidatedIcc,
+        internal static void RequireIcc(OriginalImageDescription description,
             ICpuResourceMemoryBudget? budget = null)
         {
             if (description.OriginalGray)
             {
                 throw new NotSupportedException("gray-image-icc-model-unsupported");
-            }
-
-            if (providerValidatedIcc)
-            {
-                return;
             }
 
             var admission = admissions.GetOrCreateValue(description);

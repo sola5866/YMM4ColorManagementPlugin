@@ -6,15 +6,17 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>YMM4ColorManagementPlugin.FileSource.FFmpeg</AssemblyName>
     <RootNamespace>YMM4ColorManagementPlugin.FileSource.FFmpeg</RootNamespace>
-    <UseColorManagementPluginApi>false</UseColorManagementPluginApi>
     <EmbedPluginDependencies>true</EmbedPluginDependencies>
-    <GeneratePluginArtifactManifest>false</GeneratePluginArtifactManifest>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/obj/**;**/bin/**</DefaultItemExcludes>
     <DefineConstants>$(DefineConstants);YMM4_SOURCE_INPUT</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <ProjectReference Include="../../Rendering/DirectX/YMM4ColorManagementPlugin.Rendering.DirectX.csproj" />
     <Reference Include="YukkuriMovieMaker.Plugin.FileSource.FFmpeg"><HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.FileSource.FFmpeg.dll</HintPath><Private>false</Private></Reference>
     <ProjectReference Include="../../../../tools/build/shaders/SourceShaderGenerator/SourceShaderGenerator.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <Compile Include="../../Rendering/DirectX.Runtime/ShaderGeneration/ShaderBytecodeResource.cs" Link="StandardOutput/ShaderBytecodeResource.cs" />
     <Reference Include="YukkuriMovieMaker.Plugin">
       <HintPath>$(YMM4DirPath)YukkuriMovieMaker.Plugin.dll</HintPath>
       <Private>false</Private>
@@ -49,10 +51,6 @@
       <HintPath>$(YMM4DirPath)Vortice.Direct3D11.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="Vortice.D3DCompiler">
-      <HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
     <Reference Include="Vortice.DXGI">
       <HintPath>$(YMM4DirPath)Vortice.DXGI.dll</HintPath>
       <Private>false</Private>
@@ -67,34 +65,43 @@
     </Reference>
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.Tests" />
     <InternalsVisibleTo Include="YMM4ColorManagementPlugin.Pipeline.Tests" />
-    <Compile Include="../../Rendering/DirectX/Execution/Retirement/NativeResourceIsolation.cs" Link="Execution/Retirement/NativeResourceIsolation.cs" />
-    <Compile Include="../../Integration/Ymm4Connections/Features/OptionalColorManagementFeature.cs" Link="Connection/OptionalColorManagementFeature.cs" />
-    <Compile Include="../../Rendering/DirectX/ShaderGeneration/SourceRgbShaderSource.cs" Link="ShaderGeneration/SourceRgbShaderSource.cs" />
-    <EmbeddedResource Include="SourceRgb/Gpu/D3D11/Shaders/**/*.hlsl;SourceRgb/Gpu/D3D11/Shaders/**/*.hlsli" />
+    <Compile Include="../../Rendering/DirectX.Runtime/Execution/Retirement/NativeResourceIsolation.cs" Link="Input/Memory/NativeResourceIsolation.cs" />
   </ItemGroup>
-  <PropertyGroup><StandaloneVideoShaderDirectory>$(MSBuildProjectDirectory)/obj/$(Configuration)/StandaloneShaders</StandaloneVideoShaderDirectory></PropertyGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-srgb.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-srgb.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-gamma-2.4.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt2020-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt2020-d65-gamma-2.4.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-pq.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-pq.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt2020-d65-pq.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt2020-d65-pq.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt709-d65-hlg.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt709-d65-hlg.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt2020-d65-hlg.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt2020-d65-hlg.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/smpte170m-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.smpte170m-d65-gamma-2.4.hlsl" />
-    <EmbeddedResource Include="$(StandaloneVideoShaderDirectory)/bt470bg-d65-gamma-2.4.hlsl" LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.bt470bg-d65-gamma-2.4.hlsl" />
-  </ItemGroup>
-  <!-- 生成器をビルドしてから、単体入力用の HLSL を埋め込み対象に加える。 -->
-  <Target Name="GenerateStandaloneVideoShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Exec Command="dotnet &quot;$(MSBuildProjectDirectory)/../../../../tools/build/shaders/SourceShaderGenerator/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.SourceShaderGenerator.dll&quot; &quot;$(StandaloneVideoShaderDirectory)&quot;" />
-  </Target>
   <PropertyGroup>
-    <EmbeddedAdapterProject>$(MSBuildProjectDirectory)/ColorManagement/Adapter/YMM4ColorManagementPlugin.FileSource.FFmpeg.EmbeddedAdapter.csproj</EmbeddedAdapterProject>
-    <EmbeddedAdapterProviderType>YMM4ColorManagementPlugin.FileSource.FFmpeg.Connection.VideoSourceAdapterProvider</EmbeddedAdapterProviderType>
-    <EmbeddedAdapterResourceName>YMM4ColorManagementPlugin.FFmpeg.EmbeddedAdapter.dll</EmbeddedAdapterResourceName>
+    <StandaloneVideoShaderDirectory>$(MSBuildProjectDirectory)/obj/$(Configuration)/StandaloneShaders</StandaloneVideoShaderDirectory>
+    <VideoShaderGenerator>$(MSBuildProjectDirectory)/../../../../tools/build/shaders/SourceShaderGenerator/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.SourceShaderGenerator.dll</VideoShaderGenerator>
+    <DecodedVideoShaderSourceDirectory>$(MSBuildProjectDirectory)/SourceRgb/Shaders</DecodedVideoShaderSourceDirectory>
+    <DecodedVideoShaderResources>$(MSBuildProjectDirectory)/obj/$(Configuration)/DecodedShaders/DecodedVideoShaders.resources</DecodedVideoShaderResources>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="YMM4ColorManagementPlugin.FileSource.FFmpeg.EmbeddedAdapter" />
+    <StandaloneVideoShader Include="bt709-d65-srgb;bt709-d65-gamma-2.4;bt2020-d65-gamma-2.4;bt709-d65-pq;bt2020-d65-pq;bt709-d65-hlg;bt2020-d65-hlg;smpte170m-d65-gamma-2.4;bt470bg-d65-gamma-2.4;QuantizeVideoRgb" />
+    <EmbeddedResource Include="@(StandaloneVideoShader->'$(StandaloneVideoShaderDirectory)/%(Identity).cso')"
+                      LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.StandaloneShaders.%(Filename)%(Extension)" />
+    <DecodedVideoShaderSource Include="$(DecodedVideoShaderSourceDirectory)/ShaderConstants.hlsli;
+                                      $(DecodedVideoShaderSourceDirectory)/ReconstructOpaqueSourceRgb.hlsli;
+                                      $(DecodedVideoShaderSourceDirectory)/ReconstructDecodedYuv.hlsli;
+                                      $(DecodedVideoShaderSourceDirectory)/RangeExpansion.hlsli;
+                                      $(DecodedVideoShaderSourceDirectory)/ChromaCoordinates.hlsli;
+                                      $(DecodedVideoShaderSourceDirectory)/SampleCodes.hlsli;
+                                      $(DecodedVideoShaderSourceDirectory)/SemiPlanarYuv.hlsl;
+                                      $(DecodedVideoShaderSourceDirectory)/PackedYuv.hlsl;
+                                      $(DecodedVideoShaderSourceDirectory)/PackedRgb.hlsl;
+                                      $(DecodedVideoShaderSourceDirectory)/PlanarYuv.hlsl;
+                                      $(DecodedVideoShaderSourceDirectory)/PlanarRgb.hlsl" />
+    <EmbeddedResource Include="$(DecodedVideoShaderResources)" WithCulture="false"
+                      LogicalName="YMM4ColorManagementPlugin.FileSource.FFmpeg.DecodedVideoShaders.resources" />
   </ItemGroup>
-  <Import Project="../../../../tools/build/embedded-adapters/EmbeddedAdapter.targets" />
+  <!-- 色定義と生成器の実体を入力にして、入力 DLL の作成前にバイトコードを揃える。 -->
+  <Target Name="GenerateStandaloneVideoShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences"
+          Inputs="$(MSBuildProjectFullPath);$(VideoShaderGenerator);$(MSBuildProjectDirectory)/../../Rendering/DirectX.Runtime/bin/$(Configuration)/net11.0-windows10.0.19041.0/YMM4ColorManagementPlugin.Rendering.DirectX.Runtime.dll;$(MSBuildProjectDirectory)/../../ColorModel/bin/$(Configuration)/net11.0/YMM4ColorManagementPlugin.ColorModel.dll;$(YMM4DirPath)Vortice.D3DCompiler.dll"
+          Outputs="@(StandaloneVideoShader->'$(StandaloneVideoShaderDirectory)/%(Identity).cso')"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(VideoShaderGenerator)&quot; &quot;$(StandaloneVideoShaderDirectory)&quot;" />
+  </Target>
+  <!-- 固定 HLSL を連結し、配布 DLL にバイトコードを埋め込む。 -->
+  <Target Name="GenerateDecodedVideoShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences"
+          Inputs="$(MSBuildProjectFullPath);$(VideoShaderGenerator);@(DecodedVideoShaderSource);$(YMM4DirPath)Vortice.D3DCompiler.dll"
+          Outputs="$(DecodedVideoShaderResources)" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(VideoShaderGenerator)&quot; decoded-video &quot;$(DecodedVideoShaderSourceDirectory)&quot; &quot;$(DecodedVideoShaderResources)&quot;" />
+  </Target>
 </Project>

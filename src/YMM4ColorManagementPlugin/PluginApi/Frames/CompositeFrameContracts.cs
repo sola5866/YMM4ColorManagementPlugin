@@ -2,7 +2,6 @@ using YMM4ColorManagementPlugin.PluginApi.Bindings;
 using YMM4ColorManagementPlugin.PluginApi.Effects;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.PluginApi.Color;
-using YMM4ColorManagementPlugin.PluginApi.Preview;
 using YMM4ColorManagementPlugin.PluginApi.FileWriter;
 namespace YMM4ColorManagementPlugin.PluginApi.Frames
 {
@@ -85,10 +84,12 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
         internal CompositeFrameInfo WithHeader(ColorFrameInfo header) => new(header, Usage, OutputIntentGeneration, ProjectSdrWhiteNits, ProjectOutputProfile, ContentFingerprint, MustNotReExpand, ContentPeakNits, ContentPeakProvenance, Inputs, ProjectHdrPeakNits)
         {
             ProjectColor = ProjectColor,
+            ProjectOutput = ProjectOutput,
             ProjectDefinitions = ProjectDefinitions,
             ProcessingGeneration = ProcessingGeneration
         };
-        public PreviewColorDescription? ProjectColor
+        internal ProjectOutputIntent? ProjectOutput { get; init; }
+        public CompositeColorDescription? ProjectColor
         {
             get; init;
         }
@@ -139,6 +140,20 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
             get;
         }
         public IReadOnlyList<CompositeFrameInputInfo> Inputs
+        {
+            get;
+        }
+    }
+
+    /// <summary>合成フレームの色定義と画素の表現を対応付けます。</summary>
+    internal sealed record CompositeColorDescription(ColorEncoding Encoding, PixelEncoding Pixels);
+    /// <summary>合成フレームを読み取るスコープのオプション機能です。所有者のスレッドでだけ使えます。</summary>
+    internal interface ICompositeFrameAccess
+    {
+        /// <summary>null は同時参照数に固定の上限がない状態を表します。正の値は発行元バックエンドの上限で、
+        /// ゼロと負の値は無効です。
+        /// この値によってバックエンドの可用性が保証されたり、発行元のスコープが延長されたりすることはありません。</summary>
+        int? MaximumInputViews
         {
             get;
         }
@@ -204,10 +219,6 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
         CompositeFrameStatus ReportCompleted(ExecutionContextStamp ownerDrawContext);
         void ReportCompletionUnknown(CompositeFrameStatus reason);
     }
-    internal interface ICompositionRefreshSource
-    {
-        IDisposable Subscribe(Action<long> changed);
-    }
     internal interface ICompositeFrameRootRegistrar
     {
         CompositeFrameStatus TryRegisterRoot(HostObjectId exactSource, Func<bool> requestDraw,
@@ -215,6 +226,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
     }
     internal interface ICompositeFrameRootRegistration : IDisposable
     {
-        CompositeFrameStatus PumpBeforeDraw(ExecutionContextStamp ownerContext);
+        CompositeFrameStatus SubmitCpuReads(ExecutionContextStamp ownerContext);
+        CompositeFrameStatus CompleteCpuReads(ExecutionContextStamp ownerContext);
     }
 }

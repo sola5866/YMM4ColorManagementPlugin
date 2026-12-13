@@ -1,3 +1,5 @@
+using YMM4ColorManagementPlugin.PluginApi;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 using System.Diagnostics;
 using System.Numerics;
 using YukkuriMovieMaker.Player.Video;
@@ -7,7 +9,6 @@ using System.Runtime.CompilerServices;
 using HarmonyLib;
 using SharpGen.Runtime;
 using Vortice.Direct2D1;
-using YMM4ColorManagementPlugin.Preview.Connection;
 using YMM4ColorManagementPlugin.Preview.Presentation;
 using YMM4ColorManagementPlugin.Preview.Rendering;
 using YukkuriMovieMaker.Commons;
@@ -27,20 +28,32 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
         private readonly List<WeakReference<PlayerDisplay>> displays = [];
         private bool installed, unavailable, disposed, closing, hasPlayer;
         private long displayRevision;
+        private bool stockIsKnownSrgb;
+        private PreviewTimelineConnections? connections;
+        private IColorTimelineUpdates? updates;
+        private IDisposable? registration;
+        private WindowsPreviewOwner? managed;
+        private PreviewFeatureStartupStatus? startup;
+        internal static PreviewFeatureStartupStatus? Startup => Volatile.Read(ref active)?.startup;
+
         private readonly ConditionalWeakTable<object, DrawRevision> lastDraw = new();
         private sealed class DrawRevision
         {
             internal long Value;
         }
         [ThreadStatic] private static DrawCall? current;
-        private sealed class DrawCall(object player, StandardDrawCall standard)
+        private sealed class DrawCall(object player, IGraphicsDevicesAndContext graphics,
+            StandardDrawCall standard, DrawRevision revision, long displayRevision)
         {
             internal object Player { get; } = player;
+            internal IGraphicsDevicesAndContext Graphics { get; } = graphics;
             internal StandardDrawCall Standard { get; } = standard;
+            internal DrawRevision Revision { get; } = revision;
+            internal long DisplayRevision { get; } = displayRevision;
             internal ID2D1Image? StockOutput;
-            internal ID2D1Image? DirectOutput;
-            internal Action<bool, bool>? DirectFinish;
+            internal WindowsPreviewOwner.NativeManagedDraw? Direct;
             internal bool CorrectStockSrgb;
+            internal (ID2D1DeviceContext Context, RenderingControls Controls)? VideoControls;
             internal bool Submitted;
             internal Result? End;
         }
@@ -49,16 +62,91 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
         {
             lock (pluginGate)
             {
-                if (!hasPlayer && !closing)
+                if (hasPlayer || closing || registration is not null)
                 {
-                    PreviewDisplayConnection.Prepare(() => Interlocked.Increment(ref displayRevision), TrackManagedUpdateSource);
+                    return;
+                }
+
+                var available = YMM4ColorManagementPlugin.Rendering.DirectX.ColorManagement.TryGetHost();
+                stockIsKnownSrgb = available.Status == ColorStatus.Unavailable;
+                if (!available.TryGet(out var host) || host is not IColorTimelineUpdates timeline)
+                {
+                    return;
+                }
+
+                try
+                {
+                    registration = timeline.RegisterPreDrawReader(PrepareUpdate, RetireSource, ClosePlayer, prepareLinearDecode: true);
+                }
+                catch (InvalidOperationException conflict)
+                {
+                    Trace.WriteLine("Preview could not register for timeline updates: " + conflict.Message);
+                    return;
+                }
+
+                updates = timeline;
+                var enabled = PreviewSettingsService.Current.Snapshot.Features.ColorDisplayEnabled;
+                if (!enabled || host.GetFeatureStatus(ColorFeature.Transforms) != ColorStatus.Success)
+                {
+                    startup = new(enabled, false, enabled ? "preview-common-transform-unavailable:feature-disabled" : "disabled-in-settings");
+                    return;
+                }
+
+                var owner = new WindowsPreviewOwner(() => Interlocked.Increment(ref displayRevision));
+                var started = owner.Start(out var reason);
+                startup = new(true, started, reason);
+                if (started)
+                {
+                    connections = new(host);
+                    managed = owner;
                 }
             }
         }
+
+        private bool PrepareUpdate(ITimelineSource source, IGraphicsDevicesAndContext graphics) =>
+            managed is { IsClosing: false } && PreviewSettingsService.Current.Snapshot.Features.ColorDisplayEnabled &&
+            TrackManagedUpdateSource(source) && connections?.Get(source, graphics) is not null;
+
+        private void PrepareFrame(DrawCall call, ITimelineSource source)
+        {
+            var graphics = call.Graphics;
+            if (managed is { IsClosing: false } && connections?.Get(source, graphics) is { } connection &&
+                connection.DrawOutput.OpenExternalDraw().TryGet(out var scope))
+            {
+                try
+                {
+                    call.CorrectStockSrgb = scope.Timeline.IsSrgb;
+                    WindowsPreviewOwner.DeferPendingObservation(call.Player);
+                    if (WindowsPreviewOwner.PrepareUpdated(scope, graphics, call.Player, out var draw))
+                    {
+                        call.Direct = draw;
+                        return;
+                    }
+                }
+                finally
+                {
+                    if (call.Direct is null)
+                    {
+                        scope.Dispose();
+                    }
+                }
+            }
+            else
+            {
+                WindowsPreviewOwner.Pulse(call.Player);
+                call.CorrectStockSrgb = updates?.IsCurrentSrgb(source, graphics.DeviceContext) ?? stockIsKnownSrgb;
+            }
+
+            // 標準出力の作成にも BeginDraw が必要なため、YMM4 の描画前に確定する。
+            WindowsPreviewOwner.EnsureStockFallback(call.Player);
+            call.StockOutput = source.Output;
+        }
+
         private static readonly Type Player = typeof(Timeline).Assembly.GetType("YukkuriMovieMaker.Player.TimelineVideoPlayer", true)!;
         private static readonly FieldInfo Source = FindField("timelineVideo");
         private static readonly FieldInfo Graphics = FindField("devicesAndContext");
         private static readonly FieldInfo Hwnd = FindField("targetPtr");
+        private static readonly FieldInfo TimelineChanged = FindField("isTimelineChanged");
         private static readonly MethodInfo Output = Source.FieldType.GetProperty("Output")!.GetMethod!;
         private static readonly MethodInfo Draw = FindMethod("Draw");
         private static readonly PropertyInfo IsPlaying = Player.GetProperty("IsPlaying")!;
@@ -135,7 +223,7 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
         {
             if (Graphics.FieldType != typeof(IGraphicsDevicesAndContext) || Hwnd.FieldType != typeof(nint) ||
                 !typeof(ITimelineSource).IsAssignableFrom(Source.FieldType) ||
-                Output.ReturnType != typeof(ID2D1Image) || Draw.ReturnType != typeof(void) || FindField("isTimelineChanged").FieldType != typeof(bool))
+                Output.ReturnType != typeof(ID2D1Image) || Draw.ReturnType != typeof(void) || TimelineChanged.FieldType != typeof(bool))
             {
                 throw new NotSupportedException("The YMM4 preview signature has changed.");
             }
@@ -144,10 +232,14 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
             {
                 drawing.Patch(Draw, prefix: Callback(nameof(BeforeDraw)), transpiler: Callback(nameof(RewriteDraw)), finalizer: Callback(nameof(AfterDraw)));
                 drawing.Patch(FindMethod("Edit"), postfix: Callback(nameof(RefreshPaused)));
-                drawing.Patch(FindMethod("Dispose", typeof(bool)), prefix: Callback(nameof(StopPlayer)));
-                var disposeSource = AccessTools.DeclaredMethod(Source.FieldType, "Dispose", [typeof(bool)])
-                    ?? throw new NotSupportedException("Missing YMM4 timeline source disposal method.");
-                retirement.Patch(disposeSource, prefix: Callback(nameof(SourceDisposing)));
+                // 管理構成ではタイムラインの登録が終了を通知する。単体構成だけが Dispose を直接監視する。
+                if (registration is null)
+                {
+                    drawing.Patch(FindMethod("Dispose", typeof(bool)), prefix: Callback(nameof(StopPlayer)));
+                    var disposeSource = AccessTools.DeclaredMethod(Source.FieldType, "Dispose", [typeof(bool)])
+                        ?? throw new NotSupportedException("Missing YMM4 timeline source disposal method.");
+                    retirement.Patch(disposeSource, prefix: Callback(nameof(SourceDisposing)));
+                }
                 installed = true;
             }
             catch
@@ -188,6 +280,7 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
         {
             var code = instructions.Select(value => new CodeInstruction(value)).ToList();
             var targets = PreviewNativeDrawContract.Require(code, Output);
+            // YMM4 の finally 内にある EndDraw 結果を、映像を返した側へ渡す。
             code.Insert(code.IndexOf(targets.EndDraw) + 1, new(OpCodes.Call, AccessTools.Method(typeof(PreviewPlayerDrawHooks), nameof(ObserveEndDraw))));
             if (targets.Output.blocks.Count != 0)
             {
@@ -201,6 +294,10 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
             code.Insert(code.IndexOf(targets.Output), loadPlayer);
             targets.Output.opcode = OpCodes.Call;
             targets.Output.operand = AccessTools.Method(typeof(PreviewPlayerDrawHooks), nameof(ReadVideo));
+            // 映像の DrawImage を他のプラグインが検出できるよう、元の呼び出し命令を保持する。
+            var drawImageIndex = code.IndexOf(targets.DrawImage);
+            code.Insert(drawImageIndex + 1, new(OpCodes.Call, AccessTools.Method(typeof(PreviewPlayerDrawHooks), nameof(AfterVideoImage))));
+            code.Insert(drawImageIndex, new(OpCodes.Call, AccessTools.Method(typeof(PreviewPlayerDrawHooks), nameof(BeforeVideoImage))));
             var shadow = PreviewNativeDrawContract.RequireControllerShadow(code);
             shadow.opcode = OpCodes.Call;
             shadow.operand = AccessTools.Method(typeof(PreviewPlayerDrawHooks), nameof(DrawControllerShadow));
@@ -248,23 +345,11 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
                 return;
             }
 
-            var call = new DrawCall(__instance, new StandardDrawCall(__instance, source, graphics, display, readSource))
-            {
-                CorrectStockSrgb = PreviewDisplayConnection.StockIsKnownSrgb
-            };
-            if (PreviewDisplayConnection.Direct is { } direct)
-            {
-                (call.DirectOutput, call.DirectFinish, call.CorrectStockSrgb) = direct.Prepare(__instance, source, graphics);
-            }
-
-            if (call.DirectOutput is null)
-            {
-                // 出力が未生成なら、この Draw の BeginDraw より先に描画する。
-                call.StockOutput = source.Output;
-            }
-
+            var revision = Volatile.Read(ref owner.displayRevision);
+            var call = new DrawCall(__instance, graphics, new StandardDrawCall(__instance, source, graphics, display, readSource),
+                owner.lastDraw.GetOrCreateValue(__instance), revision);
+            owner.PrepareFrame(call, source);
             __state = current = call;
-            owner.lastDraw.GetOrCreateValue(__instance).Value = Volatile.Read(ref owner.displayRevision);
         }
 
         private static ID2D1Image ReadVideo(ITimelineSource source, object player)
@@ -274,19 +359,55 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
                 return source.Output;
             }
 
-            if (call.DirectOutput is not { } converted)
+            if (call.Direct is not { } draw)
             {
                 return call.Standard.Read(call.StockOutput!, call.CorrectStockSrgb);
             }
 
+            return draw.Output;
+        }
+
+        private static void BeforeVideoImage()
+        {
+            if (current is not { Direct: { } draw } call)
+            {
+                return;
+            }
+
+            // YMM4 の Draw と同じデバイスコンテキストで、遅延した作業色の評価を FP32 にする。
+            var context = call.Graphics.DeviceContext;
+            var controls = context.RenderingControls;
+            if (controls.BufferPrecision != BufferPrecision.PerChannel32Float)
+            {
+                call.VideoControls = (context, controls);
+                context.RenderingControls = new() { BufferPrecision = BufferPrecision.PerChannel32Float, TileSize = controls.TileSize };
+            }
+
+            draw.Scope.BeginSubmission(context);
             call.Submitted = true;
-            return converted;
+        }
+
+        private static void AfterVideoImage()
+        {
+            if (current is { } call)
+            {
+                RestoreVideoControls(call);
+            }
+        }
+
+        private static void RestoreVideoControls(DrawCall call)
+        {
+            if (call.VideoControls is { } saved)
+            {
+                saved.Context.RenderingControls = saved.Controls;
+                call.VideoControls = null;
+            }
         }
 
         private static void DrawControllerShadow(ID2D1DeviceContext6 context, ID2D1Image shadow,
             BlendMode blend, Vector2? offset, Vortice.RawRectF? rectangle, InterpolationMode interpolation)
         {
-            if (current?.DirectFinish is not null && PreviewDisplayConnection.Direct is { } direct)
+            if (current?.Direct is not null)
             {
                 using var image = context.Target;
                 using var target = image?.QueryInterfaceOrNull<ID2D1Bitmap1>();
@@ -298,7 +419,7 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
                         throw new InvalidOperationException("The FP16 controller shadow contract changed.");
                     }
 
-                    direct.DrawShadow(context, target, shadow, offset.Value, interpolation);
+                    WindowsPreviewOwner.DrawShadow(context, target, shadow, offset.Value, interpolation);
                     return;
                 }
             }
@@ -322,25 +443,45 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
                 return __exception;
             }
 
+            var failure = __exception;
+            try
+            {
+                // 映像描画で例外が出た場合も描画設定を戻し、後続の借用返却を行う。
+                RestoreVideoControls(__state);
+            }
+            catch (Exception restoreFailure)
+            {
+                failure = failure is null ? restoreFailure : new AggregateException(failure, restoreFailure);
+            }
+
             try
             {
                 var endDrawSucceeded = __state.End is { Success: true };
-                if (__state.DirectFinish is { } finish)
+                var drawSucceeded = failure is null && endDrawSucceeded;
+                if (__state.Direct is { } drawing)
                 {
-                    finish(__state.Submitted, __exception is null && endDrawSucceeded);
-                    if (__state.Submitted && __exception is null && !endDrawSucceeded)
+                    drawing.Finish(__state.Submitted, __state.End, drawSucceeded);
+                    if (__state.Submitted && failure is null && !endDrawSucceeded)
                     {
                         return new InvalidOperationException("Managed preview Draw ended without successful GPU submission.");
                     }
                 }
                 else
                 {
-                    __state.Standard.Complete(__exception is null && endDrawSucceeded, endDrawSucceeded);
+                    __state.Standard.Complete(drawSucceeded, endDrawSucceeded);
                 }
 
-                return __exception;
+                if (drawSucceeded)
+                {
+                    Volatile.Write(ref __state.Revision.Value, __state.DisplayRevision);
+                }
+
+                return failure;
             }
-            catch (Exception failure) { return __exception is null ? failure : new AggregateException(__exception, failure); }
+            catch (Exception completionFailure)
+            {
+                return failure is null ? completionFailure : new AggregateException(failure, completionFailure);
+            }
             finally { current = null; }
         }
 
@@ -352,14 +493,14 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
                 return;
             }
 
-            PreviewDisplayConnection.Direct?.RestoreClosing(__instance);
+            WindowsPreviewOwner.Pulse(__instance);
             if (IsPlaying.GetValue(__instance) is true)
             {
                 return;
             }
 
-            var directChanged = PreviewDisplayConnection.Direct is not null &&
-                owner.lastDraw.GetOrCreateValue(__instance).Value != Volatile.Read(ref owner.displayRevision);
+            var directChanged = owner.managed is not null &&
+                Volatile.Read(ref owner.lastDraw.GetOrCreateValue(__instance).Value) != Volatile.Read(ref owner.displayRevision);
             if (!directChanged && !display.NeedsRefresh(Source.GetValue(__instance)))
             {
                 return;
@@ -372,7 +513,15 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
 
         private static void StopPlayer(object __instance, bool __0)
         {
-            if (__0 && Volatile.Read(ref active)?.players.TryGetValue(__instance, out var display) == true)
+            if (__0)
+            {
+                Volatile.Read(ref active)?.ClosePlayer(__instance);
+            }
+        }
+
+        private void ClosePlayer(object player)
+        {
+            if (players.TryGetValue(player, out var display))
             {
                 display.Dispose();
             }
@@ -380,27 +529,29 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
 
         private static void SourceDisposing(object __instance, bool __0)
         {
-            if (!__0)
+            if (__0 && __instance is ITimelineSource source)
             {
-                return;
+                Volatile.Read(ref active)?.RetireSource(source);
             }
+        }
 
-            PreviewPlayerDrawHooks? owner;
+        private void RetireSource(ITimelineSource source)
+        {
             PlayerDisplay? display;
             lock (pluginGate)
             {
-                owner = active;
-                if (owner is null || !owner.sources.TryGetValue(__instance, out display))
+                if (!sources.TryGetValue(source, out display))
                 {
                     return;
                 }
             }
 
-            display.RetireSource(__instance);
+            try { display.RetireSource(source); }
+            finally { connections?.Retire(source); }
             lock (pluginGate)
             {
-                owner.sources.Remove(__instance);
-                owner.UnpatchDrawingIfDrained();
+                sources.Remove(source);
+                UnpatchDrawingIfDrained();
             }
         }
 
@@ -414,6 +565,9 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
 
             drawing.UnpatchAll(drawing.Id);
             retirement.UnpatchAll(retirement.Id);
+            registration?.Dispose();
+            registration = null;
+            connections?.Dispose();
             if (ReferenceEquals(active, this))
             {
                 Volatile.Write(ref active, null);
@@ -431,7 +585,7 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
 
                 closing = true;
             }
-            if (PreviewDisplayConnection.Direct is { } direct)
+            if (managed is { } direct)
             {
                 _ = CloseDirect(direct);
             }
@@ -441,12 +595,12 @@ namespace YMM4ColorManagementPlugin.Preview.Ymm4Connections.InternalHooks.Player
             }
         }
 
-        private async Task CloseDirect(DirectPreviewCallbacks direct)
+        private async Task CloseDirect(WindowsPreviewOwner direct)
         {
             try
             {
-                await direct.Close().ConfigureAwait(false);
-                PreviewDisplayConnection.ClearDirect();
+                direct.Revoke();
+                await direct.TerminalCompletion.ConfigureAwait(false);
                 ReleaseHooks();
             }
             catch (Exception error) { Trace.WriteLine("Preview target restoration failed: " + error); }

@@ -7,18 +7,20 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
     /// <summary>自分が起動した子プロセスを管理します。シェルは経由せず、標準入力は引き継がず、出力の保持量を制限します。</summary>
     internal sealed class FfmpegProcess : IDisposable
     {
-        private static readonly object RegistryGate = new();
+        private static readonly Lock RegistryGate = new();
         private static readonly HashSet<FfmpegProcess> ActiveProcesses = [];
         private static readonly bool processExitSubscribed;
         private static bool processExiting;
         private readonly DiagnosticsProcess process;
+        private readonly FfmpegVideoInput videoInput;
+        private readonly string? hardwareEncoder;
         private readonly StringBuilder tail = new();
         private readonly StringBuilder outputTail = new();
         private readonly Task stderr = Task.CompletedTask, stdout = Task.CompletedTask;
         private bool disposed;
         private readonly CancellationToken cancellation;
         private readonly CancellationTokenRegistration registration;
-        private readonly object lifetimeGate = new();
+        private readonly Lock lifetimeGate = new();
         private Exception? killFailure;
         internal const int TimeoutSeconds = 120;
         static FfmpegProcess()
@@ -36,9 +38,10 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
             process.Complete();
             return process.StandardOutput;
         }
-        internal FfmpegProcess(string executable, IEnumerable<string> arguments, CancellationToken cancellation = default, Action<string>? initializationProbe = null, Action<string>? stdoutLineObserver = null, Action<string>? stderrLineObserver = null, Action<Stream>? outputReader = null)
+        internal FfmpegProcess(string executable, IEnumerable<string> arguments, CancellationToken cancellation = default, Action<string>? initializationProbe = null, Action<string>? stdoutLineObserver = null, Action<string>? stderrLineObserver = null, Action<Stream>? outputReader = null, string? hardwareEncoder = null)
         {
             this.cancellation = cancellation;
+            this.hardwareEncoder = hardwareEncoder;
             cancellation.ThrowIfCancellationRequested();
             var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true, RedirectStandardOutput = true };
             foreach (var arg in arguments)
@@ -76,20 +79,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
                     }
                 }
                 initializationProbe?.Invoke("after-start");
-                stderr = stderrLineObserver is null ? Drain(process.StandardError, false) : DrainLines(process.StandardError, stderrLineObserver, 512, true);
-                stdout = outputReader is not null ? Task.Run(() =>
-                {
-                    using var source = process.StandardOutput.BaseStream;
-                    try
-                    {
-                        outputReader(source);
-                    }
-                    catch (OperationCanceledException error) when (cancellation.IsCancellationRequested && error.CancellationToken == cancellation && error.InnerException is null) { }
-                }) : stdoutLineObserver is null ? Drain(process.StandardOutput, true) : DrainLines(process.StandardOutput, stdoutLineObserver);
+                stderr = Drain(process.StandardError, isOutput: false, stderrLineObserver);
+                stdout = Drain(process.StandardOutput, isOutput: true, stdoutLineObserver, outputReader);
                 // 起動と Abort が競合した場合、所有者を公開する前に登録した中止処理が直ちに呼ばれる。
                 initializationProbe?.Invoke("before-registration");
                 registration = cancellation.Register(Kill);
                 cancellation.ThrowIfCancellationRequested();
+                videoInput = new(process.StandardInput.BaseStream, Kill, cancellation, TimeSpan.FromSeconds(TimeoutSeconds));
             }
             catch
             {
@@ -122,8 +118,25 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
                 throw;
             }
         }
-        private async Task Drain(StreamReader reader, bool isOutput)
+        private async Task Drain(StreamReader source, bool isOutput, Action<string>? lineObserver, Action<Stream>? outputReader = null)
         {
+            // Process から取得した読み取り口は、初期化の中断時も読み取りを終えた側で閉じる。
+            using var reader = source;
+            if (outputReader is not null)
+            {
+                try
+                {
+                    await Task.Run(() => outputReader(reader.BaseStream)).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException error) when (cancellation.IsCancellationRequested && error.CancellationToken == cancellation && error.InnerException is null) { }
+                return;
+            }
+            if (lineObserver is not null)
+            {
+                await DrainLines(reader, lineObserver, isOutput ? 64 : 512, retainTail: !isOutput).ConfigureAwait(false);
+                return;
+            }
+
             var buffer = new char[2048];
             int count;
             while ((count = await reader.ReadAsync(buffer).ConfigureAwait(false)) != 0)
@@ -159,7 +172,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
             using var owner = new FfmpegProcess(executable, arguments, cancellation, stderrLineObserver: observer);
             owner.Complete();
         }
-        private async Task DrainLines(StreamReader reader, Action<string> observer, int maximum = 64, bool retainTail = false)
+        private async Task DrainLines(StreamReader reader, Action<string> observer, int maximum, bool retainTail)
         {
             // 行が上限を超える場合は invalid-line を通知する。処理を止めずに読み取りを続け、
             // 子プロセスの出力が詰まらないようにする。監視側は例外を投げずに失敗を記録する。
@@ -210,22 +223,6 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
                 observer(overflow ? "invalid-line" : line.ToString());
             }
         }
-        private async Task Drain(StreamReader reader)
-        {
-            var buffer = new char[2048];
-            int count;
-            while ((count = await reader.ReadAsync(buffer).ConfigureAwait(false)) != 0)
-            {
-                lock (tail)
-                {
-                    tail.Append(buffer, 0, count);
-                    if (tail.Length > 32768)
-                    {
-                        tail.Remove(0, tail.Length - 32768);
-                    }
-                }
-            }
-        }
         internal string ErrorTail
         {
             get
@@ -261,26 +258,51 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
         {
             try
             {
-                cancellation.ThrowIfCancellationRequested();
-                process.StandardInput.BaseStream.WriteAsync(bytes, cancellation).AsTask().WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds), cancellation).GetAwaiter().GetResult();
+                videoInput.Write(bytes);
             }
-            catch (Exception ex) { Stop(); cancellation.ThrowIfCancellationRequested(); throw new IOException("FFmpeg input failed: " + ErrorTail, ex); }
+            catch (Exception error)
+            {
+                Stop();
+                cancellation.ThrowIfCancellationRequested();
+                throw new IOException(DescribeFailure("FFmpeg input failed: "), error);
+            }
         }
-        internal void Complete()
+
+        private string DescribeFailure(string prefix)
+        {
+            var details = ErrorTail;
+            if (hardwareEncoder is not null && (details.Contains("Error while opening encoder", StringComparison.Ordinal)
+                || details.Contains("Could not open encoder", StringComparison.Ordinal)))
+            {
+                return Localization.WriterResources.Get("HardwareEncoderOpenFailed", null, hardwareEncoder) + Environment.NewLine + prefix + details;
+            }
+
+            return prefix + details;
+        }
+
+        internal void Complete() => CompleteAsync().GetAwaiter().GetResult();
+
+        // 複数の能力照会で、子プロセスの終了待ちごとにワーカースレッドを占有しないようにする。
+        internal async Task CompleteAsync()
         {
             try
             {
-                process.StandardInput.Close();
-                process.WaitForExitAsync(cancellation).WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds), cancellation).GetAwaiter().GetResult();
-                Task.WhenAll(stderr, stdout).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                videoInput.Close();
+                await process.WaitForExitAsync(cancellation).WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds), cancellation).ConfigureAwait(false);
+                await Task.WhenAll(stderr, stdout).WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
                 if (process.ExitCode != 0)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    throw new IOException($"FFmpeg exited with {process.ExitCode}: {ErrorTail}");
+                    throw new IOException(DescribeFailure($"FFmpeg exited with {process.ExitCode}: "));
                 }
             }
-            catch { Stop(); throw; }
+            catch
+            {
+                Stop();
+                throw;
+            }
         }
+
         internal void Stop()
         {
             Kill();
@@ -306,7 +328,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
                     }
                 }
                 catch (InvalidOperationException) { }
-                catch (System.ComponentModel.Win32Exception ex) { killFailure = ex; } // キャンセル時のコールバックに失敗しても、所有者の後片付けを続ける。
+                catch (Exception error) when (error is System.ComponentModel.Win32Exception or AggregateException)
+                {
+                    // 取消・タイマーのコールバックでは記録に留め、所有者の Stop で終了を確認する。
+                    killFailure = error;
+                }
             }
         }
         public void Dispose()
@@ -322,6 +348,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Process
             {
                 Stop();
                 terminationConfirmed = true;
+                videoInput.Close();
                 Task.WhenAll(stderr, stdout).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             }
             finally

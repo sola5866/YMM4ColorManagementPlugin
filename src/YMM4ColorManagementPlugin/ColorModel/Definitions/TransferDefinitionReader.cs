@@ -6,16 +6,32 @@ namespace YMM4ColorManagementPlugin.ColorModel.Definitions
 {
     internal static class TransferDefinitionReader
     {
-        /// <summary>伝達関数の線形値の単位とパラメーターを検証し、復号・符号化の式は文字列として保持します。</summary>
+        /// <summary>組み込みの演算・係数と、公開 API が渡す曲線の節点を検証します。</summary>
         internal static TransferDefinition Read(ColorDefinitionDocument source, JsonElement root)
         {
-            DefinitionSchema.RootFields(root, "expressionLanguage", "mathSemanticsVersion", "linearUnit", "sceneUnitNits",
-                "decode", "encode", "parameters", "domain", "extensionPolicy", "requiredVectorOperation", "decodeSamples", "sampleUnitNits");
+            DefinitionSchema.RootFields(root, "function", "mathSemanticsVersion", "linearUnit", "sceneUnitNits",
+                "hasInverse", "fixedGamma", "parameters", "domain", "extensionPolicy", "requiredVectorOperation", "decodeSamples", "linearUnitNits");
             DefinitionSchema.Version(root, "mathSemanticsVersion");
-            if (DefinitionSchema.Text(root, "expressionLanguage") != "scalar-expression-v1")
+            var kind = DefinitionSchema.Text(root, "function") switch
             {
-                throw DefinitionSchema.Error("expression-language-unsupported");
-            }
+                "linear" => TransferFunctionKind.Linear,
+                "srgb" => TransferFunctionKind.Srgb,
+                "bt709" => TransferFunctionKind.Bt709,
+                "bt709-scene" => TransferFunctionKind.Bt709Scene,
+                "pq" => TransferFunctionKind.Pq,
+                "hlg" => TransferFunctionKind.Hlg,
+                "hlg-scene" => TransferFunctionKind.HlgScene,
+                "gamma" => TransferFunctionKind.Gamma,
+                "sampled" => TransferFunctionKind.Sampled,
+                "sony-s-log3" => TransferFunctionKind.SonySLog3,
+                "fujifilm-f-log2" => TransferFunctionKind.FujifilmFLog2,
+                "canon-log-3" => TransferFunctionKind.CanonLog3,
+                "nikon-n-log" => TransferFunctionKind.NikonNLog,
+                "apple-log" => TransferFunctionKind.AppleLog,
+                "panasonic-v-log" => TransferFunctionKind.PanasonicVLog,
+                _ => throw DefinitionSchema.Error("transfer-function-unsupported")
+            };
+            var hasInverse = DefinitionSchema.Boolean(root, "hasInverse");
 
             var unit = DefinitionSchema.Text(root, "linearUnit") switch
             {
@@ -79,16 +95,35 @@ namespace YMM4ColorManagementPlugin.ColorModel.Definitions
                 "reject" => ScalarExtensionPolicy.Reject,
                 _ => throw DefinitionSchema.Error("extension-policy-unsupported")
             };
-            var decode = DefinitionSchema.Text(root, "decode");
-            var encode = root.TryGetProperty("encode", out _) ? DefinitionSchema.Text(root, "encode") : null;
+            double? fixedGamma = root.TryGetProperty("fixedGamma", out _) ? DefinitionSchema.Number(root, "fixedGamma") : null;
+            if (kind == TransferFunctionKind.Gamma)
+            {
+                if (fixedGamma.HasValue ? fixedGamma <= 0 || values.Count != 0 :
+                    values.Count != 1 || !values.TryGetValue("gamma", out var parameter) || parameter.Minimum <= 0)
+                {
+                    throw DefinitionSchema.Error("gamma-parameter-invalid");
+                }
+            }
+            else if (fixedGamma.HasValue || values.Count != 0)
+            {
+                throw DefinitionSchema.Error("parameters-unexpected");
+            }
+
             var domain = DefinitionSchema.Domain(root);
             TransferFunction? sampled = null;
-            double? sampleUnit = root.TryGetProperty("sampleUnitNits", out _) ? DefinitionSchema.Number(root, "sampleUnitNits") : null;
-            if (root.TryGetProperty("decodeSamples", out var data))
+            double? linearUnit = root.TryGetProperty("linearUnitNits", out _) ? DefinitionSchema.Number(root, "linearUnitNits") : null;
+            if (linearUnit.HasValue && (unit != ColorLinearUnit.AbsoluteNits || linearUnit <= 0 ||
+                kind is TransferFunctionKind.Pq or TransferFunctionKind.Hlg))
             {
-                if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() < 2 || values.Count != 0 || requiredVector is not null ||
-                    decode != "x" || encode != "x" || extension != ScalarExtensionPolicy.ExpressionDefined ||
-                    unit == ColorLinearUnit.SceneRelative || (unit == ColorLinearUnit.AbsoluteNits) != sampleUnit.HasValue || sampleUnit is <= 0)
+                throw DefinitionSchema.Error("linear-unit-invalid");
+            }
+
+            if (kind == TransferFunctionKind.Sampled)
+            {
+                var data = DefinitionSchema.Required(root, "decodeSamples");
+                if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() < 2 || requiredVector is not null ||
+                    !hasInverse || extension != ScalarExtensionPolicy.ExpressionDefined ||
+                    unit == ColorLinearUnit.SceneRelative || (unit == ColorLinearUnit.AbsoluteNits) != linearUnit.HasValue)
                 {
                     throw DefinitionSchema.Error("sampled-transfer-invalid");
                 }
@@ -103,16 +138,17 @@ namespace YMM4ColorManagementPlugin.ColorModel.Definitions
                     throw DefinitionSchema.Error("sampled-transfer-domain-mismatch");
                 }
             }
-            else if (sampleUnit is not null)
+            else if (root.TryGetProperty("decodeSamples", out _))
             {
-                throw DefinitionSchema.Error("sampled-transfer-unit-unexpected");
+                throw DefinitionSchema.Error("sampled-transfer-unexpected");
             }
 
-            return new(source, unit, sceneUnit, decode, encode,
+            return new(source, unit, sceneUnit, kind, hasInverse,
                 new ReadOnlyDictionary<string, ColorExpressionParameter>(values), domain, extension, requiredVector)
             {
                 SampledTransfer = sampled,
-                SampleUnitNits = sampleUnit
+                LinearUnitNits = linearUnit,
+                FixedGamma = fixedGamma
             };
         }
     }

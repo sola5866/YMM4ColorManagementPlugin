@@ -38,7 +38,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
                 {
                     ObjectDisposedException.ThrowIf(returned || image is null, this);
                     var next = checked(references + 1);
-                    borrow = image is ITrustedOriginalImageLease ? new TrustedBorrow(this) : new Borrow(this);
+                    borrow = new Borrow(this);
                     references = next;
                 }
                 var result = new OriginalImageReadScope(borrow, binding, request.Cancellation, registry);
@@ -111,19 +111,14 @@ namespace YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition
             }
             Release();
         }
-        private class Borrow(OriginalImageAcquisition owner) : IOriginalImageLease
+        private sealed class Borrow(OriginalImageAcquisition owner) : IOriginalImageLease
         {
             private OriginalImageAcquisition? held = owner;
-            protected IOriginalImageLease Current => (Volatile.Read(ref held) ?? throw new ObjectDisposedException(nameof(Borrow))).Current;
+            private IOriginalImageLease Current => (Volatile.Read(ref held) ?? throw new ObjectDisposedException(nameof(Borrow))).Current;
             public OriginalImageDescription Description => Current.Description;
             public ReadOnlyMemory<ushort> Samples => Current.Samples;
             public ReadOnlyMemory<ushort> SeparateAlpha => Current.SeparateAlpha;
             public void Dispose() => Interlocked.Exchange(ref held, null)?.Release();
-        }
-        private sealed class TrustedBorrow(OriginalImageAcquisition owner) : Borrow(owner), ITrustedOriginalImageLease
-        {
-            public Func<string, (string Route, object? Execute, string? Reason)>? SelectRenderRoute
-                => ((ITrustedOriginalImageLease)Current).SelectRenderRoute;
         }
     }
 }

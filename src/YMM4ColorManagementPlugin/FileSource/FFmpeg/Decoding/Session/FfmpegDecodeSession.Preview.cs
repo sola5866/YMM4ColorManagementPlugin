@@ -3,6 +3,7 @@ using FFmpeg.AutoGen;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Contracts;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Diagnostics;
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Runtime;
 
 namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
 {
@@ -32,12 +33,34 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
                 (previewFollowing is { } next && previewTimeline.Covers(previous.Timing, next.Timing, target)
                     || previewAtEnd && previewTimeline.GetStart(previous.Timing) <= target))
             {
-                frame = MaterializeFrame(previous.Frame, previous.Timing, previous.Index,
-                    preferGpu, token, gpuEligible, requireGpuRoute);
+                frame = TakePrefetchedPreviewFrame(previous, preferGpu, token, gpuEligible)
+                    ?? MaterializeFrame(previous.Frame, previous.Timing, previous.Index,
+                        preferGpu, token, gpuEligible, requireGpuRoute);
                 return true;
             }
             frame = null;
             return false;
+        }
+
+        private DecodedFrameSelection? TakePrefetchedPreviewFrame(PreviewNativeFrame previous, bool preferGpu,
+            CancellationToken token, Func<DecodedStorageDescriptor, DecodedSourceColorEvidence, bool>? gpuEligible)
+        {
+            if (!preferGpu || deferredCopyRequest is not { } deferred || gpuEligible is null || sequentialCursorKey is null)
+            {
+                return null;
+            }
+
+            // 表示時刻に対応するフレームは判定済み。準備済みコピーは同じ PTS とインデックスのときだけ採用する。
+            using var entry = framePrefetch.TakeExact(previous.Timing, previous.Index, sequentialCursorKey);
+            if (entry is null || !gpuEligible(entry.Selection.Storage, entry.Selection.ColorEvidence))
+            {
+                return null;
+            }
+
+            token.ThrowIfCancellationRequested();
+            var result = entry.Transfer(deferred.RequestCancellation, deferred.CreationCancellation, deferred.DecoderShutdown);
+            Interlocked.Increment(ref framePrefetchAdoptions);
+            return result;
         }
 
         private DrainResult? ObservePreviewFrame(AVFrame* frame, DecodedFrameTiming timing, int index,
@@ -45,6 +68,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
         {
             if (previewPrevious is { } previous && timing.TimelineTicks < previous.Timing.TimelineTicks)
             {
+                framePrefetch.Dispose();
                 ClearPreviewFrames();
             }
 

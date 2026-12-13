@@ -132,7 +132,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
 
         internal OriginalImageAcquisition AdoptOriginal(IOriginalImageLease image, BindingStamp admitted)
             => new(image, originalSource.Descriptor.Identity, admitted);
-        internal OriginalImageAcquisition CaptureOriginal(string path)
+        internal OriginalImageAcquisition? CaptureOriginal(string path)
         {
             var snapshot = host.Registry.CaptureSnapshot();
             if (!ImageSourceBinding.TryAcquireOriginalCpu(host.Registry, snapshot, new(path, CancellationToken.None)
@@ -140,9 +140,14 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
                 CpuMemory = host.CpuMemory
             }, out var scope, out var reason, originalSource.Descriptor.Identity) || scope is null)
             {
+                if (reason == ImageSourceBinding.OriginalFailurePrefix + SelectedOriginalImageSource.Unsupported)
+                {
+                    return null;
+                }
+
                 if (reason.StartsWith(ImageSourceBinding.StandardWicRequiredPrefix, StringComparison.Ordinal))
                 {
-                    throw new OriginalImageRequiresStandardWicException(reason[ImageSourceBinding.StandardWicRequiredPrefix.Length..]);
+                    throw new OriginalImageRequiresStandardDecoderException(reason[ImageSourceBinding.StandardWicRequiredPrefix.Length..]);
                 }
 
                 throw new InvalidOperationException("native-original-image-acquisition-failed:" + reason);
@@ -368,11 +373,12 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
         }
         internal DirectXTransformOutputLease? Import(NativeStockLeafObservation? leaf, NativeTimelineRootScopeConnection.Scope root,
             out ManagedInputInterpretation interpretation, out EffectColorDescription? actual, out object? immutableStorageIdentity,
-            bool allowPreparedPlacement = false)
+            out ColorOutputInfo? publication, bool allowPreparedPlacement = false)
         {
             interpretation = ManagedInputInterpretation.Unavailable;
             actual = null;
             immutableStorageIdentity = null;
+            publication = null;
             if (leaf is null || leaf.IsTachie || leaf.Item is not ImageItem item)
             {
                 return null;
@@ -385,7 +391,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
                 return null;
             }
 
-            var kind = provenance?.GetInputKind(leaf.ImageProvider, leaf.Devices) ?? StockBitmapProvenance.InputKind.Unobserved;
+            var kind = provenance?.GetInputKind(leaf.ImageProvider, leaf.Devices, out publication) ?? StockBitmapProvenance.InputKind.Unobserved;
             if (kind == StockBitmapProvenance.InputKind.StandardCompleted)
             {
                 return null;
@@ -688,16 +694,7 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.FileInputs
             if (color.Kind == OriginalImageColorKind.EmbeddedIcc)
             {
                 YMM4ColorManagementPlugin.ColorModel.Icc.OriginalImageColorAdmission.RequireIcc(
-                    description, providerValidatedIcc: scope.Storage is ITrustedOriginalImageLease, budget);
-            }
-            else
-            {
-                var expected = new ColorEncoding(YMM4ColorManagementPlugin.ColorModel.Presets.SharedColorPresetCatalog.GetBuiltIn()
-                    .GetDocument("bt709-d65-srgb").Reference(DefinitionScope.Catalog), new());
-                if (!expected.Equals(color.SrgbEncoding))
-                {
-                    throw new NotSupportedException("original-image-srgb-description-invalid");
-                }
+                    description, budget);
             }
             scope.RequireCurrent();
         }

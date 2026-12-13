@@ -124,7 +124,7 @@ namespace YMM4ColorManagementPlugin.PluginApi
 
             if (transfer.Kind == TransferFunctionKind.Hlg)
             {
-                if (gamut != new RgbGamut(RgbPrimaries.Bt2020, WhitePoint.D65))
+                if (!transfer.UsesRgbGamutLuminance && gamut != new RgbGamut(RgbPrimaries.Bt2020, WhitePoint.D65))
                 {
                     throw new ArgumentException("HLG requires the BT.2020/D65 gamut.", nameof(gamut));
                 }

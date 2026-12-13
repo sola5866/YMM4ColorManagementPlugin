@@ -13,19 +13,19 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
     {
         StandardBlack, Transparent,
     }
-    internal enum ColorPrimaries
+    public enum ColorPrimaries
     {
         Unknown = 0, Bt709 = 1, Bt2020, DisplayProfile, Smpte170M, Bt470Bg, DefinitionBased
     }
-    internal enum ColorTransfer
+    public enum ColorTransfer
     {
         Unknown = 0, Linear = 1, Srgb, Bt709, Bt1886, Pq, Hlg, Smpte170M, DefinitionBased
     }
-    internal enum ColorMatrix
+    public enum ColorMatrix
     {
         Unknown = 0, IdentityRgb = 1, Bt709Ncl, Bt2020Ncl, Bt2020Cl, Bt601
     }
-    internal enum ColorRange
+    public enum ColorRange
     {
         Unknown = 0, Full = 1, Limited, FloatUnbounded
     }
@@ -33,9 +33,16 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
     {
         Opaque, Straight, Premultiplied
     }
-    public enum ImageTransport
+    internal enum FrameStorageKind
     {
         DeferredGraph = 1, MaterializedSurface
+    }
+    /// <summary>画像の色定義が判明しているか、仮定したかを示します。</summary>
+    public enum ColorOrigin
+    {
+        Known,
+        Assumed,
+        Unknown,
     }
     public enum DrawPrecision
     {

@@ -11,7 +11,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
 
         public ColorFrameInfo(FrameStamp frame, BindingStamp binding, ExecutionContextStamp context,
             ResourceStamp resource, FrameStage stage, RgbColorDescription color, PixelFormat pixelFormat,
-            DrawPrecision precision, ImageTransport transport, SurfaceFormat? surfaceFormat,
+            DrawPrecision precision, FrameStorageKind transport, SurfaceFormat? surfaceFormat,
             StorageDimensions storage, FrameBounds semanticBounds, FrameBounds drawingBounds,
             FrameBounds layoutBounds, FrameBounds rasterBounds)
             : this(true, (color ?? throw new ArgumentNullException(nameof(color))).Semantics, frame, binding, context, resource, stage, color.Pixels, pixelFormat,
@@ -45,7 +45,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
 
         internal ColorFrameInfo(FrameStamp frame, BindingStamp binding, ExecutionContextStamp context,
             ResourceStamp resource, FrameStage stage, PixelEncoding encoding, PixelFormat pixelFormat,
-            ImageTransport transport, DrawPrecision precision, SurfaceFormat? surfaceFormat,
+            FrameStorageKind transport, DrawPrecision precision, SurfaceFormat? surfaceFormat,
             bool isPremultiplied, bool automaticSrgbConversion, bool appliesColorContext,
             FrameBounds semanticBounds, FrameBounds drawingBounds, FrameBounds layoutBounds,
             FrameBounds rasterBounds, StorageDimensions storage, string provenance,
@@ -55,7 +55,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
 
         internal ColorFrameInfo(RgbColorSemantics rgbSemantics, FrameStamp frame, BindingStamp binding, ExecutionContextStamp context,
             ResourceStamp resource, FrameStage stage, PixelEncoding encoding, PixelFormat pixelFormat,
-            ImageTransport transport, DrawPrecision precision, SurfaceFormat? surfaceFormat,
+            FrameStorageKind transport, DrawPrecision precision, SurfaceFormat? surfaceFormat,
             bool isPremultiplied, bool automaticSrgbConversion, bool appliesColorContext,
             FrameBounds semanticBounds, FrameBounds drawingBounds, FrameBounds layoutBounds,
             FrameBounds rasterBounds, StorageDimensions storage, string provenance,
@@ -73,7 +73,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
 
         private ColorFrameInfo(bool rgbContract, RgbColorSemantics? rgbSemantics, FrameStamp frame, BindingStamp binding, ExecutionContextStamp context,
             ResourceStamp resource, FrameStage stage, PixelEncoding encoding, PixelFormat pixelFormat,
-            ImageTransport transport, DrawPrecision precision, SurfaceFormat? surfaceFormat,
+            FrameStorageKind transport, DrawPrecision precision, SurfaceFormat? surfaceFormat,
             bool isPremultiplied, bool automaticSrgbConversion, bool appliesColorContext,
             FrameBounds semanticBounds, FrameBounds drawingBounds, FrameBounds layoutBounds,
             FrameBounds rasterBounds, StorageDimensions storage, string provenance,
@@ -108,7 +108,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
 
             if (automaticSrgbConversion || appliesColorContext ||
                 isPremultiplied != (encoding.Alpha == AlphaMode.Premultiplied) ||
-                (transport == ImageTransport.DeferredGraph ? surfaceFormat is not null :
+                (transport == FrameStorageKind.DeferredGraph ? surfaceFormat is not null :
                     surfaceFormat is null || !Enum.IsDefined(surfaceFormat.Value) ||
                     surfaceFormat != (pixelFormat == PixelFormat.Bgra8Unorm ? YMM4ColorManagementPlugin.PluginApi.Frames.SurfaceFormat.B8G8R8A8Unorm :
                         pixelFormat == PixelFormat.Rgba32Float ? YMM4ColorManagementPlugin.PluginApi.Frames.SurfaceFormat.R32G32B32A32Float : YMM4ColorManagementPlugin.PluginApi.Frames.SurfaceFormat.R16G16B16A16Float)))
@@ -250,7 +250,7 @@ namespace YMM4ColorManagementPlugin.PluginApi.Frames
         {
             get;
         }
-        public ImageTransport Transport
+        public FrameStorageKind Transport
         {
             get;
         }

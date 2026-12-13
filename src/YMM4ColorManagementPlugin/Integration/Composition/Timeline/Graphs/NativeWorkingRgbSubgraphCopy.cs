@@ -8,7 +8,6 @@ using YMM4ColorManagementPlugin.Rendering.DirectX.ShaderGeneration;
 using Vortice.Direct2D1;
 using YMM4ColorManagementPlugin.ColorPipeline.Frames;
 using YMM4ColorManagementPlugin.ColorPipeline.Projects;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Completion;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Transforms;
 using YMM4ColorManagementPlugin.PluginApi;
@@ -90,7 +89,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.Graphs
         }
         internal static DirectXTransformOutputLease Execute(FrameStateOwner frames, FrameSourceHandle source, FrameExecutionToken token,
             DirectXFrameIdentityOwner identity, ID2D1DeviceContext context, DirectXTransformOutputLease borrowedGraph, ID2D1Image nativeGraph,
-            DirectXCompletionMarker? producer, DirectXColorEncodingFrameFactory slot, ProjectColorDefinitionSnapshot definitions,
+            DirectXColorEncodingFrameFactory slot, ProjectColorDefinitionSnapshot definitions,
             EffectExecutionStamp effect, Action requireCurrent, EffectColorDescription? readTarget = null,
             ColorEncodingPlanCache? plans = null, GpuEncodingProgramCache? programs = null, bool queueRoot = false)
         {
@@ -108,11 +107,9 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.Graphs
             try
             {
                 var canvas = header.Provenance == "host-completed-working-empty-root" ? header.SemanticBounds : (FrameBounds?)null;
-                input = producer is null
-                    ? DirectXDerivedFrameInput.AcquireForUpdateGraph(identity, context, borrowedGraph.Retain(), header, nativeGraph,
-                        YMM4ColorManagementPlugin.ColorPipeline.Composition.PipelineComposition.CreateFrameUseFactory(), frames.AcquireUpdateReadAuthority(source, token), requireCurrent, emptyCanonicalCanvas: canvas)
-                    : DirectXDerivedFrameInput.Acquire(identity, context, borrowedGraph.Retain(), header, nativeGraph,
-                        YMM4ColorManagementPlugin.ColorPipeline.Composition.PipelineComposition.CreateFrameUseFactory(), producer, requireCurrent, emptyCanonicalCanvas: canvas);
+                input = DirectXDerivedFrameInput.AcquireForUpdateGraph(identity, context, borrowedGraph.Retain(), header, nativeGraph,
+                    YMM4ColorManagementPlugin.ColorPipeline.Composition.PipelineComposition.CreateFrameUseFactory(),
+                    frames.AcquireUpdateReadAuthority(source, token), requireCurrent, emptyCanonicalCanvas: canvas);
                 copy = (DirectXTransformOutputLease)frames.RunInternalCapture(source, token, effect, input.Input, (authority, ownedInput) =>
                 {
                     requireCurrent();

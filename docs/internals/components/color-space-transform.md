@@ -11,23 +11,16 @@ CST は、エフェクト列の指定位置で入力 RGB を別の色表現へ�
 3. **出力色で符号化する**: ［タイムラインに合わせる］ならその更新のタイムラインカラースペース、手動指定なら選んだ出力色へ符号化し、乗算済みアルファの意味を保ったまま出力色を付与します。
 4. **次の段へ渡す**: カラーマネジメント接続時に 1 段目が PQ → sRGB へ変換すると、2 段目の自動入力は sRGB を受け取ります。タイムラインカラースペースが別であれば、エフェクト列の末尾で合成に必要な変換が行われます。
 
-## 本体とカラーマネジメントアダプターの分担
+## 公開 SDK との接続
 
-配布アセンブリは `YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.dll` で、エフェクト型と `Settings` の保存形式を引き継ぎます。同梱 CST アダプターも同じ DLL に埋め込まれており、Managed 配布ではプラグイン本体が取り出して使います（外部エフェクト向けの公開契約は[外部の映像エフェクトで画素と色を渡す](../../sdk/guides/video-effects.md)を参照）。
+`YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.dll` は、既存のエフェクト型と `Settings` の保存形式を維持します。CST、トーンマッピング、色域マッピングはいずれも[映像エフェクトの公開契約](../../sdk/guides/video-effects.md)を使います。設定変更時に前の計画を破棄し、描画中は同じ改訂の設定とトーンの受理結果を使います。
 
-- `Planning/`: 入力の継承・上書き、出力色、トーン／色域マッピング、LUT の計画を選択
-- `Settings/`・`Settings/Serialization/`: 編集値と保存用選択肢を管理
-- `PropertyEditors/`: 継承値と警告の表示を担当
-- **実行経路の分担**: カラーマネジメント接続時はアダプターが本体の計画を共通 GPU 処理で実行し、単体利用時は本体の標準 GPU 処理を実行する
-
-### ライフサイクルごとの動作
-
-| 時点 | 本体・アダプター・プラグイン本体の動作 |
+| 時点 | CST とホストの動作 |
 | --- | --- |
-| 生成 | YMM4 の `CreateVideoEffect` で本体が標準プロセッサを作る。管理配置ではプラグイン本体が `IColorManagedVideoEffectPlacementAdapter` を選んで標準プロセッサを渡す。管理経路は共通変換を必要とし、無効構成で高精度処理を要求すると開始時に `cst-fp32-shared-transform-unavailable` を返す。 |
-| 配置・設定変更 | CST は配置通知に対応しているため `NotifyPlacement` で配置とプロジェクト情報を受け取る（非対応アダプターには `NotifyProjectColorContext` を呼ぶ）。配置・タイムラインカラースペース・白を編集欄表示に使い、変換にはその更新で実際に届いた入力色を使う。 |
-| フレームを受け取る更新 | `BeginUpdate` で条件と入力フレーム取得手段を受け取り、標準 `Update` 内で入力取得と変換を実行。更新後に本体が `TakeOutput` で色定義付き出力を受け取る。 |
-| 描画グラフへの直接組込み | 入力色を継承し、トーン／色域マッピング等が不要でグラフ化できる場合は、`PrepareGraphConversion` で計画を受け `BeginGraphConversion` の範囲で標準更新と `Output` 取得を行う。点演算を `DescribePointMapping` で宣言できる場合は連続する画素変換を統合できる。 |
+| 生成 | YMM4 の `CreateVideoEffect` で [IColorVideoEffectProcessor の実装](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Processing/ColorSpaceTransformVideoEffectProcessor.cs)を返す。ホストがない場合は標準の処理を有効にする。 |
+| 配置・設定変更 | `OnPlacementChanged` で配置先と既知の入力色を受け取り、設定画面に反映する。配置解除時は観測値を消す。 |
+| 更新 | `ColorContext` の入力と配置先に合わせて [CstGraphPlan](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Planning/CstGraphPlan.cs) を作り、共通変換ノードを更新する。同じ更新の `Output` と `OutputColor` を発行する。共通変換が無効な場合は `cst-fp32-shared-transform-unavailable` で停止する。 |
+| プレビュー完了 | 成功した更新の入力色と素材の情報を設定画面に反映する。複数配置の入力が異なるときは「混在」を表示する。 |
 | 単体使用 | 入出力とも BT.709 原色・D65・sRGB・基準白 100 nit で処理する。［入力を継承］と［タイムラインに合わせる］はオン固定でロックされ、トーン／色域マッピングのみ調整可能（保存済みの手動指定はカラーマネジメント構成で開き直すと再利用可能）。 |
 
 ### 主なトーンマッピングとシーン設定の参照例
@@ -44,5 +37,5 @@ CST は、エフェクト列の指定位置で入力 RGB を別の色表現へ�
 - **関連ソース**:
   - [CstManagedPlan.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Planning/CstManagedPlan.cs)（本体の変換計画）
   - [ColorSpaceTransformStandardProcessor.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Processing/ColorSpaceTransformStandardProcessor.cs)（本体の標準処理）
-  - [ColorSpaceTransformFeature.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/ColorManagement/Adapter/ColorSpaceTransformFeature.cs)（カラーマネジメントプロセッサの生成）
-  - [ColorSpaceTransformVideoEffectProcessor.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/ColorManagement/Adapter/Processing/ColorSpaceTransformVideoEffectProcessor.cs)（各更新の処理）
+  - [CstProcessorConnection.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Connection/CstProcessorConnection.cs)（カラーマネジメントプロセッサの生成）
+  - [ColorSpaceTransformVideoEffectProcessor.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Processing/ColorSpaceTransformVideoEffectProcessor.cs)（各更新の処理）

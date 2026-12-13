@@ -140,6 +140,9 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Export.Execution
         {
             if (!attached || attaching || closed || terminal || failures.Count != 0)
             {
+                // 同じフレームの音声が先に取消を受けて入力を閉じた場合も、
+                // 映像側から同じ操作トークンを返して WaitAll の結果を保つ。
+                inputCancellation.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("Writer input is unavailable.");
             }
         }
@@ -150,7 +153,7 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Export.Execution
             if (frame.FrameIndex < 0 || frame.Sequence < 0 || !h.Frame.IsValid || h.Frame.Domain != ExecutionDomain.Export || h.Frame.UpdateSequence <= 0 ||
                 !expectedRootSource.IsValid || expectedRootSource.HostGeneration != Context.ProjectColor.Project.HostGeneration || h.Frame.Root != expectedRootSource || h.Frame.Root.HostGeneration != Context.ProjectColor.Project.HostGeneration || h.Binding.HostGeneration != Context.ProjectColor.Project.HostGeneration ||
                 h.Stage != stage || h.PixelFormat != PixelFormat.Rgba32Float || h.Precision != DrawPrecision.Float32 ||
-                h.Transport != ImageTransport.MaterializedSurface || h.SurfaceFormat != SurfaceFormat.R32G32B32A32Float ||
+                h.Transport != FrameStorageKind.MaterializedSurface || h.SurfaceFormat != SurfaceFormat.R32G32B32A32Float ||
                 h.Storage.Width != Context.Width || h.Storage.Height != Context.Height || !h.IsPremultiplied ||
                 !RgbFrameDescriptionResolver.HasSameFrozenColor(h.Color, input))
             {

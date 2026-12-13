@@ -24,4 +24,4 @@
   - [カラースペース変換エフェクト（CST）](../components/color-space-transform.md)
 - **関連ソース**:
   - [ColorEncodingCompiler.cs](../../../src/YMM4ColorManagementPlugin/ColorModel/Compilation/ColorEncodingCompiler.cs)（色定義のコンパイル入口）
-  - [ColorEncodingGpuProgramBuilder.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/ShaderGeneration/ColorEncodingGpuProgramBuilder.cs)（GPU プログラム生成）
+  - [ColorEncodingGpuProgramBuilder.cs](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/ColorEncodingGpuProgramBuilder.cs)（GPU プログラム生成）

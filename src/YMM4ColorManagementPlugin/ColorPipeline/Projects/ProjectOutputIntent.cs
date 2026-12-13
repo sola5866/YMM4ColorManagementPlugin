@@ -32,7 +32,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
         }
 
         internal ProjectRgbSelection? OutputColor { get; set; }
-        internal string? SettingsReadError { get; set; }
         public double SdrReferenceWhiteNits { get; set; } = 100;
         public double HdrTargetPeakNits { get; set; } = 1000;
         public long Generation { get; set; } = 1;
@@ -83,7 +82,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
                     },
                     OutputProfile = Output.OutputProfile,
                     OutputColor = Output.OutputColor?.Copy(),
-                    SettingsReadError = Output.SettingsReadError,
                     SdrReferenceWhiteNits = Timeline.SdrPlacementWhiteNits,
                     HdrTargetPeakNits = Timeline.ToneMappingPeakNits,
                     Generation = Output.Generation
@@ -112,7 +110,6 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects
                 result.DefaultOutputProfile = Output.OutputProfile;
             }
 
-            result.SettingsReadError = Output.SettingsReadError;
             result.Background = Output.Background with
             {
             };

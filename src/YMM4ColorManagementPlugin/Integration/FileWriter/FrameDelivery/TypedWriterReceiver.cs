@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using YMM4ColorManagementPlugin.ColorModel.Compilation;
 using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.Bindings;
+using YMM4ColorManagementPlugin.PluginApi.Color;
 using YMM4ColorManagementPlugin.PluginApi.FileWriter;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX;
@@ -12,40 +13,35 @@ using YukkuriMovieMaker.Commons;
 namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
 {
     // パイプラインが固定した色・順序・所有権を、標準ファクトリーの Writer に渡す。
-    internal sealed class TypedWriterReceiver(IColorVideoFileWriter writer, TimelineRgbSpace route) : IColorManagedVideoFileWriter
+    internal sealed class TypedWriterReceiver(IColorVideoFileWriter writer, TimelineRgbSpace route, int fps) : IColorManagedVideoFileWriter
     {
         private static readonly ConditionalWeakTable<IColorVideoFileWriter, TypedWriterReceiver> receivers = new();
-        private IColorManagementHost? host;
         private IGraphicsDevicesAndContext? graphics;
         private ColorSpace? input;
+        private RgbWriterFrameValidation? validation;
 
-        internal static TypedWriterReceiver For(IColorVideoFileWriter writer, TimelineRgbSpace route)
+        internal static TypedWriterReceiver For(IColorVideoFileWriter writer, TimelineRgbSpace route, int fps)
         {
-            return receivers.GetValue(writer, native => new(native, route));
+            return receivers.GetValue(writer, native => new(native, route, fps));
         }
 
         public Task Completion => writer.Completion;
 
         public void Attach(VideoFileWriterColorContext context, CancellationToken cancellationToken)
         {
-            ColorManagement.TryGetHost().TryGet(out host);
             var spaces = context.ProjectColor;
-            var output = spaces.OutputRgbColor is { } resolved ? PublicRgbDescription.TryDescribe(resolved) : null;
-            if (output is null)
-            {
-                throw new NotSupportedException("Project output cannot be represented by the public RGB contract.");
-            }
-
-            input = route == TimelineRgbSpace.ProjectOutput ? output : PublicRgbDescription.TryDescribe(spaces.WorkingColor)
+            var intent = DescribeOutput(spaces);
+            input = route == TimelineRgbSpace.ProjectOutput ? intent.Space : PublicRgbDescription.TryDescribe(spaces.WorkingColor)
                 ?? throw new NotSupportedException("Timeline color cannot be represented by the public RGB contract.");
-            var intent = new ProjectOutputIntent(output, ColorMapping.None, spaces.OutputColor.ReferenceWhiteNits,
-                spaces.OutputColor.PeakLuminanceNits);
-            if (writer is IWriterHostServices services)
-            {
-                services.UseHostServices(context);
-            }
-
+            validation = new(fps);
             writer.PrepareColor(new(route, input, intent, spaces.TimelineHdrTargetPeakNits), cancellationToken);
+        }
+
+        internal static ProjectOutputIntent DescribeOutput(ProjectColorContext spaces)
+        {
+            var output = spaces.OutputRgbColor is { } resolved ? PublicRgbDescription.TryDescribe(resolved) : null;
+            return new(output ?? throw new NotSupportedException("Project output cannot be represented by the public RGB contract."),
+                ColorMapping.None, spaces.OutputColor.ReferenceWhiteNits, spaces.OutputColor.PeakLuminanceNits);
         }
 
         internal void WithGraphics(IGraphicsDevicesAndContext devices, Action callback)
@@ -71,16 +67,18 @@ namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
                     throw new InvalidDataException("Writer issued frame differs from the current callback.");
                 }
 
+                validation!.Validate(issued, frame.FrameIndex);
                 bitmap.GetDpi(out var dpiX, out var dpiY);
-                var description = new PixelImageDescription(PixelFormat.Rgba32Float, AlphaMode.Premultiplied,
-                    issued.DrawingBounds, ImageTransport.MaterializedSurface, DrawPrecision.Float32,
-                    PixelFormat.Rgba32Float, dpiX, dpiY);
+                var description = new ColorSurfaceDescription(PixelFormat.Rgba32Float, AlphaMode.Premultiplied,
+                    issued.Storage.Width, issued.Storage.Height, new(dpiX, dpiY), issued.DrawingBounds);
                 var update = new ColorUpdateId((ulong)issued.Frame.Source.LocalId, (ulong)issued.Frame.UpdateSequence);
+                var info = new ColorGraphInfo(new(new RgbFrameColor(input!), ColorOrigin.Known, description.Alpha,
+                    DrawPrecision.Float32, description.Dpi), update);
                 try
                 {
-                    using var scope = new WriterBitmapBorrow(host, graphics!, bitmap, description, input!, update,
-                        issued, frame.FrameIndex, frame.Sequence, abandon);
+                    using var scope = new WriterBitmapBorrow(graphics!, bitmap, description, info);
                     writer.WriteColorManagedVideo(new(scope));
+                    validation.Commit(issued, frame.FrameIndex);
                 }
                 catch (Exception failure)
                 {

@@ -5,7 +5,6 @@
     <Nullable>enable</Nullable>
     <AssemblyName>YMM4ColorManagementPlugin.ColorPipeline</AssemblyName>
     <RootNamespace>YMM4ColorManagementPlugin.ColorPipeline</RootNamespace>
-    <UseColorManagementPluginApi>true</UseColorManagementPluginApi>
   </PropertyGroup>
   <ItemGroup>
     <!-- フレームの調停には SDK の契約と ColorModel の色定義を使う。 -->

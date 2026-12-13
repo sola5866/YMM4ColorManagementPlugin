@@ -313,11 +313,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
 
             var itemSources = CloseItemRegistrations(registration.Source.Root);
             frames.CloseSource(registration.Source);
-            if (RequiresGraphRetirement?.Invoke(native) == true)
-            {
-                registration.Source.Closure.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                RootFrameRetired?.Invoke(native);
-            }
+            RetirePublishedRootGraph(native, registration.Source);
             foreach (var itemSource in itemSources)
             {
                 frames.CloseSource(itemSource);
@@ -340,12 +336,18 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
                 suspendedRoots.Add(native, registration);
             }
             frames.CloseSource(registration.Source);
+            RetirePublishedRootGraph(native, registration.Source);
+        }
+
+        private void RetirePublishedRootGraph(object native, FrameSourceHandle source)
+        {
             if (RequiresGraphRetirement?.Invoke(native) == true)
             {
-                registration.Source.Closure.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                source.Closure.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
                 RootFrameRetired?.Invoke(native);
             }
         }
+
         private FrameSourceHandle[] Sweep()
         {
             var dead = new List<FrameSourceHandle>();

@@ -112,7 +112,7 @@
   <data name="ProjectOutputUnavailable" xml:space="preserve"><value>Project color settings are unavailable.</value></data>
   <data name="ProjectOutputSceneRemoved" xml:space="preserve"><value>A scene with unapplied edits was deleted. Select Discard changes to continue.</value></data>
   <data name="ProjectOutputChanged" xml:space="preserve"><value>Settings have changed. Discard changes to reload.</value></data>
-<data name="WriterFinalizing" xml:space="preserve"><value>Finalizing file</value></data><data name="WriterCancelled" xml:space="preserve"><value>Output canceled</value></data><data name="WriterFailed" xml:space="preserve"><value>Output failed</value></data>
+
   <data name="ProjectTimelineColorSpaceLabel" xml:space="preserve"><value>Timeline color space</value></data>
   <data name="ProjectTimelineReferenceKindLabel" xml:space="preserve"><value>Timeline reference</value></data>
   <data name="ProjectTimelineDisplayReference" xml:space="preserve"><value>Display referred</value></data>

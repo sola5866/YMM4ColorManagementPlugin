@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- DirectX 自体のビルド前に、実行時と同じ式の出力処理を使う。 -->
+    <ProjectReference Include="../../../../src/YMM4ColorManagementPlugin/PluginApi/YMM4ColorManagementPlugin.PluginApi.csproj" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/GraphTransferSelectors.cs" Link="GraphTransferSelectors.cs" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/FixedComputeSources.cs" Link="FixedComputeSources.cs" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/BoundedOutputShaderBody.cs" Link="BoundedOutputShaderBody.cs" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/GamutMappingShaderSource.cs" Link="GamutMappingShaderSource.cs" />
+    <Compile Include="../ShaderBytecodeOutput.cs" Link="ShaderBytecodeOutput.cs" />
+    <EmbeddedResource Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/Shaders/ColorTransform/*.hlsl*"
+                      LogicalName="ColorTransform.%(Filename)%(Extension)" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/Rendering/DirectX.Runtime/ShaderGeneration/AnalyticTransformShaderSource.cs" Link="AnalyticTransformShaderSource.cs" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/OutputProcessing/Gpu/D3D11/Resize/GpuResizeShaderSource.cs" Link="GpuResizeShaderSource.cs" />
+    <!-- PackGeneral と TieQuant が同じ量子化関数をコンパイルする。 -->
+    <Compile Update="TieQuantShader.cs" DependentUpon="GpuPackingShaderSource.cs" />
+    <Compile Include="../../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/OutputProcessing/Gpu/D3D11/Packing/GpuPackingShaderSource.cs" Link="GpuPackingShaderSource.cs" />
+    <Reference Include="Vortice.DirectX"><HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Vortice.D3DCompiler"><HintPath>$(YMM4DirPath)Vortice.D3DCompiler.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="SharpGen.Runtime"><HintPath>$(YMM4DirPath)SharpGen.Runtime.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="SharpGen.Runtime.COM"><HintPath>$(YMM4DirPath)SharpGen.Runtime.COM.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>

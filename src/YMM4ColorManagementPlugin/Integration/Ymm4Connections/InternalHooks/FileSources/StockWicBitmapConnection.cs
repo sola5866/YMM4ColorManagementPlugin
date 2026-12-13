@@ -5,15 +5,17 @@ using YMM4ColorManagementPlugin.PluginApi.FileSource;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using HarmonyLib;
 using Vortice.Direct2D1;
+using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition;
 using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Plugin;
 using YukkuriMovieMaker.Plugin.FileSource;
 using YMM4ColorManagementPlugin.Integration.Sources;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 
 namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.FileSources
 {
@@ -25,7 +27,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         private static StockWicBitmapConnection? active; private static long nextBinding;
         private readonly object gate = new(); private readonly Harmony harmony = new("YMM4ColorManagementPlugin.Integration.StockWic");
         private readonly StockBitmapProvenance provenance;
-        private readonly Func<string, YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition.OriginalImageAcquisition>? acquireOriginal;
+        private readonly ConditionalWeakTable<IImageFileSourcePlugin, object> providerGates = new();
+        private readonly Func<string, YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition.OriginalImageAcquisition?>? acquireOriginal;
         private readonly Func<IImageFileSourcePlugin, IGraphicsDevicesAndContext, string, ID2D1Bitmap?>? createPublicOriginal;
         private readonly AsyncLocal<Invocation?> mainInvocation = new();
         private readonly Func<bool> admissionOpen;
@@ -78,7 +81,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             ?? throw new NotSupportedException("Stock bitmap resource getter unavailable.");
         internal Task CpuClosure => completion.Task;
         internal StockWicBitmapConnection(StockBitmapProvenance provenance,
-            Func<string, OriginalImageAcquisition>? acquireOriginal = null, Func<bool>? admissionOpen = null,
+            Func<string, OriginalImageAcquisition?>? acquireOriginal = null, Func<bool>? admissionOpen = null,
             Func<IGraphicsDevicesAndContext, Func<bool>>? captureReceiver = null,
             Func<IImageFileSourcePlugin, IGraphicsDevicesAndContext, string, ID2D1Bitmap?>? createPublicOriginal = null)
         {
@@ -281,14 +284,25 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                     if (bitmap is null)
                     {
                         state.Owner.CaptureStockOriginal(state, provider, path);
-                        bitmap = provider.CreateBitmap(devices, path);
+                        if (provider is IColorImageOutput output)
+                        {
+                            // 並行読込みで別の画像の色情報を拾わないよう、標準生成と報告を一組にする。
+                            lock (state.Owner.providerGates.GetValue(provider, static _ => new object()))
+                            {
+                                bitmap = provider.CreateBitmap(devices, path);
+                                state.OutputColor = output.OutputColor;
+                            }
+                        }
+                        else
+                        {
+                            bitmap = provider.CreateBitmap(devices, path);
+                        }
                     }
                 }
-                catch (OriginalImageRequiresStandardWicException error) when (SelectedOriginalImageSource.IsBundledWic(provider))
+                catch (OriginalImageRequiresStandardDecoderException error) when (provider is IOriginalImageFileSource)
                 {
-                    // 原画アダプターを通さず、ここで得た標準ビットマップを同じ生成の結果にする。
+                    // 原画を取り直さず、ここで得た標準ビットマップを同じ生成の結果にする。
                     state.StandardWicReason = error.Message;
-                    state.RgbSource = null;
                     var stock = PluginLoader.ImageFileSourcePlugins.FirstOrDefault(candidate => candidate.GetType() == state.Owner.wicType);
                     bitmap = stock?.CreateBitmap(devices, path);
                 }
@@ -307,7 +321,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         {
             internal readonly StockWicBitmapConnection Owner = owner; internal bool Closed, OriginalRequested;
             internal IImageFileSourcePlugin? MainProvider; internal IGraphicsDevicesAndContext? Graphics; internal string? Path;
-            internal IColorManagedImageFileRgbSource? RgbSource;
+            internal ColorOutputInfo? OutputColor;
             internal ID2D1Bitmap? MainBitmap; internal bool Connected; internal readonly int Thread = Environment.CurrentManagedThreadId;
             internal System.IO.FileStream? File;
             internal YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition.OriginalImageAcquisition? Original;
@@ -336,7 +350,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                 {
                     Path = path,
                     MainProvider = provider,
-                    RgbSource = provider as IColorManagedImageFileRgbSource,
                     ReceiverCurrent = owner.captureReceiver(devices),
                 };
                 owner.calls++;
@@ -360,8 +373,9 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
 
                     invocation.File = new(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read);
                     invocation.Original = acquireOriginal(path);
+                    invocation.OriginalRequested = invocation.Original is not null;
                 }
-                catch (OriginalImageRequiresStandardWicException error)
+                catch (OriginalImageRequiresStandardDecoderException error)
                 {
                     invocation.OriginalRequested = false;
                     invocation.StandardWicReason = error.Message;
@@ -392,7 +406,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                     owner.BeforeObserveForTests?.Invoke(__result);
                     owner.provenance.Observe(__result, __0, __state.OriginalRequested
                         ? StockBitmapProvenance.InputKind.OriginalRequired : StockBitmapProvenance.InputKind.StandardCompleted,
-                        __state.Path, __state.RgbSource, __state.StandardWicReason);
+                        __state.Path, __state.StandardWicReason, __state.OutputColor);
                     if (__state.OriginalRequested)
                     {
                         try

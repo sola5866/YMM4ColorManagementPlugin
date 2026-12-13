@@ -9,7 +9,7 @@ Release の Managed 配置に含まれる DLL、README、ライセンス文書�
 既存の .ymme を開いて、収録ファイルと埋め込み DLL を検査する。
 
 .PARAMETER RequireCurrentLayout
-    再検査時に、現行の配布 DLL と文書の一覧との一致を求める。
+    既存のコマンドとの互換用。省略時も現行の配布 DLL と文書の一覧との一致を検査する。
 
 .PARAMETER PrivateValuesFile
     配布物に含めない文字列を1行に1件記した、配布ツリー外の UTF-8 ファイル。診断には一致した値を出力しない。
@@ -27,6 +27,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Reflection.Metadata
 Add-Type -AssemblyName System.IO.Compression.ZipFile
+. (Join-Path $PSScriptRoot 'Assert-PluginAssembly.ps1')
 
 $packageDocuments = [ordered]@{
     'README.md' = 'assets/README.md'
@@ -34,7 +35,7 @@ $packageDocuments = [ordered]@{
     'THIRD-PARTY-NOTICES.txt' = 'THIRD-PARTY-NOTICES.txt'
 }
 $componentLayout = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'PluginComponents.psd1')
-$componentNames = @($componentLayout.Standalone + $componentLayout.ManagedOnly | ForEach-Object {
+$componentNames = @($componentLayout.Sdk + $componentLayout.Core + $componentLayout.Participants | ForEach-Object {
     'YMM4ColorManagementPlugin.' + $_.Replace('/', '.') + '.dll'
 })
 $releaseNames = $componentNames + @($packageDocuments.Keys)
@@ -135,10 +136,11 @@ function Assert-NoCommitId(
     }
 }
 
-function Test-AssemblyContents([byte[]] $Bytes, [string] $Name, [System.Collections.IDictionary] $Counts) {
+function Test-AssemblyContents([byte[]] $Bytes, [string] $Name, [System.Collections.IDictionary] $Counts, [string] $ParentIdentity, [version] $ParentVersion) {
     # NuGet の Harmony は、確認済みのバイナリに限り既知のパスと上流バージョンを許容する。
-    $isHarmony = $Name -ceq '0Harmony.dll' -or $Name.EndsWith(' -> EmbeddedDependencies.0Harmony.dll', [StringComparison]::Ordinal)
+    $isHarmony = $Name.EndsWith(' -> EmbeddedDependencies.0Harmony.dll', [StringComparison]::Ordinal)
     $isKnownHarmony = $isHarmony -and (Get-ByteHash $Bytes) -ceq $harmonySha256
+    if ($isHarmony -and !$isKnownHarmony) { throw "Unexpected Harmony binary in $Name." }
     $knownVersion = if ($isKnownHarmony) { $harmonyInformationalVersion }
     $knownPaths = if ($isKnownHarmony) {
         $Counts.KnownDependencyDlls++
@@ -169,14 +171,25 @@ function Test-AssemblyContents([byte[]] $Bytes, [string] $Name, [System.Collecti
                 }
             }
 
-            $metadata = if ($reader.HasMetadata) {
-                [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
+            if (!$reader.HasMetadata) { throw "Missing assembly metadata for $Name." }
+            $metadata = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($reader)
+            Assert-NoCommitId $metadata $Name $knownVersion
+            $assembly = $metadata.GetAssemblyDefinition()
+            $identity = $metadata.GetString($assembly.Name)
+            if (!$ParentIdentity) {
+                Assert-PluginAssembly $metadata ([IO.Path]::GetFileNameWithoutExtension($Name)) $componentLayout
+            } elseif (!$isKnownHarmony) {
+                # 日本語リソース名を付けた別の実行コードの混入も拒否する。
+                if ($identity -cne "$ParentIdentity.resources" -or $assembly.Version -ne $ParentVersion -or
+                    $metadata.GetString($assembly.Culture) -cne 'ja-JP' -or
+                    $metadata.MethodDefinitions.Count -ne 0 -or $metadata.ManifestResources.Count -eq 0) {
+                    throw "Unexpected satellite assembly in $Name."
+                }
             }
-            if ($null -ne $metadata) { Assert-NoCommitId $metadata $Name $knownVersion }
 
             # 管理リソースを展開せずに読み、DLL の中に格納された PE も同じ条件で検査する。
             $address = $reader.PEHeaders.CorHeader.ResourcesDirectory.RelativeVirtualAddress
-            if ($null -ne $metadata -and $address -ne 0) {
+            if ($address -ne 0) {
                 $section = $reader.GetSectionData($address)
                 $resourceFileOffset = 0
                 if (!$reader.PEHeaders.TryGetDirectoryOffset($reader.PEHeaders.CorHeader.ResourcesDirectory, [ref]$resourceFileOffset)) {
@@ -191,11 +204,17 @@ function Test-AssemblyContents([byte[]] $Bytes, [string] $Name, [System.Collecti
                     if ($length -lt 0 -or $length -gt $blob.RemainingBytes) {
                         throw "Invalid managed resource length in $Name."
                     }
-                    if ($length -lt 2 -or $blob.ReadUInt16() -ne 0x5A4D) { continue }
-                    $blob.Offset = $blob.Offset - 2
                     $resourceName = $metadata.GetString($resource.Name)
+                    if ($length -lt 2 -or $blob.ReadUInt16() -ne 0x5A4D) {
+                        if ($resourceName -like '*.dll') { throw "Invalid embedded DLL in $Name -> $resourceName." }
+                        continue
+                    }
+                    if ($ParentIdentity -or $resourceName -cnotin 'EmbeddedDependencies.0Harmony.dll', 'EmbeddedDependencies.ja-JP.resources.dll') {
+                        throw "Unexpected embedded PE in $Name -> $resourceName."
+                    }
+                    $blob.Offset = $blob.Offset - 2
                     $Counts.EmbeddedDlls++
-                    Test-AssemblyContents ($blob.ReadBytes($length)) "$Name -> $resourceName" $Counts
+                    Test-AssemblyContents ($blob.ReadBytes($length)) "$Name -> $resourceName" $Counts $identity $assembly.Version
                     # 内部 DLL の検査後、その領域を除いて親 DLL の絶対パスを調べる。
                     [Array]::Clear($Bytes, $resourceFileOffset + $offset + 4, $length)
                 }
@@ -208,14 +227,12 @@ function Test-AssemblyContents([byte[]] $Bytes, [string] $Name, [System.Collecti
 function Test-PluginArchive([string] $Path, [System.Collections.IDictionary] $ExpectedHashes) {
     $counts = [ordered]@{ Files = 0; Dlls = 0; EmbeddedDlls = 0; KnownDependencyDlls = 0 }
     $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $documentCount = 0
     $zip = [IO.Compression.ZipFile]::OpenRead($Path)
     try {
         foreach ($entry in $zip.Entries) {
             $name = $entry.FullName
             $isDocument = $name -cin $packageDocuments.Keys
-            if ((!$isDocument -and $name -notmatch '^(?:[A-Z0-9-]+/)?[A-Z0-9_.-]+\.(dll|artifact-manifest\.json)$') -or
-                !$names.Add($name) -or ($RequireCurrentLayout -and $name -cnotin $releaseNames)) {
+            if ($name -cnotin $releaseNames -or !$names.Add($name)) {
                 throw 'Unexpected or duplicate entry name in the .ymme.'
             }
             $stream = $entry.Open()
@@ -241,20 +258,13 @@ function Test-PluginArchive([string] $Path, [System.Collections.IDictionary] $Ex
             }
             if ($isDocument) {
                 if ($bytes.Length -eq 0) { throw "The package document is empty: $name." }
-                $documentCount++
             }
         }
-        if ($counts.Dlls -eq 0 -or ($null -ne $ExpectedHashes -and $counts.Files -ne $ExpectedHashes.Count)) {
-            throw 'The .ymme is missing expected files.'
+        foreach ($requiredName in $releaseNames) {
+            if (!$names.Contains($requiredName)) { throw "Missing required .ymme entry: $requiredName." }
         }
-        # 文書のない旧版は従来の規則で再検査し、新規生成と文書付きの配布物は3件すべてを確認する。
-        if ($RequireCurrentLayout -or $null -ne $ExpectedHashes -or $documentCount -gt 0) {
-            if ($counts.Files -ne $releaseNames.Count -or @($names | Where-Object { $_ -cnotin $releaseNames }).Count -ne 0) {
-                throw 'The .ymme must contain the expected component DLLs and all package documents.'
-            }
-            if ($counts.KnownDependencyDlls -ne 2 -or $names.Contains('0Harmony.dll')) {
-                throw 'The packaged Harmony DLLs must match THIRD-PARTY-NOTICES.txt.'
-            }
+        if ($counts.KnownDependencyDlls -ne 2 -or $counts.EmbeddedDlls -ne 8) {
+            throw 'Expected six Japanese satellite assemblies and two known Harmony DLLs.'
         }
     } finally { $zip.Dispose() }
     [pscustomobject] $counts

@@ -29,13 +29,14 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects.Serialization
             }
 
             var document = JsonSerializer.Deserialize<Document>(json, options);
-            if (document?.Scenes is null || document.DefaultScene is null)
+            if (document?.Scenes is null)
             {
                 throw Bad("document-shape");
             }
 
             var settings = ProjectColorSettingsNormalizer.Clone(defaults, includeScenes: false);
-            document.DefaultScene.ToValue().ApplyTo(settings);
+            // 旧形式では基準設定が保存されていないため、個別設定のないシーンは既定値を使う。
+            document.DefaultScene?.ToValue().ApplyTo(settings);
             foreach (var (key, scene) in document.Scenes)
             {
                 if (!Guid.TryParseExact(key, "D", out var id) || id == Guid.Empty || scene is null
@@ -92,8 +93,16 @@ namespace YMM4ColorManagementPlugin.ColorPipeline.Projects.Serialization
         private sealed class Document
         {
             public required int SchemaVersion { get; init; }
-            public required SceneDocument DefaultScene { get; init; }
-            public required Dictionary<string, SceneDocument> Scenes { get; init; }
+            public SceneDocument? DefaultScene
+            {
+                get;
+                init;
+            }
+            public Dictionary<string, SceneDocument>? Scenes
+            {
+                get;
+                init;
+            } = [];
         }
 
         private sealed class SceneDocument

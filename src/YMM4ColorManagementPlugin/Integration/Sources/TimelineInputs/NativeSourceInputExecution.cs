@@ -234,7 +234,10 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
             EffectColorState color, Action<ISourceOutput> nativeUpdate, Action requireNativeCurrent,
             Action<DecodedBorrow, ISourceOutput, Action<ISourceOutput>>? executeDecoded = null, bool useProducerImage = false)
         {
-            if (useProducerImage)
+            // 配置済みの動画は同じキューの公開面を保持している。ルートの既存の消費確認まで
+            // このリースを使い、同じ読み手を覆う中間のマーカーを追加しない。
+            var useVideoPlacement = useProducerImage && borrowedProducer.HasVideoPlacementImage;
+            if (useProducerImage && !useVideoPlacement)
             {
                 IFrameUpdateHold? held = null;
                 DirectXCompletionMarker? sourceMarker = null;
@@ -325,37 +328,6 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
             try
             {
                 Check();
-                var image = input.Output ?? throw new InvalidOperationException("Canonical nested source image absent.");
-                Check();
-                if (!DisableCompletedAliasesForTests && borrowedProducer.CanAliasCompletedGraph(context, borrowedProducer.Info, image))
-                {
-                    Interlocked.Increment(ref CompletedAliasesForTests);
-                }
-                else
-                {
-                    producer = DirectXCompletionMarker.Acquire(identity, context, reuseResources: true);
-                    Interlocked.Increment(ref ProducerQueriesForTests);
-                    if (producer.Enqueue(token.Context) != CompositeFrameStatus.Success)
-                    {
-                        throw new InvalidOperationException("Canonical native producer query rejected.");
-                    }
-
-                    var timer = Stopwatch.StartNew();
-                    CompositeFrameStatus status;
-                    while ((status = producer.Poll(token.Context)) == CompositeFrameStatus.Busy)
-                    {
-                        if (timer.Elapsed > TimeSpan.FromSeconds(10))
-                        {
-                            throw new TimeoutException("Canonical native producer query pending.");
-                        }
-
-                        Thread.Yield();
-                    }
-                    if (status != CompositeFrameStatus.Success)
-                    {
-                        throw new InvalidOperationException("Canonical native producer failed.");
-                    }
-                }
                 var header = borrowedProducer.Info;
                 if (header.Frame != token.Frame || header.Context != token.Context ||
                     (header.RgbSemantics is null ? (header.Stage != FrameStage.CanonicalWorking || !header.PixelEncoding.IsCanonical) :
@@ -365,10 +337,54 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
                 }
 
                 using var retained = frames.RetainSharedInput(source, token, borrowedProducer.Use, header);
-                derived = DirectXDerivedFrameInput.Acquire(identity, context, retained.TakeLease(), header, image,
-                    YMM4ColorManagementPlugin.ColorPipeline.Composition.PipelineComposition.CreateFrameUseFactory(), producer, Check, acquireInput: false);
-                output = derived.RetainOutput();
-                frames.StageManagedRetained(source, token, (ITransformOutputLease)output.Retain(), output.Use);
+                if (useVideoPlacement)
+                {
+                    if (!borrowedProducer.IsIssuedBy(identity, context))
+                    {
+                        throw new InvalidOperationException("Video placement reader queue changed.");
+                    }
+
+                    output = (DirectXTransformOutputLease)retained.TakeLease();
+                }
+                else
+                {
+                    var image = input.Output ?? throw new InvalidOperationException("Canonical nested source image absent.");
+                    Check();
+                    if (!DisableCompletedAliasesForTests && borrowedProducer.CanAliasCompletedGraph(context, header, image))
+                    {
+                        Interlocked.Increment(ref CompletedAliasesForTests);
+                    }
+                    else
+                    {
+                        producer = DirectXCompletionMarker.Acquire(identity, context, reuseResources: true);
+                        Interlocked.Increment(ref ProducerQueriesForTests);
+                        if (producer.Enqueue(token.Context) != CompositeFrameStatus.Success)
+                        {
+                            throw new InvalidOperationException("Canonical native producer query rejected.");
+                        }
+
+                        var timer = Stopwatch.StartNew();
+                        CompositeFrameStatus status;
+                        while ((status = producer.Poll(token.Context)) == CompositeFrameStatus.Busy)
+                        {
+                            if (timer.Elapsed > TimeSpan.FromSeconds(10))
+                            {
+                                throw new TimeoutException("Canonical native producer query pending.");
+                            }
+
+                            Thread.Yield();
+                        }
+                        if (status != CompositeFrameStatus.Success)
+                        {
+                            throw new InvalidOperationException("Canonical native producer failed.");
+                        }
+                    }
+
+                    derived = DirectXDerivedFrameInput.Acquire(identity, context, retained.TakeLease(), header, image,
+                        YMM4ColorManagementPlugin.ColorPipeline.Composition.PipelineComposition.CreateFrameUseFactory(), producer, Check, acquireInput: false);
+                    output = derived.RetainOutput();
+                    frames.StageManagedRetained(source, token, (ITransformOutputLease)output.Retain(), output.Use);
+                }
                 if (!output.Use.TryHoldUpdate(token.Frame, token.Context, out hold))
                 {
                     throw new InvalidOperationException("Nested native input Update hold unavailable.");
@@ -416,8 +432,8 @@ namespace YMM4ColorManagementPlugin.Integration.Sources.TimelineInputs
                         canonical.RequireCurrent();
                     }
                 });
-                derived.Dispose();
-                accepted = new Result(output, derived.Completion, hold!, consumer, token.Context, Check);
+                derived?.Dispose();
+                accepted = new Result(output, derived?.Completion ?? Task.CompletedTask, hold!, consumer, token.Context, Check);
                 output = null;
                 hold = null;
                 consumer = null;

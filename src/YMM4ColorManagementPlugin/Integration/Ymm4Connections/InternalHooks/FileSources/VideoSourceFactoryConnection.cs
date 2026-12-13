@@ -2,14 +2,12 @@ using YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.HostLi
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
-using System.Runtime.ExceptionServices;
 using HarmonyLib;
 using YMM4ColorManagementPlugin.ColorPipeline.Input.Sessions.Video;
-using YMM4ColorManagementPlugin.Integration.Composition.Adapters;
 using YMM4ColorManagementPlugin.PluginApi.Color;
 using YMM4ColorManagementPlugin.PluginApi.FileSource;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
-using YMM4ColorManagementPlugin.Rendering.DirectX.Adapters;
+using YMM4ColorManagementPlugin.Rendering.DirectX;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames;
 using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Plugin;
@@ -21,9 +19,9 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
     internal sealed class VideoSourceFactoryConnection : IDisposable
     {
         internal const string HarmonyId = "YMM4ColorManagementPlugin.Integration.VideoSourceFactory";
-        internal sealed record Origin(long HostGeneration, object Plugin, object? Adapter, IGraphicsDevicesAndContext Graphics, ExecutionContextStamp? SourceContext = null, VideoInputSourceSignal? Signal = null)
+        internal sealed record Origin(long HostGeneration, IVideoFileSourcePlugin Plugin, IGraphicsDevicesAndContext Graphics, ExecutionContextStamp? SourceContext = null, VideoInputSourceSignal? Signal = null)
         {
-            internal bool Managed => Adapter is not null;
+            internal bool Managed => SourceContext.HasValue;
         }
         private static readonly object bindingsGate = new();
         private static readonly Dictionary<long, VideoSourceFactoryConnection> bindings = [];
@@ -56,29 +54,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             this.policy = policy;
             this.captureReceiver = captureReceiver ?? (_ => () => true);
             this.admissionOpen = admissionOpen ?? (() => true);
-        }
-
-        internal int PrepareAdapters(IEnumerable<IPlugin> plugins)
-        {
-            var available = plugins.ToArray();
-            return available.OfType<IVideoFileSourcePlugin>().Count(plugin =>
-            {
-                var contract = typeof(IColorManagedVideoFileSourceAdapter<>).MakeGenericType(plugin.GetType());
-                return ColorManagedAdapterDispatcher.FindEmbedded(plugin.GetType(), contract) is not null || available.Any(contract.IsInstanceOfType);
-            });
-        }
-
-        private static T InvokeAdapter<T>(Type contract, string method, object adapter, params object[] arguments)
-        {
-            try
-            {
-                return (T)contract.GetMethod(method)!.Invoke(adapter, arguments)!;
-            }
-            catch (TargetInvocationException error) when (error.InnerException is not null)
-            {
-                ExceptionDispatchInfo.Capture(error.InnerException).Throw();
-                throw;
-            }
         }
 
         internal static bool TryGetOrigin(IVideoFileSource source, out Origin? origin) => origins.TryGetValue(source, out origin);
@@ -315,31 +290,25 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         }
         private IVideoFileSource? Create(IVideoFileSourcePlugin plugin, IGraphicsDevicesAndContext graphics, string path, VideoInputPolicy requestedPolicy)
         {
-            var selected = ColorManagedAdapterDispatcher.Find(typeof(IColorManagedVideoFileSourceAdapter<>), plugin.GetType());
-            var standardContract = typeof(IColorManagedStandardVideoFileSourceAdapter<>).MakeGenericType(plugin.GetType());
-            var standardAdapter = selected is not null && standardContract.IsInstanceOfType(selected);
-            if (standardBrushFactory || !requestedPolicy.ManagedPipelineEnabled || selected is null)
+            if (plugin is not IVideoColorInputPlugin selected)
             {
-                if (standardAdapter)
-                {
-                    return CreateStandard(plugin, graphics, path, requestedPolicy, selected!, standardContract);
-                }
-
                 var standard = plugin.CreateVideoFileSource(graphics, path);
                 if (standard is not null)
                 {
-                    RecordStandard(standard, new(generation, plugin, null, graphics));
+                    RecordStandard(standard, new(generation, plugin, graphics));
                 }
 
                 return standard;
             }
+            PluginApiContract.RequireCompatibleAssembly(selected.GetType());
+            var standardOutput = standardBrushFactory || !requestedPolicy.ManagedPipelineEnabled;
             var scopes = owner();
             if (scopes.Generation != generation || requestedPolicy.Generation != generation)
             {
                 throw new InvalidOperationException("Video factory context belongs to another Host generation.");
             }
 
-            if (!scopes.TryBegin(plugin, selected, graphics, requestedPolicy, out var factory, captureReceiver(graphics)))
+            if (!scopes.TryBegin(plugin, graphics, requestedPolicy, out var factory, captureReceiver(graphics)))
             {
                 throw new NativeOwnerRetiredException("Video generation is stopping.");
             }
@@ -349,45 +318,32 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                 IVideoFileSource? source = null;
                 try
                 {
-                    var contract = typeof(IColorManagedVideoFileSourceAdapter<>).MakeGenericType(plugin.GetType());
-                    source = InvokeAdapter<IVideoFileSource?>(contract,
-                        nameof(IColorManagedVideoFileSourceAdapter<IVideoFileSourcePlugin>.CreateVideoFileSource),
-                        selected, plugin, graphics, path, factory!.Context);
-                    if (source is null)
+                    var creation = factory!.Context;
+                    var opened = selected.OpenVideo(graphics, path, standardOutput, creation.CancellationToken, creation.TrackCleanup);
+                    if (opened is null)
                     {
-                        factory!.RequireSafeFallback();
-                        if (standardAdapter)
-                        {
-                            return null;
-                        }
-
-                        var standard = plugin.CreateVideoFileSource(graphics, path);
-                        if (standard is not null)
-                        {
-                            RecordStandard(standard, new(generation, plugin, null, graphics));
-                        }
-
-                        return standard;
-                    }
-                    lock (bindingsGate)
-                    {
-                        if (origins.TryGetValue(source, out _))
-                        {
-                            throw new VideoSourceCreationOwner.SourceAlreadyOwnedException();
-                        }
+                        factory.RequireSafeFallback();
+                        return null;
                     }
 
-                    if (source is not IColorManagedVideoFileSource managed)
-                    {
-                        RetainFailure(source, new InvalidOperationException("Selected video adapter returned no managed source contract."));
-                        factory!.Context.TrackCleanup(Task.FromException(new InvalidOperationException("Returned video source has no cleanup proof.")));
-                        throw new InvalidOperationException("Selected video adapter returned an incompatible source.");
-                    }
-                    if (!factory!.TryAdopt(managed))
+                    // ラッパーを作る前に、返されたソース自体の重複と終了通知を確認する。
+                    source = opened;
+                    Task? completion = null;
+                    if (!factory.TryAdopt(opened, () => completion = opened.Completion))
                     {
                         throw new NativeOwnerRetiredException("Video generation ended before it could adopt the source.");
                     }
 
+                    PluginApiContract.RequireCompatibleAssembly(opened.GetType());
+                    if (standardOutput)
+                    {
+                        Record(opened, new(generation, plugin, graphics));
+                        return opened;
+                    }
+
+                    var managed = new VideoColorInput(opened, graphics, creation, completion!);
+                    source = managed;
+                    creation.TrackCleanup(managed.Completion);
                     var sourceContext = managed.SourceContext;
                     var signal = managed.SourceSignal;
                     if (!sourceContext.IsValid || signal is null)
@@ -396,26 +352,13 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                     }
 
                     DirectXVideoFrameFactory.RequireNativeContext(graphics.DeviceContext, sourceContext);
-                    var signalSnapshot = new VideoInputSourceSignal
-                    {
-                        StorageId = signal.StorageId,
-                        BitDepth = signal.BitDepth,
-                        Primaries = signal.Primaries,
-                        Transfer = signal.Transfer,
-                        Matrix = signal.Matrix,
-                        Range = signal.Range,
-                        ReferenceWhiteNits = signal.ReferenceWhiteNits,
-                        NominalPeakNits = signal.NominalPeakNits
-                    };
                     if (!factory!.ReceiverCurrent)
                     {
                         throw new NativeOwnerRetiredException("The video receiver closed during result validation.");
                     }
 
-                    Record(source, new(generation, plugin, selected, graphics, sourceContext, signalSnapshot));
-                    var accepted = source;
-                    source = null;
-                    return accepted;
+                    Record(managed, new(generation, plugin, graphics, sourceContext, signal));
+                    return managed;
                 }
                 catch (Exception primary)
                 {
@@ -443,56 +386,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                 }
             }
         }
-        private IVideoFileSource? CreateStandard(IVideoFileSourcePlugin plugin, IGraphicsDevicesAndContext graphics,
-            string path, VideoInputPolicy request, object adapter, Type contract)
-        {
-            if (!owner().TryBegin(plugin, adapter, graphics, request, out var factory, captureReceiver(graphics)))
-            {
-                throw new NativeOwnerRetiredException("Video generation is stopping.");
-            }
-
-            using (factory)
-            {
-                var result = InvokeAdapter<(IVideoFileSource Source, Task Completion)?>(contract,
-                    nameof(IColorManagedStandardVideoFileSourceAdapter<IVideoFileSourcePlugin>.CreateStandardVideoFileSource),
-                    adapter, plugin, graphics, path, factory!.Context);
-                if (result is not { } opened)
-                {
-                    factory.RequireSafeFallback();
-                    return null;
-                }
-
-                var source = opened.Source;
-                try
-                {
-                    ArgumentNullException.ThrowIfNull(source);
-                    ArgumentNullException.ThrowIfNull(opened.Completion);
-                    if (!factory.TryAdoptStandard(source, () => opened.Completion))
-                    {
-                        throw new NativeOwnerRetiredException("The standard video receiver closed before adopting the source.");
-                    }
-
-                    Record(source, new(generation, plugin, null, graphics));
-                    return source;
-                }
-                catch (VideoSourceCreationOwner.SourceAlreadyOwnedException) { throw; }
-                catch (Exception primary)
-                {
-                    try
-                    {
-                        source?.Dispose();
-                    }
-                    catch (Exception cleanup)
-                    {
-                        RetainFailure(source, cleanup);
-                        factory.Context.TrackCleanup(Task.FromException(cleanup));
-                        throw new AggregateException(primary, cleanup);
-                    }
-                    throw;
-                }
-            }
-        }
-
         private void RecordStandard(IVideoFileSource source, Origin origin)
         {
             try
