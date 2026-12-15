@@ -221,6 +221,8 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                     throw new ObjectDisposedException(nameof(converted));
                 }
 
+                var colorProcessor = PublicGraphProcessor;
+                var colorContext = colorProcessor is null ? null : getColorContext?.Invoke(colorProcessor, converted);
                 // 標準の通常処理器と同様に、COM 同一性が変わらなければ inner に渡したラッパーを保持する。
                 // COM 参照を保持していても、フレームの処理権限は別に確認する。
                 // 描画のディスパッチは毎フレーム実行する。
@@ -243,9 +245,9 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Adapters
                     catch { if (previous is not null) { uncertainNativeInputs.Add(previous); } throw; }
                 }
                 Check("after-set-input");
-                if (getColorContext is not null && PublicGraphProcessor is { } colorProcessor)
+                if (colorProcessor is not null && colorContext is { } context)
                 {
-                    colorProcessor.ColorContext = getColorContext(colorProcessor, converted);
+                    colorProcessor.ColorContext = context;
                     if (colorProcessor.OutputColor.Kind != ColorOutputKind.Unpublished)
                     {
                         throw new InvalidOperationException("The color effect did not reset its publication when the context changed.");

@@ -173,6 +173,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11
             }
         }
 
+        /// <summary>送信停止後は画素を読み出さず、完了を確認したスロットだけを解放します。</summary>
+        internal void Discard(long sequence, CancellationToken cancellation)
+        {
+            EnsureActive();
+            readback.Read(sequence, null, cancellation, null);
+        }
+
         private void EnsureActive()
         {
             ObjectDisposedException.ThrowIf(disposed != 0, this);

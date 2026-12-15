@@ -65,7 +65,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
             var field = nativeType.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
             return field is { IsInitOnly: true } && field.FieldType.FullName == type ? field : throw new NotSupportedException("Native root observation field changed: " + name);
         }
-        internal INativeRootUpdateScope? Begin(object native, TimeSpan position, TimelineSourceUsage usage)
+        internal Scope? Begin(object native, TimeSpan position, TimelineSourceUsage usage, out bool skipPreview)
         {
             if (!nativeType.IsInstanceOfType(native))
             {
@@ -75,7 +75,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
             var scene = sceneField.GetValue(native) ?? throw new InvalidOperationException("Native root Scene absent.");
             var timeline = timelineProperty.GetValue(scene) as Ymm4Timeline ?? throw new InvalidOperationException("Native Scene Timeline absent.");
             var graphics = devicesField.GetValue(native) as IGraphicsDevicesAndContext ?? throw new InvalidOperationException("Native root graphics absent.");
-            return BeginRoot(native, timeline, graphics, position, usage, selectedItem: null, selectedResource: null);
+            return BeginRoot(native, timeline, graphics, position, usage, selectedItem: null, selectedResource: null, out skipPreview);
         }
 
         internal Scope? BeginSelectedItem(object native, Ymm4Timeline timeline, IGraphicsDevicesAndContext graphics,
@@ -86,12 +86,13 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
                 return null;
             }
 
-            return BeginRoot(native, timeline, graphics, position, usage, selectedItem, selectedResource);
+            return BeginRoot(native, timeline, graphics, position, usage, selectedItem, selectedResource, out _);
         }
 
         private Scope? BeginRoot(object native, Ymm4Timeline timeline, IGraphicsDevicesAndContext graphics,
-            TimeSpan position, TimelineSourceUsage usage, IVideoItem? selectedItem, object? selectedResource)
+            TimeSpan position, TimelineSourceUsage usage, IVideoItem? selectedItem, object? selectedResource, out bool skipPreview)
         {
+            skipPreview = false;
             if (current.Value is not null)
             {
                 throw new NotSupportedException("Nested native root adoption requires its explicit composition connection.");
@@ -112,9 +113,12 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
 
             if (!projects.TryBeginRender(timeline.VideoInfo, out var admission, timeline.ID))
             {
-                Suspend(native);
+                // 切替後も旧プレビューには停止位置の更新が届く。既存の管理入力を
+                // スコープのない標準更新で呼ばない。初めから標準のルートはそのまま通す。
+                var previous = Suspend(native);
+                skipPreview = previous?.Member == member && usage is TimelineSourceUsage.Playing or TimelineSourceUsage.Paused;
                 return null;
-            } // カラーマネジメントの採用前に標準経路へ戻る。
+            }
             var project = admission!.Project;
             IRenderPolicyScope? policy = null;
             FrameExecutionScope.Handle? handle = null;
@@ -321,14 +325,15 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
 
             return Task.WhenAll(itemSources.Select(value => value.Closure).Append(registration.Source.Closure));
         }
-        private void Suspend(object native)
+        private Registration? Suspend(object native)
         {
             Registration? registration;
             lock (gate)
             {
                 if (!roots.TryGetValue(native, out registration))
                 {
-                    return;
+                    suspendedRoots.TryGetValue(native, out var previous);
+                    return previous;
                 }
 
                 roots.Remove(native);
@@ -337,6 +342,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
             }
             frames.CloseSource(registration.Source);
             RetirePublishedRootGraph(native, registration.Source);
+            return registration;
         }
 
         private void RetirePublishedRootGraph(object native, FrameSourceHandle source)

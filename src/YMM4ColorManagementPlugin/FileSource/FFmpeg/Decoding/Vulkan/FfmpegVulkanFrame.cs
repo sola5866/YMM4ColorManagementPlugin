@@ -10,6 +10,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
 
         internal AVFrame* Frame => (AVFrame*)frame;
         internal AVHWFramesContext* FramesContext => (AVHWFramesContext*)Frame->hw_frames_ctx->data;
+        internal bool IsLinear => ((VulkanProResInterop.Frames*)FramesContext->hwctx)->Tiling == 1;
 
         internal static bool Supports(AVFrame* source)
         {

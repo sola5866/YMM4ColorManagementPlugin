@@ -74,13 +74,14 @@ namespace YMM4ColorManagementPlugin.Integration.FileWriter.FrameDelivery
                 var update = new ColorUpdateId((ulong)issued.Frame.Source.LocalId, (ulong)issued.Frame.UpdateSequence);
                 var info = new ColorGraphInfo(new(new RgbFrameColor(input!), ColorOrigin.Known, description.Alpha,
                     DrawPrecision.Float32, description.Dpi), update);
+                using var scope = new WriterBitmapBorrow(graphics!, bitmap, description, info);
                 try
                 {
-                    using var scope = new WriterBitmapBorrow(graphics!, bitmap, description, info);
                     writer.WriteColorManagedVideo(new(scope));
                     validation.Commit(issued, frame.FrameIndex);
                 }
-                catch (Exception failure)
+                // 借用前に前フレームの失敗を通知した場合、今回の面は Writer から参照されていない。
+                catch (Exception failure) when (scope.BitmapAccessed)
                 {
                     try { abandon(); }
                     catch (Exception cleanup) { throw new AggregateException(failure, cleanup); }

@@ -6,6 +6,7 @@ using YMM4ColorManagementPlugin.ColorModel.Compilation;
 using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11;
+using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Icc;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Retirement;
 using YMM4ColorManagementPlugin.Rendering.DirectX.ShaderGeneration;
 using AlphaMode = YMM4ColorManagementPlugin.PluginApi.Frames.AlphaMode;
@@ -29,9 +30,11 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
         private Crop? dpiCrop;
         private ColorDpi? compensationDpi;
         private Vector4? dpiBounds;
-        private NativeColorManagement? decodeIcc, encodeIcc;
+        private NativeColorManagement? encodeIcc;
+        private ColorEncodingDrawing? decodeIcc;
         private ID2D1ColorContext? iccBridge;
-        private IccRgbProfile? decodeProfile, encodeProfile;
+        private IccRgbProfile? encodeProfile;
+        private (IccDecodeProgram Program, ExecutionContextStamp Context, AlphaMode Alpha)? decodeKey;
         private ColorEncodingDrawing.PreparedProgram? bytecode;
         private ColorEncodingDrawing.Registration? registration;
         private ColorEncodingDrawing? drawing;
@@ -246,13 +249,18 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
                 return ColorResult<ColorImageInfo>.FromStatus(ColorStatus.Unsupported, "icc-profile-direction");
             }
 
-            if (sourceIcc is not null && !CanUseIcc(sourceIcc.Profile, encode: false)
-                || targetIcc is not null && !CanUseIcc(targetIcc.Profile, encode: true))
+            var decodedProfile = sourceIcc is null ? null : IccDecodeProgram.Inspect(sourceIcc.Profile);
+            if (decodedProfile is { Program: null })
+            {
+                return ColorResult<ColorImageInfo>.FromStatus(ColorStatus.Unsupported, decodedProfile.Reason);
+            }
+
+            if (targetIcc is not null && !CanEncodeIcc(targetIcc.Profile))
             {
                 return ColorResult<ColorImageInfo>.FromStatus(ColorStatus.Unsupported, "icc-profile-outside-verified-graph-range");
             }
 
-            var from = NumericSpace(source);
+            var from = sourceIcc is null ? NumericSpace(source) : DirectXIccGraph.LinearBt2020(sourceIcc.Luminance);
             var to = NumericSpace(plan.Target);
             var request = new NumericRequest(from, to, mapping, conditions, info.Alpha);
             var status = PrepareDrawing(request);
@@ -261,14 +269,14 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
                 return ColorResult<ColorImageInfo>.FromStatus(status);
             }
 
-            using var decoded = sourceIcc is null ? null : BindIcc(input, sourceIcc.Profile, encode: false);
+            using var decoded = decodedProfile?.Program is { } program ? BindIccDecode(input, program, info.Alpha) : null;
             drawing!.Effect.SetInput(0, decoded ?? input, true);
             using var converted = drawing.Effect.Output;
-            using var encoded = targetIcc is null ? null : BindIcc(converted, targetIcc.Profile, encode: true);
+            using var encoded = targetIcc is null ? null : BindIccEncode(converted, targetIcc.Profile);
             var compensatedOutput = ConnectOutput(input, info.SourceDpi, encoded ?? converted);
             if (sourceIcc is null)
             {
-                decodeIcc?.SetInput(0, null, true);
+                decodeIcc?.ClearInput();
             }
 
             if (targetIcc is null)
@@ -590,9 +598,10 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
             disposed = true;
             published = false;
             drawing?.IsolateRegistration();
-            var native = new ComObject?[] { terminal, output, dpiCrop, dpiCompensation, decodeIcc, encodeIcc, iccBridge }
+            var native = new ComObject?[] { terminal, output, dpiCrop, dpiCompensation, encodeIcc, iccBridge }
                 .OfType<ComObject>();
-            NativeResourceIsolation.Retain(native.Concat(drawing?.GetNativeForIsolation() ?? []));
+            NativeResourceIsolation.Retain(native.Concat(drawing?.GetNativeForIsolation() ?? [])
+                .Concat(decodeIcc?.GetNativeForIsolation() ?? []));
         }
 
         private sealed record NumericRequest(ColorSpace Source, ColorSpace Target, ColorMapping Mapping,

@@ -67,13 +67,13 @@ public sealed class PassThroughColorEffect(ID2D1CommandList empty) : IColorVideo
 }
 ```
 
-色を変換する場合は共通ノードを更新し、出力画像に `node.Output`、出力色に変換結果の `ColorImageInfo` を使います。拡張値をクランプした場合は精度保証を見直し、ピークが変わる場合は `ToneOutputPeakNits` を更新または解除します。画素を変えず入力色を再解釈する場合は、標準画像を引き継ぎ、出力情報の `Color` と `Origin` を更新して `ToneOutputPeakNits` を解除します。 [変換ノードの使い方](color-transforms.md)
+色を変換する場合は共通ノードを更新し、出力画像に `node.Output`、出力色に変換結果の `ColorImageInfo` を `ColorOutputInfo.FromImage` で設定します。拡張値をクランプした場合は精度保証を見直し、ピークが変わる場合は `ToneOutputPeakNits` を更新または解除します。画素を変えず入力色を再解釈する場合は、標準画像を引き継ぎ、出力情報の `Color` と `Origin` を更新して `ToneOutputPeakNits` と `ReferencePeakNits` を解除（または再解釈後の値へ更新）します。 [変換ノードの使い方](color-transforms.md)
 
 描画なしを発行する場合は `OutputColor = ColorOutputInfo.Empty` と、有効な空の標準 `Output` を返します。透明な画素を持つ有効な画像は `ColorOutputInfo.FromImage` で発行します。
 
 ## エフェクト列で RGB ICC を扱う
 
-元の RGB 符号値と埋め込みプロファイルを使う処理では `ColorInputKinds.IccRgb` を宣言します。対応する入力の `Input.ImageInfo.Color` は `IccRgbFrameColor` です。数値 RGB だけに対応するエフェクトには、ホストが互換用の数値 RGB を渡します。
+元の RGB 符号値と埋め込みプロファイルを使う処理では `ColorInputKinds.IccRgb` を宣言します。対応する入力の `Input.ImageInfo.Color` は `IccRgbFrameColor` です。`NumericRgb` を宣言して `IccRgb` を宣言していない処理器には、変換できる ICC 入力を互換 sRGB で渡します。ストレート RGB を 0〜1 に制限してアルファを乗算した画像と、その画像の sRGB 情報が同じ更新に届きます。
 
 プロファイルをバイト列から作るには `IccRgbProfile.TryCreate` を使います。同一プロファイルの判定は内容に基づきます。UI の表示には `DisplayName` を使えます。
 

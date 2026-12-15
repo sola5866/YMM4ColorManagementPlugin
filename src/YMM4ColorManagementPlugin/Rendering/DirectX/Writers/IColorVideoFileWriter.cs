@@ -53,8 +53,21 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX
         private readonly int callbackThread = Environment.CurrentManagedThreadId;
         private bool active = true;
 
-        internal ID2D1Bitmap1 Bitmap => active && Environment.CurrentManagedThreadId == callbackThread
-            ? bitmap : throw new InvalidOperationException("Writer bitmap callback has ended or moved to another thread.");
+        internal bool BitmapAccessed { get; private set; }
+        internal ID2D1Bitmap1 Bitmap
+        {
+            get
+            {
+                if (!active || Environment.CurrentManagedThreadId != callbackThread)
+                {
+                    throw new InvalidOperationException("Writer bitmap callback has ended or moved to another thread.");
+                }
+
+                BitmapAccessed = true;
+                return bitmap;
+            }
+        }
+
         internal ColorSurfaceDescription Description => description;
         internal ColorGraphInfo Info => info;
         internal IGraphicsDevicesAndContext Devices => devices;

@@ -26,7 +26,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Preflight
                 FfmpegBinaryProbe.RequireFormat(EncodingPlanResolver.Resolve(c, new(2, 2, 30, 1, 48000), profile), capabilities);
                 return;
             }
-            string? videoEncoder = c.VideoEnabled ? EncodingPlanResolver.ResolveEncoder(c, WriterFormatCatalog.Codec(c.Codec)) : null;
+            string? videoEncoder = c.VideoEnabled ? BackendCatalog.Resolve(c).Name : null;
             string? audioEncoder = c.AudioEnabled ? AudioControl.Encoder(c) : null;
             FfmpegBinaryProbe.RequireSelected(c.FfmpegPath, videoEncoder, EncodingPlanResolver.ResolveOutputTarget(c), audioEncoder, settings: capabilities);
         }

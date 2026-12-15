@@ -36,6 +36,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
         private readonly AudioSampleSpool? audio;
         private readonly Lock audioGate = new();
         private bool closed, finalized, committed, disposed;
+        internal bool NativeQuarantined => native is { IsQuarantined: true };
+        internal long? NativeAcceptedFrames => native?.AcceptedFrames;
         internal long Frames => native?.Frames ?? stdinFrames;
         internal long AudioSamples => audio?.Samples ?? 0;
         internal IReadOnlyList<string> VideoArguments
@@ -73,7 +75,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                     throw new InvalidDataException("Resolved encoder plan does not match the frozen job.");
                 }
             }
-            finalization = OutputFinalizationPlan.Create(config, outputTarget);
+            finalization = videoPlan?.Finalization ?? OutputFinalizationPlan.ForAudioOnly(outputTarget);
             files = new(path, outputTarget.Container.Token, finalization);
             VideoArguments = config.VideoEnabled ? FfmpegArgumentBuilder.Video(Plan, files.VideoPath) : [];
             cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -111,8 +113,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                 throw new InvalidOperationException("The video route has already been selected.");
             }
 
-            native = NativeVideoOutput.TryCreate(factory, device, route, Plan, files.VideoPath,
-                !finalization.RequiresMux && outputTarget.FastStartEnabled, ownedCancellationToken);
+            native = NativeVideoOutput.TryCreate(factory, device, route, Plan, files.VideoPath, ownedCancellationToken, metrics);
             return native;
         }
 
@@ -269,7 +270,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
             if (finalization.RequiresMux)
             {
                 // 音声長は入力を閉じた時点のフレーム数とサンプル数で確定している。
-                var args = MuxArgumentBuilder.Prepared(configuration, outputTarget, videoPlan?.OutputRate, audioPlan, AudioSpan,
+                var args = MuxArgumentBuilder.Prepared(configuration, outputTarget, finalization, videoPlan?.OutputRate, audioPlan, AudioSpan,
                     configuration.VideoEnabled ? files.VideoPath : null, files.AudioPath, files.CompletedPath);
                 MuxArguments = args;
                 using var mux = metrics?.Measure(WriterStage.Mux);

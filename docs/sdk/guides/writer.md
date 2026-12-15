@@ -22,9 +22,9 @@ YMM4 の標準 `CreateVideoFileWriter` から `IColorVideoFileWriter` を実装�
 
 ## D3D11 のテクスチャを変換する
 
-ホストが `IColorTextureTransforms` を実装していれば、`Prepare` にデバイス、寸法、入力と出力の `ColorSpace`、`ColorMapping`、SDR 白と出力ピークを指定できます。入力は絶対輝度が決まった乗算済み FP32、出力は黒背景の不透明な FP32 です。出力は D65 の BT.709 または BT.2020 のガンマ 2.4、sRGB、BT.2100 PQ、BT.2100 HLG（1000 nit、ガンマ 1.2）に対応します。SDR のピークは白と同じ値にします。
+ホストが `IColorTextureTransforms` を実装していれば、`Prepare` にデバイス、寸法、入力と出力の `ColorSpace`、`ColorMapping`、SDR 白と出力ピークを指定できます。入力は絶対輝度が決まった乗算済み FP32、出力は黒背景の不透明な FP32 です。出力は D65 の BT.709／BT.2020 のガンマ 2.4、BT.709／D65 の sRGB、BT.2100 PQ、BT.2100 HLG（1000 nit、ガンマ 1.2）に対応します。SDR 出力では出力の `Luminance` を `LuminanceDefinition.ReferenceWhite(sdrWhiteNits)` と一致させ、出力ピークも白と同じ値にします。`ColorMapping` はトーンが `RgbClip` または `Mobius`、色域が `RgbClip` または `LuminancePreservingSoftCompression` のみ対応します（それ以外は `NotSupportedException`）。
 
-`Dispatch` には同じデバイスの即時コンテキストと、単一面・単一ミップ・非 MSAA の `R32G32B32A32_FLOAT` 入力 SRV を渡します。ワーカーでも処理器とコンテキストを直列化してください。出力の `EncodedView` は次の書き込みか破棄まで借用できます。GPU の最終使用を確認してから入力を再利用し、処理器を破棄します。`submitted` が真で完了が不明なときは、入力側も隔離し、処理器に `IsolateMemory()` を呼んでから破棄します。
+`Dispatch(context, source, ref submitted)` には同じデバイスの即時コンテキストと、単一面・単一ミップ・非 MSAA の `R32G32B32A32_FLOAT` 入力 SRV を渡します。ワーカーでも処理器とコンテキストを直列化してください。出力の `EncodedTexture` と `EncodedView` は次の書き込みか破棄まで借用できます。GPU の最終使用を確認してから入力を再利用し、処理器を破棄します。`submitted` が真で完了が不明なときは、入力側も隔離し、処理器に `IsolateMemory()` を呼んでから破棄します。
 
 ## 確定・中止・終了
 
@@ -78,5 +78,5 @@ public abstract class ProjectOutputWriter : IColorVideoFileWriter
 ## 関連ドキュメント・ソース
 
 - [フレームの所有権と有効期間](../reference/frame-contract.md#所有権と有効期間)
-- [Writer の公開型](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Writers/IColorVideoFileWriter.cs)
+- [Writer の公開型](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Writers/IColorVideoFileWriter.cs) / [Writer 向け補助サービス](../../../src/YMM4ColorManagementPlugin/Rendering/DirectX/Writers/WriterServices.cs)
 - [同梱 FFmpeg 出力](../../internals/components/ffmpeg-writer.md)

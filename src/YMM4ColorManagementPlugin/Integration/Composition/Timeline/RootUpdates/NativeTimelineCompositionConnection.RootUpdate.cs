@@ -49,7 +49,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
             get; set;
         }
 
-        private INativeRootUpdateScope? Begin(object native, TimeSpan position, TimelineSourceUsage usage)
+        private NativeRootUpdate Begin(object native, TimeSpan position, TimelineSourceUsage usage)
         {
             var placementRevision = Ymm4ProjectAdapter.CurrentEffectPlacementRevision;
             long colorContext;
@@ -74,7 +74,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
 
             if (parent is null && (scenes.HasUnmanagedCall || composites.HasUnmanagedCall || transitions.HasUnmanagedCall))
             {
-                return null;
+                return default;
             }
 
             if (parent is not null)
@@ -109,12 +109,15 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
             TimelineUpdateScope? acquiredCall = null;
             try
             {
-                var scope = parent is null ? (NativeTimelineRootScopeConnection.Scope?)correspondence.Begin(native, position, usage) : correspondence.BeginNested(native, usage, parent.Scope);
+                var skipPreview = false;
+                var scope = parent is null
+                    ? correspondence.Begin(native, position, usage, out skipPreview)
+                    : correspondence.BeginNested(native, usage, parent.Scope);
                 acquiredScope = scope;
                 if (scope is null)
                 {
                     nativeUse.Dispose();
-                    return null;
+                    return new(null, skipPreview);
                 }
                 if (parent is null)
                 {
@@ -138,7 +141,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
                 current.Value = call;
                 call.EnterWorkingPrecision();
                 PrepareWorkingBackground(call);
-                return call;
+                return new(call);
             }
             catch (Exception primary)
             {

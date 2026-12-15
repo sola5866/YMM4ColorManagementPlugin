@@ -4,7 +4,7 @@
 
 ## 数値 RGB の画像を変換する
 
-同じノードは次の更新でも使えます。標準の映像エフェクトから出力する場合は、更新が成功したノードの `Output` を標準 `Output` として発行し、返った `ColorImageInfo` を `OutputColor` に設定します。プレビューでは、元のグラフとノードを一緒に `RunDraw` で描きます。
+同じノードは次の更新でも使えます。標準の映像エフェクトから出力する場合は、更新が成功したノードの `Output` を標準 `Output` として発行し、返った `ColorImageInfo` を `ColorOutputInfo.FromImage` で `OutputColor` に設定します。プレビューでは、元のグラフとノードを一緒に `RunDraw` で描きます。
 
 ```csharp
 using YMM4ColorManagementPlugin.PluginApi;
@@ -22,7 +22,7 @@ public static class TransformExample
 }
 ```
 
-`Output` の COM ポインターは固定されます。出力画素を評価できる区間は、成功した `Update` の後から次の変更が始まるまでです。入力との接続を外すときは `ClearInput()`、ノードを使い終わったら `Dispose()` を呼びます。YMM4 互換の HLG・PQ トーンマッピングでは `ColorConversionConditions` に基準となる SDR 白を指定します。
+`Output` の COM ポインターは固定されます。出力画素を評価できる区間は、成功した `Update` の後から次の変更が始まるまでです。入力との接続を外すときは `ClearInput()`、ノードを使い終わったら `Dispose()` を呼びます。YMM4 互換の HLG・PQ トーンマッピングや、相対白の入出力で絶対輝度が必要な変換（相対↔絶対変換、トーンマッピング、`GamutPeakNits` を指定した色域マッピング）では `ColorConversionConditions.SdrWhiteNits` に基準となる SDR 白を指定します。不足している場合は `ColorStatus.MissingConditions` が返ります。
 
 ### 数値を検証しながらマッピングを指定する
 
@@ -72,6 +72,8 @@ Mobius の入力ピークに露出倍率（2 の露出 EV 乗）を掛け、次�
 `ColorTransformPlan.Target` に `RgbFrameColor` または `IccRgbFrameColor` を指定します。入力定義は通常 `ColorGraphInfo.ImageInfo.Color` を使います。入力符号値を別の色定義で解釈してから変換するには `InterpretInputAs` を指定します。
 
 ICC 変換は相対的測色（Relative Colorimetric）です。変換できるプロファイルと方向には制限があり、対象外の場合は `Unsupported` が返ります。入力色が不明で再解釈の指定も無い場合は `UnknownColor` が返ります。
+
+共通グラフは対応する行列・TRC 型 RGB ICC のチャンネル別伝達曲線を復号し、線形 BT.2020 を経由して指定色へ変換します。FP32 上の負値や 1 を超える値は、設定したマッピングに従います。入力 LUT を持つ RGB ICC は原画として受け渡せる場合があり、共通グラフでの変換可否は `Update` の結果で確認します。
 
 ## 関連ドキュメント・ソース
 

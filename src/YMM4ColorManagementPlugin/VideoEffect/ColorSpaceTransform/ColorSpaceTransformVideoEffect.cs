@@ -47,15 +47,10 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
         internal string? UnresolvedMappingId =>
             (UnresolvedToneSettings ?? UnresolvedGamutSettings)?["MethodId"]?.Value<string>();
 
-        public ColorSpaceTransformVideoEffect() : this(preserveInputEncoding: false)
+        public ColorSpaceTransformVideoEffect()
         {
-        }
-
-        internal ColorSpaceTransformVideoEffect(bool preserveInputEncoding)
-        {
-            PreserveInputEncoding = preserveInputEncoding;
-            // 追加した CST の初期値。保存データの省略値と、独立エフェクトの内部設定は別に扱う。
-            editable = preserveInputEncoding ? new() : new()
+            // 新規追加時の初期値は保存データの省略値と区別する。
+            editable = new()
             {
                 ToneMapping = ColorSpaceTransformToneMappingMode.Clip,
                 RgbClipAutomatic = true,
@@ -66,8 +61,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform
             PropertyChanged += OnSettingsPropertyChanged;
             managedState = new(() => new(this));
         }
-
-        internal bool PreserveInputEncoding { get; }
 
         public override string Label
         {

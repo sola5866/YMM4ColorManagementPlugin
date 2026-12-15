@@ -10,37 +10,29 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Validation
                 return;
             }
 
-            bool hevc = WriterFormatCatalog.Codec(c.Codec).IsHevc;
-            if (c.EncodingMode == "hardware" && (c.PixelFormat != "yuv420" || c.Codec == "libx264" && c.BitDepth != 8))
+            var encoder = BackendCatalog.Resolve(c);
+            if (encoder.IsHardware && !encoder.Supports(c.PixelFormat, c.BitDepth))
             {
                 throw new FormatException("Hardware H.264 requires 8-bit YUV 4:2:0; other hardware codecs require YUV 4:2:0.");
             }
 
-            if (c.EncodingMode == "software" && c.Codec == "libx264" && c.PixelFormat == "rgb" && c.BitDepth != 8)
-            {
-                throw new FormatException("H.264 RGB output supports 8-bit only; choose HEVC for 10-bit RGB.");
-            }
-
-            if (EncoderControl.Modern(c.Codec) && c.PixelFormat == "rgb")
-            {
-                throw new FormatException("AV1 and VP9 output requires YUV.");
-            }
-
-            if (c.Codec == "av1" && c.EncodingMode == "software" && !EncoderControl.IsAom(c) && c.PixelFormat != "yuv420")
-            {
-                throw new FormatException("SVT-AV1 requires YUV 4:2:0. For 4:2:2 or 4:4:4, use libaom in Commands only.");
-            }
-
-            if (c.Metadata.IsSet && (c.Codec == "libx264" || c.Codec == "vp9" && c.Container != "mkv"))
-            {
-                throw new FormatException("Static HDR metadata is unavailable for this codec/container.");
-            }
+            encoder.ValidateFormat(c.PixelFormat, c.BitDepth);
+            ValidateMetadataSupport(c);
 
             if (!c.UseProjectResolution && c.OutputWidth is int width && c.OutputHeight is int height)
             {
                 new PackedFrameLayout(width, height, c.BitDepth, c.PixelFormat, c.Range, c.PixelFormat == "rgb" ? "gbr" : "bt709").Validate();
             }
         }
+
+        internal static void ValidateMetadataSupport(WriterConfiguration c)
+        {
+            if (c.Metadata.IsSet && (c.Codec == "libx264" || c.Codec == "vp9" && c.Container != "mkv"))
+            {
+                throw new FormatException("Static HDR metadata is unavailable for this codec/container.");
+            }
+        }
+
         internal static void Validate(WriterConfiguration value)
         {
             if (value.CommandOnly && !WriterCommands.ResolveEditor(value).HasSameEffectiveValues(value))
@@ -83,7 +75,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Validation
                 throw new FormatException("Unsupported output format or encoding mode.");
             }
 
-            _ = EncodingPlanResolver.ResolveEncoder(value, codec);
+            _ = BackendCatalog.Resolve(value);
             _ = WriterFormatCatalog.DeliveryProfile(value.OutputColorSpace);
             ValidateOutputLuminance(value.ReferenceWhiteNits, value.TargetPeakNits);
 
@@ -94,7 +86,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Validation
 
             value.OutputMapping.Validate();
             EncoderControl.Validate(value);
-            var video = EncoderOptions.Parse(value.VideoOptions, OptionStream.Video, value.Codec == "libx265");
+            var video = EncoderOptions.Parse(value.VideoOptions, OptionStream.Video, codec.IsHevc);
             var audio = EncoderOptions.Parse(value.AudioOptions, OptionStream.Audio, false);
             if (video.Values.Keys.Any(k => k is "preset" or "crf" or "b:v" or "g" or "bf") || audio.Values.ContainsKey("b:a"))
             {

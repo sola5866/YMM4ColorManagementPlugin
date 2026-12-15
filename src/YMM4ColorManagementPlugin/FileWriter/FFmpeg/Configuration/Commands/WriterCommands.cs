@@ -38,10 +38,10 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
             }
             else
             {
-                string encoder = WriterCommandFormatProjection.EncoderName(c);
-                string pixel = WriterCommandFormatProjection.CommandPixel(c);
-                v.AddRange(["-c:v", encoder, "-f", format, "-pix_fmt", "+" + pixel, "-color_range", c.Range == "full" ? "pc" : "tv", "--cm-speed", EncoderControl.Speed(c), "--cm-rate-control", EncoderControl.Mode(c)]);
-                v.AddRange(EncoderControl.IsBitrate(c) ? ["-b:v", N(c.VideoBitrate)] : [c.EncodingMode == "software" ? "-crf" : encoder.EndsWith("_nvenc", StringComparison.Ordinal) ? "-cq" : encoder.EndsWith("_qsv", StringComparison.Ordinal) ? "-global_quality" : "--cm-qp", N(c.Crf)]);
+                var encoder = BackendCatalog.Resolve(c);
+                string pixel = encoder.PixelName(c.PixelFormat, c.BitDepth);
+                v.AddRange(["-c:v", encoder.Name, "-f", format, "-pix_fmt", "+" + pixel, "-color_range", c.Range == "full" ? "pc" : "tv", "--cm-speed", EncoderControl.Speed(c), "--cm-rate-control", EncoderControl.Mode(c)]);
+                v.AddRange(EncoderControl.IsBitrate(c) ? ["-b:v", N(c.VideoBitrate)] : [encoder.QualityOption, N(c.Crf)]);
                 if (EncoderControl.Mode(c) == "vbr")
                 {
                     v.AddRange(["-maxrate", N(c.MaximumVideoBitrate)]);
@@ -249,24 +249,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
             audio.Remove("an");
             if (Take(video, "c:v") is { } codec)
             {
-                var selected = WriterCommandFormatProjection.CommandEncoder(codec);
-                c = c with
+                var selected = BackendCatalog.FromCommand(codec);
+                c = WriterEncoderHistory.Select(c, selected) with
                 {
-                    Codec = selected.Codec,
-                    PixelFormat = selected.PixelFormat ?? c.PixelFormat,
-                    EncodingMode = selected.EncodingMode,
-                    HardwareEncoder = selected.HardwareEncoder,
-                    Av1SoftwareEncoder = selected.Av1SoftwareEncoder
+                    PixelFormat = selected.Pixels == EncoderPixels.Rgb24 ? "rgb" : c.PixelFormat,
+                    Crf = selected.Quality.Default
                 };
-                if (EncoderControl.Modern(c.Codec))
-                {
-                    c = c with
-                    {
-                        Crf = EncoderControl.DefaultQuality(EncoderControl.Backend(c), c.Codec)
-                    };
-                }
 
-                if (codec == "libx264rgb" && video.TryGetValue("pix_fmt", out var requested) && requested.TrimStart('+') != "rgb24")
+                if (selected.Pixels == EncoderPixels.Rgb24 && video.TryGetValue("pix_fmt", out var requested) && requested.TrimStart('+') != "rgb24")
                 {
                     throw new FormatException("libx264rgb requires rgb24.");
                 }
@@ -281,13 +271,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
                     PixelFormat = chroma,
                     BitDepth = depth
                 };
-                string exact = WriterCommandFormatProjection.CommandPixel(c);
+                string exact = BackendCatalog.Resolve(c).PixelName(c.PixelFormat, c.BitDepth);
                 if (pixel.TrimStart('+') != exact)
                 {
                     throw new FormatException("The selected encoder requires pixel format " + exact + ". Specify it explicitly.");
                 }
             }
-            if (c.Codec == "libx264" && c.PixelFormat == "rgb" && !EncoderOptions.Tokenize(source.VideoCommand).Contains("libx264rgb"))
+            var encoder = BackendCatalog.Resolve(c);
+            if (encoder.Pixels == EncoderPixels.Rgb24 && !EncoderOptions.Tokenize(source.VideoCommand).Contains(encoder.Name))
             {
                 throw new FormatException("RGB H.264 requires an explicit -c:v libx264rgb.");
             }
@@ -349,14 +340,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
                 throw new FormatException("Specify --cm-speed or -preset, not both.");
             }
 
-            if (preset is not null && c.EncodingMode != "software")
+            if (preset is not null && encoder.IsHardware)
             {
                 throw new FormatException("Use --cm-speed for hardware speed selection.");
             }
 
             c = c with
             {
-                Speed = (speed ?? preset) is { } selectedSpeed ? selectedSpeed : EncoderControl.DefaultSpeed(EncoderControl.Backend(c), c.Codec, c.Av1SoftwareEncoder)
+                Speed = speed ?? preset ?? encoder.DefaultSpeed
             };
             string? mode = Take(video, "cm-rate-control");
             var qualityKeys = new[] { "crf", "cq", "global_quality", "cm-qp", "b:v" }.Where(video.ContainsKey).ToArray();
@@ -368,7 +359,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
             if (qualityKeys.Length == 1)
             {
                 string key = qualityKeys[0], value = Take(video, key)!;
-                string expected = c.EncodingMode == "software" ? "crf" : c.HardwareEncoder.EndsWith("_nvenc", StringComparison.Ordinal) ? "cq" : c.HardwareEncoder.EndsWith("_qsv", StringComparison.Ordinal) ? "global_quality" : "cm-qp";
+                string expected = encoder.QualityOption.TrimStart('-');
                 if (key != "b:v" && key != expected)
                 {
                     throw new FormatException("The selected backend requires -" + expected + " for quality.");
@@ -379,12 +370,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
                     VideoBitrate = EncoderOptions.Bitrate(value)
                 } : c with
                 {
-                    Crf = EncoderOptions.Number(value, 0, EncoderControl.Modern(c.Codec) ? EncoderControl.Backend(c) == "amf" ? 255 : 63 : 51)
+                    Crf = EncoderOptions.Number(value, 0, encoder.Quality.Maximum)
                 };
             }
             c = c with
             {
-                RateControl = mode ?? (qualityKeys.Contains("b:v") ? EncoderControl.Backend(c) == "software" ? "abr" : "vbr" : EncoderControl.DefaultMode(EncoderControl.Backend(c), c.Codec))
+                RateControl = mode ?? (qualityKeys.Contains("b:v") ? encoder.BitrateMode : encoder.DefaultMode)
             };
             if (qualityKeys.Length > 0 && EncoderControl.IsBitrate(c) != (qualityKeys[0] == "b:v"))
             {
@@ -427,7 +418,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
             {
                 c = c with
                 {
-                    BFrames = Int(bf)
+                    BFrames = encoder.BFrames.ValidateOnParse ? EncoderControl.ParseBFrames(bf, encoder.BFrames) : Int(bf)
                 };
             }
 
@@ -671,6 +662,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
         }
         internal static (string Video, string Audio) Additions(WriterConfiguration c)
             => (string.Join(" ", new[] { c.VideoOptions, c.VideoEnabled ? c.ContainerOptions : "" }.Where(x => x.Length > 0)), string.Join(" ", new[] { c.AudioOptions, !c.VideoEnabled ? c.ContainerOptions : "" }.Where(x => x.Length > 0)));
+        internal static string WithoutBFrames(string videoCommand)
+        {
+            var values = Pairs(videoCommand, true);
+            values.Remove("bf");
+            return Format(values);
+        }
+
         internal static WriterConfiguration WithoutMetadata(WriterConfiguration c)
         {
             // 次の出力への適用を切り、編集欄の値と入力文字列をそのまま保持する。
@@ -703,6 +701,23 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration.Commands
         private static string? Take(Dictionary<string, string> values, string key) => values.Remove(key, out var value) ? value : null;
         private static string Format(Dictionary<string, string> values) => Join(values.SelectMany(x => new[] { x.Key.StartsWith("cm-", StringComparison.Ordinal) ? "--" + x.Key : "-" + x.Key, x.Value }));
         private static Dictionary<string, string> Pairs(string text, bool video)
+        {
+            try
+            {
+                return ParsePairs(text, video);
+            }
+            catch (FormatException error)
+            {
+                throw new CommandSyntaxException(video, error);
+            }
+        }
+
+        internal sealed class CommandSyntaxException(bool video, FormatException error) : FormatException(error.Message, error)
+        {
+            internal bool IsVideo { get; } = video;
+        }
+
+        private static Dictionary<string, string> ParsePairs(string text, bool video)
         {
             var tokens = EncoderOptions.Tokenize(text);
             var values = new Dictionary<string, string>(StringComparer.Ordinal);

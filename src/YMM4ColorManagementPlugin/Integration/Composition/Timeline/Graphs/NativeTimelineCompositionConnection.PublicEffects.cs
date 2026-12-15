@@ -6,6 +6,7 @@ using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.Effects;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX;
+using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Icc;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Frames.Ownership;
 using YukkuriMovieMaker.Player.Video;
 using ColorSpace = YMM4ColorManagementPlugin.PluginApi.ColorSpace;
@@ -49,12 +50,31 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
                     throw new InvalidOperationException("The color effect input differs from the preceding graph.");
                 }
 
+                var processor = reader.PublicGraphProcessor!;
+                var kinds = processor.InputKinds;
+                if ((kinds & (ColorInputKinds.NumericRgb | ColorInputKinds.IccRgb)) == ColorInputKinds.NumericRgb)
+                {
+                    if (active.PublicImageInfo is { Color: IccRgbFrameColor })
+                    {
+                        image = ConvertPublicGraphForOrdinaryEffect(call, active);
+                    }
+                    else if (active.PublicImageInfo is null && active.Producer?.Info.IccColor is not null)
+                    {
+                        image = PrepareIccBoundary(call, active, image, toSrgb: true);
+                        if (active.Graph is { } convertedGraph)
+                        {
+                            convertedGraph.Replace(image);
+                        }
+                    }
+                }
+
                 // 既存の完成済み入力を起点にしても、公開エフェクトの出力はここから遅延グラフでつなぐ。
                 if (active.Graph is null)
                 {
+                    var producer = active.Producer ?? throw new InvalidOperationException("The color effect has no completed input.");
                     var graph = new ItemGraph(image, null);
                     call.Resources.Add(graph);
-                    call.OwnGraphDependency((DirectXTransformOutputLease)active.Producer.Retain());
+                    call.OwnGraphDependency((DirectXTransformOutputLease)producer.Retain());
                     active.Graph = graph;
                     call.InternalGraphUsed = true;
                 }
@@ -149,11 +169,12 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
 
             var project = EffectProjectColor.Capture(scope.ProjectEffectColor);
             var working = GetPublicDrawingSpace(call);
-            if (call.PreviewEffectInputs is { } preview && active.CurrentFrameColor is { RgbSemantics: { } semantics } actual &&
-                processor is IColorEffectPreviewInputSource { PreviewInputObserver: { } observer })
+            var icc = input.Color as IccRgbFrameColor;
+            if (call.PreviewEffectInputs is { } preview
+                && (icc is not null || active.CurrentFrameColor?.RgbSemantics is not null)
+                && processor is IColorEffectPreviewInputSource { PreviewInputObserver: { } observer })
             {
-                preview.Record(observer, new(active.ColorState, project, (active.Definitions ?? scope.Definitions).View,
-                    actual.Encoding, actual.Pixels, semantics) { IccProfile = (input.Color as IccRgbFrameColor)?.Profile });
+                preview.Record(observer, new(active.ColorState, project, (active.Definitions ?? scope.Definitions).View, icc));
             }
 
             var interpretation = active.ColorState.InputInterpretation;
@@ -238,8 +259,14 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
             {
                 graph.WorkingStatus = WorkingPlanStatus.Unsupported;
                 active.CurrentFrameColor = null;
+                var interpretation = ManagedInputInterpretation.Unavailable;
+                if (output.Color is IccRgbFrameColor)
+                {
+                    interpretation = interpretation.WithReferencePeak(
+                        output.ToneOutputPeakNits ?? output.ReferencePeakNits, ManagedInputBasisOrigin.EffectOutput);
+                }
                 return new(previous.ProcessingEncoding, previous.Content, previous.MappingHistory, previous.ContextGeneration,
-                    previous.ProcessingSemantics, ManagedInputInterpretation.Unavailable);
+                    previous.ProcessingSemantics, interpretation);
             }
 
             var sameColor = input.Color == output.Color && input.Alpha == output.Alpha;
@@ -278,11 +305,12 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
         private ID2D1Image ConvertPublicGraphForOrdinaryEffect(TimelineUpdateScope call, EffectSequenceState active)
         {
             var icc = (IccRgbFrameColor)active.PublicImageInfo!.Value.Color!;
-            return ConvertPublicEffectGraph(call, active, ColorSpace.Rgb(RgbGamut.Srgb, TransferFunction.Srgb, icc.Luminance));
+            return ConvertPublicEffectGraph(call, active, ColorSpace.Rgb(RgbGamut.Srgb, TransferFunction.Srgb, icc.Luminance),
+                limitToSrgbUnitRange: true);
         }
 
         private ID2D1Image ConvertPublicEffectGraph(TimelineUpdateScope call, EffectSequenceState active, ColorSpace target,
-            bool preservePublication = false)
+            bool preservePublication = false, bool limitToSrgbUnitRange = false)
         {
             var scope = call.Scope;
             var graph = active.Graph!;
@@ -308,15 +336,26 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline
                     throw new NotSupportedException($"The color effect graph converter is unavailable ({created.Status}).");
                 }
 
+                var whiteNits = scope.ColorOperation.InputPlacement.SdrWhiteNits;
                 var plan = new ColorTransformPlan(new RgbFrameColor(target));
-                var conditions = new ColorConversionConditions(scope.ColorOperation.InputPlacement.SdrWhiteNits);
+                var conditions = new ColorConversionConditions(whiteNits);
                 var converted = node.Update(graph.Image, new(input, GetPublicEffectUpdateId(call, active)), plan, conditions);
                 if (!converted.TryGet(out var output))
                 {
                     throw new NotSupportedException($"The color effect output cannot be connected ({converted.Status}): {converted.Detail}");
                 }
 
-                graph.Replace(node.Output);
+                if (limitToSrgbUnitRange)
+                {
+                    using var limited = DirectXIccGraph.ClampPremultipliedRgb(scope.NativeContext, node.Output);
+                    graph.Replace(limited);
+                    output = output with { ToneOutputPeakNits = null, ReferencePeakNits = target.Luminance.LinearUnitNits ?? whiteNits };
+                }
+                else
+                {
+                    graph.Replace(node.Output);
+                }
+
                 if (graph.StaticParentEffects is { } proof)
                 {
                     if (input.Color is not RgbFrameColor)

@@ -6,15 +6,45 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Native
 {
     internal static unsafe class NativeEncodingError
     {
+        private const int FunctionNotImplemented = -40;
+
+        internal static void CheckD3D11DeviceInitialization(int result)
+        {
+            const string operation = "D3D11VA device";
+            // FFmpeg は D3D11 のビデオインターフェイスが取得できない場合もこの値を返す。
+            if (result == AVERROR_UNKNOWN)
+            {
+                throw new NativeInputNotSupportedException(operation, Describe(result, operation));
+            }
+
+            CheckCapability(result, operation);
+        }
+
         internal static void CheckCapability(int result, string operation)
         {
             if (result == AVERROR(ENOMEM))
             {
                 throw new OutOfMemoryException(Describe(result, operation));
             }
-            if (result < 0)
+            if (result == AVERROR(EINVAL) || result == AVERROR_OPTION_NOT_FOUND ||
+                result == AVERROR_BSF_NOT_FOUND || result == AVERROR_MUXER_NOT_FOUND || result == FunctionNotImplemented)
             {
-                throw new NotSupportedException(Describe(result, operation));
+                // FFmpeg の Windows ビルドで -40 は ENOSYS。
+                throw new NativeInputNotSupportedException(operation, Describe(result, operation));
+            }
+
+            Check(result, operation);
+        }
+
+        internal static void Rollback(Exception primary, Action cleanup)
+        {
+            try
+            {
+                cleanup();
+            }
+            catch (Exception failure)
+            {
+                throw new AggregateException("Direct video initialization and rollback failed.", primary, failure);
             }
         }
 

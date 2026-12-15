@@ -1,5 +1,4 @@
 // D3D11VA 表面のコピーと、その完了までに必要な参照を管理する。
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Vortice.Direct3D11;
@@ -192,13 +191,25 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
             waitTrace?.Submitted();
         }
 
+        internal bool CanConfirmAfterConversion(DecodedCopyFenceProof proof)
+        {
+            lock (gate)
+            {
+                return MatchesPendingCopy(proof);
+            }
+        }
+
+        private bool MatchesPendingCopy(DecodedCopyFenceProof proof) =>
+            mergeWithConversion && submitted && !markerSubmitted && !completionConfirmed
+            && !abandoned && !released && !deviceRemoved && ReferenceEquals(queue, proof.Timeline)
+            && proof.Texture == destination!.NativePointer && proof.Value > fenceValueBeforeCopy
+            && proof.Value != ulong.MaxValue;
+
         internal bool TryConfirmCopyAfterConversion(DecodedCopyFenceProof completed)
         {
             lock (gate)
             {
-                if (!mergeWithConversion || !submitted || markerSubmitted || completionConfirmed
-                    || abandoned || released || !ReferenceEquals(queue, completed.Timeline)
-                    || completed.Texture != destination!.NativePointer || completed.Value <= fenceValueBeforeCopy)
+                if (!MatchesPendingCopy(completed))
                 {
                     return false;
                 }
@@ -210,11 +221,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
             }
         }
 
-        internal void WaitForCompletion(TimeSpan timeout)
+        internal void WaitForCompletion(D3D11CompletionDeadline deadline, CancellationToken cancellationToken = default)
         {
-            var deadline = Environment.TickCount64 + checked((long)timeout.TotalMilliseconds);
-            var waitStart = Stopwatch.GetTimestamp();
-            var spin = new SpinWait();
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(released || abandoned, this);
@@ -226,37 +234,26 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                 EnsureStandaloneMarker();
             }
 
-            while (Environment.TickCount64 < deadline)
+            deadline.Wait(Poll, queue!.SupportsFence, cancellationToken, waitTrace,
+                "The D3D11VA copy completion deadline expired.");
+
+            bool Poll()
             {
-                bool useFence;
                 lock (gate)
                 {
                     ObjectDisposedException.ThrowIf(released || abandoned, this);
-                    if (TryObserveCompletion())
+                    var ready = TryObserveCompletion();
+                    if (deviceRemoved)
                     {
-                        if (deviceRemoved)
-                        {
-                            throw new IOException("The D3D11VA decoder device was removed.");
-                        }
-
-                        return;
+                        throw new IOException("The D3D11VA decoder device was removed.");
                     }
-
-                    useFence = queue!.SupportsFence;
+                    return ready;
                 }
-
-                var pollPause = waitTrace is null ? 0 : Stopwatch.GetTimestamp();
-                D3D11PendingCanonicalCompletion.PauseBeforeCompletionPoll(ref spin, waitStart, useFence);
-                waitTrace?.Slept(pollPause, Stopwatch.GetTimestamp());
             }
-
-            waitTrace?.Emit("timeout");
-            throw new TimeoutException("The D3D11VA copy completion deadline expired.");
         }
 
         private bool TryObserveCompletion()
         {
-            var pollStart = waitTrace is null ? 0 : Stopwatch.GetTimestamp();
             var completedValue = queue!.CompletedValue;
             if (completedValue == ulong.MaxValue || queue.IsDeviceRemoved())
             {
@@ -273,7 +270,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
             var ready = queue.SupportsFence
                 ? completedValue >= standaloneFenceValue
                 : IsQueryComplete();
-            waitTrace?.Polled(pollStart, Stopwatch.GetTimestamp(), ready);
             if (ready)
             {
                 completionConfirmed = true;
@@ -281,7 +277,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                 {
                     Interlocked.Increment(ref standaloneFenceCompletions);
                 }
-                waitTrace?.Emit("complete");
             }
 
             return ready;

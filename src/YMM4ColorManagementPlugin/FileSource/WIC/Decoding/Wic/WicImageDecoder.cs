@@ -29,7 +29,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
             return bytes;
         }
 
-        internal static FileStream OpenRead(string filePath, InputCpuMemoryBudget? budget = null)
+        internal static FileStream OpenRead(string filePath)
         {
             var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             try
@@ -79,13 +79,14 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
             }
 
             Interlocked.Increment(ref DecodeAttemptsForTests);
-            var storage = OriginalImageMetadataReader.Read(bytes, retrieve: false);
+            var storage = OriginalImageMetadataReader.Read(bytes);
+            storage.RequireProfileLocation();
             using var stream = new MemoryStream(bytes, false);
             using var factory = new IWICImagingFactory();
             using var decoder = factory.CreateDecoderFromStream(stream, DecodeOptions.CacheOnDemand);
             if (decoder.FrameCount != 1)
             {
-                throw WicImageReadFailure.UseStandardWic(new NotSupportedException("multiple-image-frames"));
+                throw new WicImageReadFailure.StandardDecoderRequired("multiple-image-frames");
             }
 
             using var frame = decoder.GetFrame(0);
@@ -100,17 +101,16 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
             }
             // 整数サンプルと変換器・デコーダーの作業領域が同時に必要なときの容量を予約する。
             // 取得後は保存するサンプル配列と ICC の容量に絞る。
-            // ICC の形式上限は 16 MiB で、予約には同時に保持するコピーも含める。
-            claim = budget?.Reserve(checked(count * 48 + (storage.Declarations.IccState != EmbeddedImageIccState.Absent ? 64L * 1024 * 1024 : 0)), "wic-decode-and-original");
+            // ICC の形式上限は 16 MiB。予約にはデコーダーの作業領域も含める。
+            claim = budget?.Reserve(checked(count * 48 + (storage.HasProfile ? 64L * 1024 * 1024 : 0)), "wic-decode-and-original");
             BeforePixelsAllocationForTests?.Invoke();
-            storage = OriginalImageMetadataReader.Read(bytes);
+            cancellation.ThrowIfCancellationRequested();
+            var profile = storage.ReadProfile(bytes);
             var sourceFormat = frame.PixelFormat;
             var depth = SampleDepth(sourceFormat, out var alpha);
             var cmyk = sourceFormat == PixelFormat.Format32bppCMYK || sourceFormat == PixelFormat.Format64bppCMYK
                 || sourceFormat == PixelFormat.Format40bppCMYKAlpha || sourceFormat == PixelFormat.Format80bppCMYKAlpha;
             var acquisitionId = Guid.NewGuid();
-            var declarations = storage.Declarations;
-            var profile = storage.Profile;
             var indexed = sourceFormat == PixelFormat.Format1bppIndexed ? 1 : sourceFormat == PixelFormat.Format2bppIndexed ? 2 :
                 sourceFormat == PixelFormat.Format4bppIndexed ? 4 : sourceFormat == PixelFormat.Format8bppIndexed ? 8 : 0;
             if (indexed > 0)
@@ -141,12 +141,10 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
                     }
                 }
                 cancellation.ThrowIfCancellationRequested();
-                return new(width, height, device, new(storage.Container, default,
-                    profile, "native CMYK integer components; no RGB storage conversion", sourceFormat, depth, alpha, acquisitionId)
+                return new(width, height, device, new(default, profile, depth, alpha, acquisitionId)
                 {
                     Dpi = dpi,
-                    ColorModel = ImageDeviceColorModel.Cmyk,
-                    Declarations = declarations
+                    ColorModel = ImageDeviceColorModel.Cmyk
                 }, separateAlpha: separate);
             }
             using var converter = factory.CreateFormatConverter();
@@ -161,11 +159,8 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
             }
             finally { pinned.Free(); }
             cancellation.ThrowIfCancellationRequested();
-            return new(width, height, pixels, new(storage.Container, default, profile,
-                "integer-storage;original-container-color-declarations-inspected;ICC-interpretation-pending", sourceFormat, depth, alpha,
-                acquisitionId)
+            return new(width, height, pixels, new(default, profile, depth, alpha, acquisitionId)
             {
-                Declarations = declarations,
                 Dpi = dpi,
                 OriginalIndexDepth = storage.OriginalIndexDepth > 0 ? storage.OriginalIndexDepth : indexed,
                 OriginalGray = storage.OriginalGray || sourceFormat == PixelFormat.Format8bppGray || sourceFormat == PixelFormat.Format16bppGray
@@ -229,7 +224,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
                 return 8;
             }
 
-            throw new NotSupportedException("image-native-pixel-format-unsupported");
+            throw new WicImageReadFailure.StandardDecoderRequired("image-native-pixel-format-unsupported");
         }
     }
 }

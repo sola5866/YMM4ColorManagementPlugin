@@ -17,8 +17,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts
     }
 
     internal sealed record DecodedImageColorFacts(
-        string Container, ImageColorAuthority Authority, byte[] IccProfile, string SdrEvidence,
-        Guid SourcePixelFormat, int SampleDepth, AlphaMode SourceAlphaMode, Guid AcquisitionId)
+        ImageColorAuthority Authority, byte[] IccProfile, int SampleDepth, AlphaMode SourceAlphaMode, Guid AcquisitionId)
     {
         internal PluginApi.ColorDpi? Dpi { get; init; }
         internal ImageDeviceColorModel ColorModel { get; init; } = ImageDeviceColorModel.Rgb;
@@ -27,10 +26,6 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts
             get; init;
         }
         internal int OriginalIndexDepth
-        {
-            get; init;
-        }
-        internal ImageColorDeclarations? Declarations
         {
             get; init;
         }

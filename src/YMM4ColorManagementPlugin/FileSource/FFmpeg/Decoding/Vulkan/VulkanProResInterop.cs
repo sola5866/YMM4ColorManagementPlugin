@@ -17,8 +17,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
         internal const int TransferDestination = 7;
         internal const int R16Unorm = 70;
         internal const int R16Uint = 74;
-        internal const uint TextureKmt = 0x10;
-        internal const uint D3D11Fence = 8;
+        internal const uint D3D11Texture = 0x08;
         internal const uint ImageUsage = 2 | 4 | 16; // 転送先、サンプル、D3D11 の描画先用の共有形式
         private const uint ExpectedAvutilVersion = (60 << 16) | (30 << 8) | 100;
 
@@ -61,6 +60,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
         [StructLayout(LayoutKind.Explicit)]
         internal struct Frames
         {
+            [FieldOffset(0)] internal int Tiling;
             [FieldOffset(4)] internal uint Usage;
             [FieldOffset(88)] internal fixed int Formats[8];
             [FieldOffset(120)] internal int LayerCount;
@@ -175,22 +175,17 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal struct SemaphoreImport
+        internal struct KeyedMutex
         {
             internal int Type;
             internal void* Next;
-            internal ulong Semaphore;
-            internal uint Flags, HandleType;
-            internal nint Handle, Name;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        internal struct SemaphoreType
-        {
-            internal int Type;
-            internal void* Next;
-            internal uint Kind;
-            internal ulong InitialValue;
+            internal uint AcquireCount;
+            internal ulong* AcquireMemory;
+            internal ulong* AcquireKeys;
+            internal uint* AcquireTimeouts;
+            internal uint ReleaseCount;
+            internal ulong* ReleaseMemory;
+            internal ulong* ReleaseKeys;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -289,11 +284,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
             decoder is not null && decoder->Device != 0 && decoder->PhysicalDevice != 0
             && decoder->LockQueue != null && decoder->UnlockQueue != null && decoder->GraphicsQueueCount != 0
             && decoder->HasExtension("VK_KHR_external_memory_win32")
-            && decoder->HasExtension("VK_KHR_external_semaphore_win32")
+            && decoder->HasExtension("VK_KHR_win32_keyed_mutex")
             && GetLuid(decoder->PhysicalDevice) == luid
             && SupportsSharedImages(decoder->PhysicalDevice, width, height);
 
-        private static long? GetLuid(nint physicalDevice)
+        internal static long? GetLuid(nint physicalDevice)
         {
             var id = new IdProperties { Type = 1000071004 };
             var properties = stackalloc ulong[128];
@@ -305,19 +300,20 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
 
         private static bool SupportsSharedImages(nint physicalDevice, int width, int height)
         {
-            var external = new ExternalType { Type = 1000071000, HandleType = TextureKmt };
+            var external = new ExternalType { Type = 1000071000, HandleType = D3D11Texture };
             var query = new ExternalImageQuery { Type = 1000059004, Next = &external, Kind = 1, Format = R16Uint, Usage = ImageUsage };
             var handles = new ExternalImageProperties { Type = 1000071001 };
             var properties = new ImageProperties { Type = 1000059003, Next = &handles };
             return vkGetPhysicalDeviceImageFormatProperties2(physicalDevice, &query, &properties) == 0
-                && (handles.Features & 4) != 0 && width <= properties.MaxExtent.Width && height <= properties.MaxExtent.Height;
+                && (handles.Features & 4) != 0 && (handles.Compatible & D3D11Texture) != 0
+                && width > 0 && height > 0 && width <= properties.MaxExtent.Width && height <= properties.MaxExtent.Height;
         }
 
         internal static void Check(int result, string operation)
         {
             if (result != 0)
             {
-                throw new InvalidOperationException($"{operation} returned VkResult {result}.");
+                throw new VulkanOperationException(operation, result);
             }
         }
 
@@ -331,8 +327,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
         [DllImport("vulkan-1.dll")] internal static extern int vkAllocateMemory(nint device, Allocation* info, nint allocator, ulong* memory);
         [DllImport("vulkan-1.dll")] internal static extern void vkFreeMemory(nint device, ulong memory, nint allocator);
         [DllImport("vulkan-1.dll")] internal static extern int vkBindImageMemory(nint device, ulong image, ulong memory, ulong offset);
-        [DllImport("vulkan-1.dll")] internal static extern int vkCreateSemaphore(nint device, CreateFlags* info, nint allocator, ulong* semaphore);
-        [DllImport("vulkan-1.dll")] internal static extern void vkDestroySemaphore(nint device, ulong semaphore, nint allocator);
         [DllImport("vulkan-1.dll")] internal static extern int vkCreateCommandPool(nint device, CommandPool* info, nint allocator, ulong* pool);
         [DllImport("vulkan-1.dll")] internal static extern void vkDestroyCommandPool(nint device, ulong pool, nint allocator);
         [DllImport("vulkan-1.dll")] internal static extern int vkResetCommandPool(nint device, ulong pool, uint flags);
@@ -348,6 +342,13 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan
         [DllImport("vulkan-1.dll")] internal static extern int vkResetFences(nint device, uint count, ulong* fences);
         [DllImport("vulkan-1.dll")] internal static extern int vkWaitForFences(nint device, uint count, ulong* fences, uint waitAll, ulong nanoseconds);
         [DllImport("vulkan-1.dll")] internal static extern int vkQueueSubmit(nint queue, uint count, Submission* submissions, ulong fence);
+    }
+
+    internal sealed class VulkanOperationException(string operation, int result, string? details = null)
+        : InvalidOperationException($"{operation} returned VkResult {result}." + (details is null ? "" : " " + details))
+    {
+        internal bool DeviceLost => result == -4; // VK_ERROR_DEVICE_LOST
+        internal bool MemoryExhausted => result is -1 or -2; // VK_ERROR_OUT_OF_HOST_MEMORY / VK_ERROR_OUT_OF_DEVICE_MEMORY
     }
 }
 

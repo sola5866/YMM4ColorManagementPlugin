@@ -26,16 +26,19 @@
     <value>Audio codec</value>
   </data>
   <data name="AudioCommand" xml:space="preserve">
-    <value>Audio command</value>
+    <value>Audio and container command</value>
   </data>
   <data name="AudioCommandHelp" xml:space="preserve">
-    <value>AAC additions: -aac_coder twoloop|fast, -cutoff Hz. MP4 additions: -movflags +faststart. Commands only: -c:a aac|libopus|flac|pcm_s16le|pcm_s24le|pcm_f32le, -b:a, -ac 1|2, --cm-audio-hz, --cm-audio-rate abr|vbr|cvbr|cbr, --cm-audio-format s16|s24|f32, --cm-audio-compression, --cm-audio-dither auto|none|tpdf, -f mp4|matroska, -an. Containers must agree with the video command.</value>
+    <value>Additional audio and container arguments</value>
+  </data>
+  <data name="AudioCommandOnlyHelp" xml:space="preserve">
+    <value>Audio and container output arguments</value>
   </data>
   <data name="AudioCommandPreview" xml:space="preserve">
-    <value>Audio arguments for the separate FFmpeg process</value>
+    <value>Audio and container arguments</value>
   </data>
   <data name="AudioCommandPreviewHelp" xml:space="preserve">
-    <value>These audio and final container options are passed to a separate FFmpeg process. Input files and internal mux and synchronization options are omitted.</value>
+    <value>Audio and final container arguments for a separate FFmpeg process.</value>
   </data>
   <data name="AudioRateControl" xml:space="preserve">
     <value>Audio rate control</value>
@@ -46,8 +49,11 @@
   <data name="AudioSettings" xml:space="preserve">
     <value>Audio settings</value>
   </data>
-  <data name="Automatic16BitTPDF24BitNone" xml:space="preserve">
-    <value>Automatic (16-bit: TPDF; 24-bit: none)</value>
+  <data name="DitherAutoNone" xml:space="preserve">
+    <value>Auto (None)</value>
+  </data>
+  <data name="DitherAutoTpdf" xml:space="preserve">
+    <value>Auto (TPDF)</value>
   </data>
   <data name="Automatic2SecondsOfTargetBitrate" xml:space="preserve">
     <value>Automatic (2 seconds of target bitrate)</value>
@@ -66,6 +72,15 @@
   </data>
   <data name="BFrames" xml:space="preserve">
     <value>B-frames</value>
+  </data>
+  <data name="H264AmfBFrames" xml:space="preserve">
+    <value>B-frames (0–3)</value>
+  </data>
+  <data name="ErrorH264AmfBFrames" xml:space="preserve">
+    <value>For H.264 AMF, enter a whole number from 0 to 3 for B-frames or leave the field blank. In commands, omit -bf for automatic selection.</value>
+  </data>
+  <data name="AmfBFramesRecovery" xml:space="preserve">
+    <value>The saved H.264 AMF B-frame count exceeded the limit and was reset to Auto.</value>
   </data>
   <data name="BackendAMF" xml:space="preserve">
     <value>AMF</value>
@@ -109,6 +124,10 @@
   </data>
   <data name="ClippingLuminanceNit" xml:space="preserve">
     <value>Clipping luminance (nit)</value>
+  </data>
+  <data name="CheckSettingsField" xml:space="preserve">
+    <value>Check {0}.</value>
+    <comment>{0} is the label of the setting the user can edit.</comment>
   </data>
   <data name="CodecAac" xml:space="preserve">
     <value>AAC-LC</value>
@@ -178,9 +197,6 @@
   <data name="DuplicateOption" xml:space="preserve">
     <value>Duplicate option: {0}</value>
     <comment>各言語で同じ書式項目（{0}）を使う。</comment>
-  </data>
-  <data name="EncoderUnavailableSuffix" xml:space="preserve">
-    <value> (unavailable in this FFmpeg)</value>
   </data>
   <data name="EncodingMethod" xml:space="preserve">
     <value>Encoding method</value>
@@ -323,6 +339,9 @@
   <data name="ErrorVBRMaximumBitrateMustExceedTheTarget" xml:space="preserve">
     <value>VBR maximum bitrate must exceed the target and be at most 1000 Mbps.</value>
   </data>
+  <data name="ErrorVbrAverageBitrateLimit" xml:space="preserve">
+    <value>Set the VBR average bitrate below 1000 Mbps.</value>
+  </data>
   <data name="ErrorVBVBufferMustBePositiveAndFit" xml:space="preserve">
     <value>VBV buffer must be positive and fit a 32-bit integer.</value>
   </data>
@@ -335,6 +354,10 @@
   <data name="ErrorWriterSettingsChangedInAnotherWindowOr" xml:space="preserve">
     <value>Writer settings changed in another window or process. Reload before saving.</value>
   </data>
+  <data name="ExpectedCommandOption" xml:space="preserve">
+    <value>Expected an option: {0}</value>
+    <comment>{0} is the token found where an option name was expected.</comment>
+  </data>
   <data name="ExposureEV" xml:space="preserve">
     <value>Exposure (EV)</value>
   </data>
@@ -344,11 +367,12 @@
   <data name="SelectFfmpegFolder" xml:space="preserve">
     <value>Select FFmpeg folder</value>
   </data>
+  <data name="FieldValidationMessage" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} is the field label and {1} is the validation error.</comment>
+  </data>
   <data name="FLACCompressionLevel" xml:space="preserve">
     <value>FLAC compression level</value>
-  </data>
-  <data name="FfmpegUnselectedSuffix" xml:space="preserve">
-    <value> (FFmpeg not selected; unverified)</value>
   </data>
   <data name="FixedQuantizationCQP" xml:space="preserve">
     <value>Fixed quantization (CQP)</value>
@@ -381,7 +405,7 @@
     <value>Green y</value>
   </data>
   <data name="HDRTargetPeakNit" xml:space="preserve">
-    <value>HDR target peak luminance (nit)</value>
+    <value>HDR output peak (nit)</value>
   </data>
   <data name="HeightPx" xml:space="preserve">
     <value>Height (px)</value>
@@ -396,7 +420,7 @@
     <value>Include video</value>
   </data>
   <data name="InputPeakHelp" xml:space="preserve">
-    <value>Specify the composite input peak. This is not an automatically detected value.</value>
+    <value>Peak luminance after compositing.</value>
   </data>
   <data name="InputPeakNit" xml:space="preserve">
     <value>Input peak luminance (nit)</value>
@@ -480,7 +504,7 @@
     <comment>各言語で同じ書式項目（{0}、{1}）を使う。</comment>
   </data>
   <data name="OutputPeakNit" xml:space="preserve">
-    <value>Target peak luminance (nit)</value>
+    <value>Möbius target luminance (nit)</value>
   </data>
   <data name="PixelFormat" xml:space="preserve">
     <value>Pixel format</value>
@@ -506,12 +530,12 @@
   <data name="PresetHevc" xml:space="preserve">
     <value>HEVC Main10</value>
   </data>
-  <data name="Preview" xml:space="preserve">
-    <value>FFmpeg process arguments</value>
+  <data name="CommandPreviewUnavailable" xml:space="preserve">
+    <value>Arguments are unavailable.</value>
   </data>
   <data name="PreviousValidPreviewNotice" xml:space="preserve">
-    <value>
-The command previews show the last valid values.</value>
+    <value>Last valid arguments&#10;{0}</value>
+    <comment>{0} is the retained FFmpeg argument string for this preview.</comment>
   </data>
   <data name="ProfileLabelHDRBT2100HLG" xml:space="preserve">
     <value>HDR BT.2100 HLG</value>
@@ -601,7 +625,7 @@ The command previews show the last valid values.</value>
     <value>Speed</value>
   </data>
   <data name="SpeedCompressionPreset" xml:space="preserve">
-    <value>Speed / compression preset</value>
+    <value>Speed preset</value>
   </data>
   <data name="SpeedP1" xml:space="preserve">
     <value>P1 fastest</value>
@@ -623,6 +647,9 @@ The command previews show the last valid values.</value>
   </data>
   <data name="ToneMapping" xml:space="preserve">
     <value>Tone mapping</value>
+  </data>
+  <data name="UnclosedCommandQuotation" xml:space="preserve">
+    <value>Unclosed quotation mark.</value>
   </data>
   <data name="UnsupportedContainer" xml:space="preserve">
     <value>Unsupported file format: {0}</value>
@@ -664,13 +691,16 @@ The command previews show the last valid values.</value>
     <value>Video command</value>
   </data>
   <data name="VideoCommandHelp" xml:space="preserve">
-    <value>GUI additions: -x265-params (cannot override GOP/B-frames), -movflags. Commands only: -c:v, -pix_fmt, -color_range, -s, -r, -crf/-cq/-global_quality/--cm-qp, --cm-rate-control crf|icq|cq|cqp|abr|vbr|cbr, -b:v, -maxrate, -bufsize (bits), -g, -bf, --cm-speed. Writer options: --cm-color-space project|sdr-bt709|sdr-bt2020|srgb|hdr-bt2100-pq|hdr-bt2100-hlg, --cm-reference-white, --cm-target-peak, --cm-tone clip|auto, --cm-gamut clip, --cm-mastering Rx,Ry,Gx,Gy,Bx,By,Wx,Wy,minNits,maxNits, --cm-max-cll MaxCLL,MaxFALL. Disable video: -vn. Omitted values use defaults; size, FPS and color space match the project.</value>
+    <value>Additional video arguments</value>
+  </data>
+  <data name="VideoCommandOnlyHelp" xml:space="preserve">
+    <value>Video output arguments</value>
   </data>
   <data name="VideoCommandPreview" xml:space="preserve">
-    <value>Video arguments for the separate FFmpeg process</value>
+    <value>Video arguments</value>
   </data>
   <data name="VideoCommandPreviewHelp" xml:space="preserve">
-    <value>These video options apply when FFmpeg runs as a separate process. The intermediate file is MP4. The audio preview also shows the final container.</value>
+    <value>Video arguments for a separate FFmpeg process.</value>
   </data>
   <data name="VideoSettings" xml:space="preserve">
     <value>Video settings</value>
@@ -692,19 +722,27 @@ The command previews show the last valid values.</value>
   </data>
   <data name="PluginName" xml:space="preserve"><value>Color Management FFmpeg Output</value></data>
   <data name="OutputColorSpace" xml:space="preserve"><value>Output color space</value></data>
-  <data name="MatchProjectValue" xml:space="preserve"><value>Match project ({0})</value></data>
-  <data name="PixelFormatHelp" xml:space="preserve"><value>Select the pixel format for the chosen bit depth.</value></data>
-  <data name="ProjectColorPreviewUnavailable" xml:space="preserve"><value>Project color and video commands are shown when the color management adapter is connected. You can edit and save the ordinary settings.</value></data>
+  <data name="MatchProjectValue" xml:space="preserve"><value>{0} (project)</value></data>
+  <data name="ProjectColorPreviewUnavailable" xml:space="preserve"><value>Video arguments are unavailable because the project color settings could not be read.</value></data>
   <data name="ErrorOutputDimensionsOutOfRange" xml:space="preserve"><value>Output dimensions must be between 1 and 16384 pixels per side.</value></data>
   <data name="FrameRateValue" xml:space="preserve"><value>{0} fps</value></data>
   <data name="WriterConnectionNotReady" xml:space="preserve"><value>The color management Writer connection is not ready.</value></data>
-  <data name="GpuEncodingHint" xml:space="preserve">
-    <value>With supported settings and hardware, video is encoded directly on the GPU.</value>
-  </data>
   <data name="HardwareEncoderOpenFailed" xml:space="preserve">
     <value>Could not start {0}. Check your video settings and make sure you have a compatible GPU and driver. You can also select software encoding if your FFmpeg build supports it.</value>
   </data>
   <data name="VideoEncoderMissing" xml:space="preserve">
     <value>The selected FFmpeg build does not include {0}. Choose a build with this encoder or select another encoding method.</value>
+  </data>
+  <data name="OutputMuxerMissing" xml:space="preserve">
+    <value>The selected FFmpeg build cannot write {0}. Change the file format or choose a build that supports it.</value>
+    <comment>{0} is the file format shown in the editor, such as MP4 or MKV.</comment>
+  </data>
+  <data name="AudioEncoderMissing" xml:space="preserve">
+    <value>The selected FFmpeg build does not include the audio encoder {0}. Change the audio codec or choose a build that includes this encoder.</value>
+    <comment>{0} is the FFmpeg audio encoder name.</comment>
+  </data>
+  <data name="EncoderPixelFormatUnavailable" xml:space="preserve">
+    <value>In the selected FFmpeg build, {0} does not list {1} as a supported input pixel format. Change the pixel format, bit depth, or encoding method, or choose a build that supports the format.</value>
+    <comment>{0} is the FFmpeg video encoder name and {1} is the requested input pixel format.</comment>
   </data>
 </root>

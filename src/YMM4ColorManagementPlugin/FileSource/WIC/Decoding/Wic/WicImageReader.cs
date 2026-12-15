@@ -50,7 +50,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
             }
 
             cancellation.ThrowIfCancellationRequested();
-            using var file = WicImageDecoder.OpenRead(path, budget);
+            using var file = WicImageDecoder.OpenRead(path);
             using var encodedRead = budget?.Reserve(file.Length, "wic-encoded-file-read");
             var bytes = new byte[checked((int)file.Length)];
             encodedRead?.Commit();
@@ -243,22 +243,11 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
             }
             internal DecodedImageColorFacts ResolveOriginal()
             {
-                var facts = ImageColorInterpretation.ResolveOriginal(Current.Facts);
+                var facts = Current.ResolveOriginalFacts();
                 return facts with
                 {
                     IccProfile = (byte[])facts.IccProfile.Clone()
                 };
-            }
-            internal DecodedImageColorFacts Facts
-            {
-                get
-                {
-                    var facts = Current.Facts;
-                    return facts with
-                    {
-                        IccProfile = (byte[])facts.IccProfile.Clone()
-                    };
-                }
             }
             internal Lease Retain() => (Volatile.Read(ref owner) ?? throw new ObjectDisposedException(nameof(Lease))).Retain(Current);
             public void Dispose()

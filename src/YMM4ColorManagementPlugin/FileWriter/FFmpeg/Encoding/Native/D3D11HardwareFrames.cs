@@ -8,7 +8,7 @@ using Device = Vortice.Direct3D11.ID3D11Device;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Native
 {
-    /// <summary>ジョブの開始時に個別の P010 面を確保し、NVENC が参照を返した面だけを再利用します。</summary>
+    /// <summary>ジョブの開始時に個別の P010 面を確保し、エンコーダーが参照を返した面だけを再利用します。</summary>
     internal sealed unsafe class D3D11HardwareFrames : IDisposable
     {
         private readonly AVFrame*[] surfaces;
@@ -35,7 +35,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Native
                 var nativeDevice = (AVD3D11VADeviceContext*)((AVHWDeviceContext*)deviceContext->data)->hwctx;
                 Marshal.AddRef(device.NativePointer);
                 nativeDevice->device = (global::FFmpeg.AutoGen.ID3D11Device*)device.NativePointer;
-                NativeEncodingError.CheckCapability(av_hwdevice_ctx_init(deviceContext), "D3D11VA device");
+                NativeEncodingError.CheckD3D11DeviceInitialization(av_hwdevice_ctx_init(deviceContext));
 
                 frameContext = av_hwframe_ctx_alloc(deviceContext);
                 if (frameContext == null)
@@ -60,9 +60,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Native
                     targets[i] = CreateViews(device, surfaces[i], width, height);
                 }
             }
-            catch
+            catch (Exception primary)
             {
-                Dispose();
+                NativeEncodingError.Rollback(primary, Dispose);
                 throw;
             }
         }
@@ -83,7 +83,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Native
                     continue;
                 }
 
-                NativeEncodingError.Check(av_frame_ref(input, surfaces[slot]), "P010 frame reference");
+                NativeEncodingError.CheckCapability(av_frame_ref(input, surfaces[slot]), "P010 frame reference");
                 target = targets[slot];
                 return true;
             }

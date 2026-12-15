@@ -57,7 +57,18 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                         throw new InvalidDataException("Writer input does not match the attached color, surface or update.");
                     }
 
-                    WriteNativeFrame(frame.Bitmap, frame.GraphicsDevices);
+                    // 送信側の失敗は次の面を借りる前に伝える。最後の面なら CompleteInput が伝える。
+                    pipeline?.ThrowIfFaulted();
+                    try
+                    {
+                        WriteNativeFrame(frame.Bitmap, frame.GraphicsDevices);
+                    }
+                    catch (Exception error) when (ReferenceEquals(error, pipeline?.WorkerFailure))
+                    {
+                        // 受付時に再送出された非同期例外。コピー前か完了後なので、借用を正常に終える。
+                        return;
+                    }
+
                     previous = info.UpdateId;
                 }
             }

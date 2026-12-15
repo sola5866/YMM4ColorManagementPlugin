@@ -7,8 +7,6 @@ using YukkuriMovieMaker.Commons;
 using YMM4ColorManagementPlugin.FileSource.WIC.Execution.Icc;
 using YMM4ColorManagementPlugin.FileSource.WIC.Execution.Memory;
 using YMM4ColorManagementPlugin.FileSource.WIC.Execution.Retirement;
-using YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts;
-using AlphaMode = YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts.AlphaMode;
 
 namespace YMM4ColorManagementPlugin.FileSource.WIC.Publication
 {
@@ -46,7 +44,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Publication
                 ID2D1Bitmap? bitmap = null;
                 var failures = new List<Exception>();
                 var bytes = checked((long)original.Width * original.Height * 16);
-                var icc = !original.Icc.IsEmpty;
+                var icc = original.IccByteLength > 0;
                 var unknown = false;
                 try
                 {
@@ -57,15 +55,15 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Publication
                     var capacity = InputResourceMemory.For(d3d, host: host)!;
                     final = InputResourceMemory.Reserve(capacity, bytes / 4, 0, "wic-standard-output");
                     temporary = InputResourceMemory.Reserve(capacity, icc ? checked(bytes * 3) : bytes, 0, "wic-standard-intermediate");
-                    workspace = host.CpuMemory.Reserve(checked(bytes * (icc ? 2 : 1) + (icc ? original.Icc.Length * 2L + 4L * 1024 * 1024 : 0)), "wic-standard-workspace");
+                    workspace = host.CpuMemory.Reserve(checked(bytes * (icc ? 2 : 1) + (icc ? original.IccByteLength * 2L + 4L * 1024 * 1024 : 0)), "wic-standard-workspace");
                     query = d3d.CreateQuery(QueryType.Event);
                     final?.Commit();
                     temporary?.Commit();
                     workspace.Commit();
                     try
                     {
-                        var data = new OriginalImageRenderData(original.Width, original.Height, Enum.Parse<ImageDeviceColorModel>(original.Model),
-                            Enum.Parse<AlphaMode>(original.SampleAlpha), original.Icc.ToArray());
+                        var data = new OriginalImageRenderData(original.Width, original.Height, original.Model,
+                            original.SampleAlpha, original.CopyIcc());
                         work.ExecuteAccepted(context, data, original.Samples, original.SeparateAlpha, CancellationToken.None, true);
                     }
                     catch (Exception error) { failures.Add(error); }

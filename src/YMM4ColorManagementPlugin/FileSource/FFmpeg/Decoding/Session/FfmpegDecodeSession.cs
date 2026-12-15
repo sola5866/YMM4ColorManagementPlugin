@@ -179,6 +179,14 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
         }
         internal bool IsVulkanProResDecoder => Volatile.Read(ref resources).IsVulkanProResConfigured;
 
+        internal void ThrowIfRetired()
+        {
+            if (Volatile.Read(ref terminalFault) is { } fault)
+            {
+                throw new InvalidOperationException("The FFmpeg decode session was retired after a hardware copy failure.", fault);
+            }
+        }
+
         internal bool IsHardwareDecoder => Volatile.Read(ref resources).HasObservedHardwareFrame;
         internal long? HardwareAdapterLuid => hardwareAdapterLuid;
         internal long DurationTicks
@@ -252,12 +260,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
             object? prepareRawCursorTicket = null, object? adoptRawCursorTicket = null)
         {
             using var required = VideoFramePrefetchBudget.EnterRequired();
-            if (Volatile.Read(ref terminalFault) is { } fault)
-            {
-                throw new InvalidOperationException(
-                    "The D3D11VA decode session was retired after a hardware copy failure.", fault);
-            }
-
+            ThrowIfRetired();
             ObjectDisposedException.ThrowIf(Volatile.Read(ref disposeStarted) != 0, this);
             cancellationToken.ThrowIfCancellationRequested();
             creationCancellation.ThrowIfCancellationRequested();
@@ -294,12 +297,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
             }
             catch (InvalidOperationException)
             {
-                if (Volatile.Read(ref terminalFault) is { } terminal)
-                {
-                    throw new InvalidOperationException(
-                        "The D3D11VA decode session was retired after a hardware copy failure.", terminal);
-                }
-
+                ThrowIfRetired();
                 throw new ObjectDisposedException(nameof(FfmpegDecodeSession));
             }
             return request.Completion.Task.GetAwaiter().GetResult();

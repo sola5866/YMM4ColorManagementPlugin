@@ -4,7 +4,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
 {
     internal static class MuxArgumentBuilder
     {
-        internal static IReadOnlyList<string> Prepared(WriterConfiguration c, ResolvedOutputTarget target, RationalFrameRate? rate,
+        internal static IReadOnlyList<string> Prepared(WriterConfiguration c, ResolvedOutputTarget target,
+            OutputFinalizationPlan finalization, RationalFrameRate? rate,
             ResolvedAudioEncodingPlan? audio, ResolvedAudioSpan? span, string? videoPath, string? audioPath, string output)
         {
             static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
@@ -22,6 +23,10 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
             if (c.VideoEnabled)
             {
                 args.AddRange(["-map", "0:v:0", "-c:v", "copy"]);
+                if (finalization.CopyFilter is { } filter)
+                {
+                    args.AddRange(["-bsf:v", filter]);
+                }
             }
             else
             {
@@ -62,7 +67,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
 
             if (target.Container.Token == "mp4")
             {
-                AppendMp4Options(args, rate, audio?.OutputHz, target.FastStartEnabled);
+                AppendMp4Options(args, rate, audio?.OutputHz, finalization.FastStart == FastStartStage.Mux);
             }
             args.AddRange(["-f", target.Container.Muxer, output]);
             return args.AsReadOnly();
@@ -112,7 +117,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
             }
 
             var audio = AudioEncodingPlanResolver.Resolve(configuration, media);
-            return Prepared(configuration, outputTarget, null, audio, ResolvedAudioSpan.Create(audio, media, 0, samples, false), null, input, output);
+            return Prepared(configuration, outputTarget, OutputFinalizationPlan.ForAudioOnly(outputTarget), null, audio,
+                ResolvedAudioSpan.Create(audio, media, 0, samples, false), null, input, output);
         }
 
         internal static IReadOnlyList<string> Build(ResolvedEncodingPlan plan, long frames, long audioSamples, string videoPath, string audioPath, string muxPath, out long targetSamples)
@@ -125,7 +131,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
             var audio = plan.Configuration.AudioEnabled ? AudioEncodingPlanResolver.Resolve(plan.Configuration, plan.Media) : null;
             var span = audio is null ? null : ResolvedAudioSpan.Create(audio, plan.Media, frames, audioSamples, true);
             targetSamples = span?.OutputSamples ?? 0;
-            return Prepared(plan.Configuration, plan.OutputTarget, plan.OutputRate, audio, span, videoPath, audioPath, muxPath);
+            return Prepared(plan.Configuration, plan.OutputTarget, plan.Finalization, plan.OutputRate, audio, span,
+                videoPath, audioPath, muxPath);
         }
     }
 }

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Vortice.Direct3D11;
@@ -52,13 +51,19 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Gpu.D3D11
         private void WaitForCompletion(TimeSpan timeout, CancellationToken cancellationToken,
             GpuWaitProbe.WaitTrace? waitTrace)
         {
-            var deadline = Environment.TickCount64 + checked((long)timeout.TotalMilliseconds);
-            var waitStart = Stopwatch.GetTimestamp();
-            var spin = new SpinWait();
-            while (Environment.TickCount64 < deadline)
+            new D3D11CompletionDeadline(timeout).Wait(Poll, pendingQuery is null, cancellationToken, waitTrace,
+                "Cross-device consumer copy completion is unknown.");
+            if (pendingQuery is null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var pollStart = waitTrace is null ? 0 : Stopwatch.GetTimestamp();
+                Interlocked.Increment(ref fenceCompletions);
+            }
+            else
+            {
+                Interlocked.Increment(ref queryCompletions);
+            }
+
+            bool Poll()
+            {
                 var producerValue = producerCompletion.CompletedValue;
                 var consumerValue = consumerCompletion.CompletedValue;
                 if (producerValue == ulong.MaxValue || consumerValue == ulong.MaxValue
@@ -67,29 +72,9 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Gpu.D3D11
                     throw new IOException("A cross-device publication D3D11 device was removed during publication.");
                 }
 
-                var ready = producerSignalQueued && producerValue >= pendingProducerValue
+                return producerSignalQueued && producerValue >= pendingProducerValue
                     && ConsumerMarkerCompleted(consumerValue);
-                waitTrace?.Polled(pollStart, Stopwatch.GetTimestamp(), ready);
-                if (ready)
-                {
-                    waitTrace?.Emit("complete");
-                    if (pendingQuery is null)
-                    {
-                        Interlocked.Increment(ref fenceCompletions);
-                    }
-                    else
-                    {
-                        Interlocked.Increment(ref queryCompletions);
-                    }
-                    return;
-                }
-
-                var pauseStart = waitTrace is null ? 0 : Stopwatch.GetTimestamp();
-                D3D11PendingCanonicalCompletion.PauseBeforeCompletionPoll(ref spin, waitStart, pendingQuery is null);
-                waitTrace?.Slept(pauseStart, Stopwatch.GetTimestamp());
             }
-            waitTrace?.Emit("timeout");
-            throw new TimeoutException("Cross-device consumer copy completion is unknown.");
         }
 
         private bool ConsumerMarkerCompleted(ulong completedValue)

@@ -10,7 +10,7 @@ using ColorHost = YMM4ColorManagementPlugin.Rendering.DirectX.ColorManagement;
 
 namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Processing
 {
-    // CST と単体マッピングは同じ公開ノードで処理する。標準経路の処理器は色の文脈がないときに使う。
+    // 標準経路の処理器は色の文脈がないときに使う。
     internal sealed class ColorSpaceTransformVideoEffectProcessor : IColorVideoEffectProcessor, IColorEffectPreviewInputSource
     {
         private readonly CstManagedState item;

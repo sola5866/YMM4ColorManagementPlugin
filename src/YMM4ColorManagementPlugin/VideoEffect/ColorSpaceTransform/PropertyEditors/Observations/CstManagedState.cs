@@ -31,7 +31,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
         private readonly CstManagedState? liveOwner;
         private readonly CstExecutionSnapshot? frozen;
         internal CstExecutionSnapshot Snapshot => frozen ?? effect.CaptureManagedExecution();
-        internal bool PreserveInputEncoding => effect.PreserveInputEncoding;
 
         internal static CstManagedState For(ColorSpaceTransformVideoEffect effect) => effect.ManagedState;
 

@@ -20,7 +20,7 @@ internal static partial class BuildVerification
             ("FileSource.FFmpeg", ["FFmpegVideoFileSourcePlugin"]),
             ("FileSource.WIC", ["WICImageFileSourcePlugin"]),
             ("FileWriter.FFmpeg", ["FFmpegVideoFileWriterPlugin", "Settings.FFmpegVideoFileWriterSettings"]),
-            ("VideoEffect.ColorSpaceTransform", ["ColorSpaceTransformVideoEffect", "GamutMappingVideoEffect", "ToneMappingVideoEffect"]),
+            ("VideoEffect.ColorSpaceTransform", ["ColorSpaceTransformVideoEffect"]),
         ];
         foreach (var (component, types) in entries)
         {
@@ -223,7 +223,7 @@ internal static partial class BuildVerification
         [
             ("Integration", ["TimelineBackground"]),
             ("Rendering.DirectX.Runtime", [
-                "AnalyticTransform", "FixedGraph", "DrawingScan", "EncodedValidation", "CanonicalRgbCopy",
+                "AnalyticTransform", "FixedGraph", "IccDecode", "DrawingScan", "EncodedValidation", "CanonicalRgbCopy",
             ]),
             ("FileWriter.FFmpeg", [
                 "ResizeFp16", "ResizeFp32", "StandardSdr", "PackGeneral", "PackNativeY", "PackNativeUv", "TieQuant",

@@ -89,7 +89,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11
             State = GpuReadbackState.Submitted;
         }
 
-        internal void Read(long frameSequence, byte[] destination, CancellationToken cancellation,
+        internal void Read(long frameSequence, byte[]? destination, CancellationToken cancellation,
             IWriterPipelineStageObserver? timing)
         {
             Require(GpuReadbackState.Submitted);
@@ -105,7 +105,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11
             }
 
             State = GpuReadbackState.Ready;
-            MapAndCopy(destination, cancellation, timing);
+            if (destination is not null)
+            {
+                MapAndCopy(destination, cancellation, timing);
+            }
+
             State = GpuReadbackState.Free;
         }
 

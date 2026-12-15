@@ -71,7 +71,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11
             count--;
         }
 
-        internal void Read(long sequence, byte[] destination, CancellationToken cancellation, IWriterPipelineStageObserver? timing)
+        internal void Read(long sequence, byte[]? destination, CancellationToken cancellation, IWriterPipelineStageObserver? timing)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (!HasPending)

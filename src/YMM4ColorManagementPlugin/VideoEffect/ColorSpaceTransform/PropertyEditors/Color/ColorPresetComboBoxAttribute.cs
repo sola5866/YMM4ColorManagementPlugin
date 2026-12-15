@@ -52,9 +52,18 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
                     if (ItemsSource is ComboBoxItem[] rows)
                     {
                         SetOptions(rows.Select(row => (ColorPresetOption)row.Tag));
-                        GetBindingExpression(ValueProperty)?.UpdateTarget();
+                        RefreshSelection();
                     }
                 }
+            }
+
+            internal void RefreshSelection()
+            {
+                var selector = GetTemplateChild("PART_ComboBox") as ComboBox;
+                // 候補が入れ替わる際に内側の選択が解除される。候補を確定してから設定の値を選び直す。
+                selector?.GetBindingExpression(ItemsControl.ItemsSourceProperty)?.UpdateTarget();
+                GetBindingExpression(ValueProperty)?.UpdateTarget();
+                selector?.GetBindingExpression(ComboBox.SelectedValueProperty)?.UpdateTarget();
             }
 
             internal void SetOptions(IEnumerable<ColorPresetOption> options)
@@ -123,7 +132,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
                     combo.SetOptions(visible);
                 }
 
-                combo.GetBindingExpression(CommonComboBox.ValueProperty)?.UpdateTarget();
+                combo.RefreshSelection();
             }
             var binding = ItemPropertiesBinding.Create2(itemProperties);
             binding.Converter = new AxisDisplayConverter(binding.Converter, effects, source, transfer);

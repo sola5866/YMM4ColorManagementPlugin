@@ -21,6 +21,13 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
         ResourceLimit,
     }
 
+    internal enum FfmpegOpenMode
+    {
+        Default,
+        VulkanLinear,
+        Software,
+    }
+
     internal sealed unsafe class FfmpegOpenCandidate : IDisposable
     {
         private readonly object gate = new();
@@ -28,9 +35,10 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
         private int disposed;
         private static Func<int>? decoderOpenOverrideForTests;
 
-        private FfmpegOpenCandidate(FfmpegDecodeResources resources)
+        private FfmpegOpenCandidate(FfmpegDecodeResources resources, FfmpegOpenMode mode)
         {
             this.resources = resources;
+            Mode = mode;
             Interlocked.Increment(ref liveCandidates);
         }
 
@@ -47,6 +55,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
         internal bool IsHardwareConfigured => Resources.IsHardwareDecoder;
         internal bool IsVulkanProResConfigured => Resources.IsVulkanProResConfigured;
         internal bool HasObservedHardwareFrame => Resources.HasObservedHardwareFrame;
+        internal FfmpegOpenMode Mode { get; }
         internal void ThrowMemoryFailure() => Resources.ThrowMemoryFailure();
         internal static void SetDecoderOpenOverrideForTests(Func<int>? value) =>
             Volatile.Write(ref decoderOpenOverrideForTests, value);
@@ -68,7 +77,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             CancellationToken cancellationToken = default,
             TimeSpan? timeout = null,
             Action<Task>? trackLateCleanup = null,
-            bool forceSoftware = false, InputMemoryHost? memoryHost = null,
+            FfmpegOpenMode mode = FfmpegOpenMode.Default, InputMemoryHost? memoryHost = null,
             (string Name, long Luid, uint VendorId, uint DeviceId)? displayAdapter = null,
             FfmpegDecoderThreading? threadingForTests = null)
         {
@@ -88,7 +97,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                     try
                     {
                         var candidate = TryOpenCore(filePath, runtimeRoot, out var innerFailure,
-                            out var innerFailureDetail, workerToken, deadline, forceSoftware, memoryHost, displayAdapter,
+                            out var innerFailureDetail, workerToken, deadline, mode, memoryHost, displayAdapter,
                             threadingForTests);
                         return new OpenAttempt(candidate, innerFailure, innerFailureDetail);
                     }
@@ -139,7 +148,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             out string failureDetail,
             CancellationToken cancellationToken,
             TimeSpan timeout,
-            bool forceSoftware, InputMemoryHost? memoryHost, (string Name, long Luid, uint VendorId, uint DeviceId)? displayAdapter,
+            FfmpegOpenMode mode, InputMemoryHost? memoryHost, (string Name, long Luid, uint VendorId, uint DeviceId)? displayAdapter,
             FfmpegDecoderThreading? threadingForTests)
         {
             failure = FfmpegOpenFailure.None;
@@ -222,7 +231,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                 // 登録済みデコーダーの機能から実行経路を選ぶ。
                 // 同じコーデック ID に対する FFmpeg の既定デコーダーには依存しない。
                 var softwareCodec = FindDecoder(stream->codecpar->codec_id, hardware: false);
-                var codec = forceSoftware ? softwareCodec : FindDecoder(stream->codecpar->codec_id, hardware: true);
+                var codec = mode == FfmpegOpenMode.Default ? FindDecoder(stream->codecpar->codec_id, hardware: true) : softwareCodec;
                 if (codec is null)
                 {
                     codec = softwareCodec;
@@ -248,8 +257,16 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
 
                 ThrowIfOpenInterrupted(cancellationToken, interrupt);
                 decoder->pkt_timebase = stream->time_base;
-                var vulkanConfigured = !forceSoftware && FfmpegVulkanProResDecoder.TryConfigure(decoder, codec, displayAdapter);
-                var hardwareConfigured = !forceSoftware && !vulkanConfigured
+                var linear = mode == FfmpegOpenMode.VulkanLinear;
+                var vulkanConfigured = mode != FfmpegOpenMode.Software
+                    && FfmpegVulkanProResDecoder.TryConfigure(decoder, codec, displayAdapter, linear);
+                if (linear && !vulkanConfigured)
+                {
+                    failure = FfmpegOpenFailure.NativeOpenFailed;
+                    failureDetail = "vulkan-linear-configuration-unavailable";
+                    return null;
+                }
+                var hardwareConfigured = mode == FfmpegOpenMode.Default && !vulkanConfigured
                     && FfmpegD3D11VaDecoder.TryConfigure(decoder, codec, out configuration, memoryHost);
                 ThrowIfOpenInterrupted(cancellationToken, interrupt);
                 var decoderOpenOverride = Volatile.Read(ref decoderOpenOverrideForTests);
@@ -262,6 +279,12 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                         cancellationToken, interrupt);
                 configuration?.ThrowMemoryFailure();
                 ThrowIfOpenInterrupted(cancellationToken, interrupt);
+                if (linear && decoderOpenResult < 0)
+                {
+                    failure = FfmpegOpenFailure.NativeOpenFailed;
+                    failureDetail = $"vulkan-linear-codec-open:{decoderOpenResult}";
+                    return null;
+                }
                 if (decoderOpenResult < 0 && (useHardwareDecoder || codec != softwareCodec))
                 {
                     ffmpeg.avcodec_free_context(&decoder);
@@ -305,7 +328,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                 decoder = null;
                 try
                 {
-                    var candidate = new FfmpegOpenCandidate(owned);
+                    var candidate = new FfmpegOpenCandidate(owned, mode);
                     transferredInterruptOwnership = true;
                     return candidate;
                 }

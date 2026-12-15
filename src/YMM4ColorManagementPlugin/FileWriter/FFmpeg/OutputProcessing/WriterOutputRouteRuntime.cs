@@ -18,6 +18,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing
         private NativeFrameProcessor? direct;
         private WriterFramePipeline<QueuedFrame>? workers;
         internal IWriterFramePipeline? Workers => workers;
+        internal Exception? WorkerFailure => workers?.Failure;
+        internal void ThrowIfFaulted() => workers?.ThrowIfFaulted();
 
         private sealed record QueuedFrame(WriterRgbFramePool.Frame Frame, IWriterPipelineStageObserver? Observer) : IDisposable
         {
@@ -49,13 +51,19 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing
         {
             var frames = FramePipelinePlan.Create(plan.Video!, plan.Image!, bitmap is null, budget);
             var route = new WriterOutputRouteRuntime(plan.Image!, plan.Support!, frames, cancellation);
+            if (metrics is not null)
+            {
+                metrics.NativeCandidate = plan.Candidate.Reason;
+                metrics.NativeDecision = !plan.Candidate.IsNative ? plan.Candidate.Reason
+                    : bitmap is null || colorFactory is null || nativeFactory is null ? "managed-input-unavailable" : "pending";
+            }
             if (bitmap is null)
             {
                 route.InitializeStandard(sender);
             }
             else
             {
-                // NVENC と同じデバイスでは入力コピーとパックの完了を Event Query で待つ。
+                // 直接入力を試すときは入力コピーとパックの完了を Event Query で待つ。
                 route.Initialize(bitmap, colorFactory, null, sender,
                     plan.Candidate.IsNative && nativeFactory is not null
                         ? pool => sender.TryOpenNative(nativeFactory, new(pool.Device, pool.Completions, pool.Memory,
@@ -137,7 +145,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing
                             (item, index) => Submit(item.Frame, index, item.Observer),
                             (item, index, bytes, token) => Read(index, bytes, token, item.Observer),
                             item => Quarantine(item.Frame), sender.WriteVideo, cancellation,
-                            stopSender: sender.Abort, completeSender: sender.CompleteStdin);
+                            stopSender: sender.Abort, completeSender: sender.CompleteStdin, discard: gpuProcessor.Discard);
                         packed = null;
                     }
                     return;

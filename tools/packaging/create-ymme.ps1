@@ -219,6 +219,16 @@ function Test-AssemblyContents([byte[]] $Bytes, [string] $Name, [System.Collecti
                     [Array]::Clear($Bytes, $resourceFileOffset + $offset + 4, $length)
                 }
             }
+
+            # メタデータテーブルの行には数値とヒープへの参照が並ぶ。文字列本体を含むヒープは検査対象に残す。
+            $tableReader = [System.Reflection.Metadata.Ecma335.MetadataReaderExtensions]
+            foreach ($table in [enum]::GetValues([System.Reflection.Metadata.Ecma335.TableIndex])) {
+                $rowCount = $tableReader::GetTableRowCount($metadata, $table)
+                if ($rowCount -eq 0) { continue }
+                $tableOffset = $reader.PEHeaders.MetadataStartOffset + $tableReader::GetTableMetadataOffset($metadata, $table)
+                $tableSize = $rowCount * $tableReader::GetTableRowSize($metadata, $table)
+                [Array]::Clear($Bytes, $tableOffset, $tableSize)
+            }
         } finally { $reader.Dispose() }
     } finally { $stream.Dispose() }
     Assert-PublicContent $Bytes $Name $knownPaths

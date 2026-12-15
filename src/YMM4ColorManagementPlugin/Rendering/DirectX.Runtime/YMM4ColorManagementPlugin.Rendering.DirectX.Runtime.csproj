@@ -15,7 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FixedShader Include="AnalyticTransform" />
-    <FixedShader Include="FixedGraph;DrawingScan;EncodedValidation;CanonicalRgbCopy" />
+    <FixedShader Include="FixedGraph;IccDecode;DrawingScan;EncodedValidation;CanonicalRgbCopy" />
     <EmbeddedResource Include="Shaders/ColorTransform/TransferFunctions.hlsli"
                       LogicalName="$(RootNamespace).Shaders.TransferFunctions.hlsli" />
     <EmbeddedResource Include="Shaders/ColorTransform/GraphTransfers.hlsli"

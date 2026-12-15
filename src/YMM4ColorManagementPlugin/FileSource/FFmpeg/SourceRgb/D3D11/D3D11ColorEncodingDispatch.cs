@@ -52,13 +52,14 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
 
         internal static void Execute(D3D11DeviceSubmissionOwner owner, int width, int height,
             ID3D11Texture2D target, byte[] bytecode, ID3D11ShaderResourceView[] sources,
-            ID3D11DeviceChild[] inputResources, TimeSpan timeout, Action<D3D11SubmissionState> observe,
+            ID3D11DeviceChild[] inputResources, D3D11CompletionBudget timeout, Action<D3D11SubmissionState> observe,
             ID3D11Buffer? constants = null, Action<ID3D11DeviceContext>? beforeDispatch = null,
             Action<ID3D11DeviceContext>? afterDispatch = null, Resources? reusable = null, Action? beforeCompletionWait = null,
             InputMemoryShare?[]? physicalMemory = null, IDisposable? ownerLease = null, Action<Task>? trackCleanup = null,
             bool validatePixels = true,
             ID3D11UnorderedAccessView? outputView = null, ValidatedOutput? validatedOutput = null,
-            Func<D3D11PendingCanonicalCompletion, Func<bool>?>? prepareCompletion = null, Action<ID3D11DeviceContext>? uploadSources = null)
+            Func<D3D11PendingCanonicalCompletion, Func<bool>?>? prepareCompletion = null, Action<ID3D11DeviceContext>? uploadSources = null,
+            CancellationToken cancellationToken = default)
         {
             IDisposable? held = ownerLease;
             try
@@ -127,7 +128,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
                     }
 
                     // 残りのバインド状態は、記録終了と即時キューへの投入時に復元する。
-                }, observe, timeout, pending, beforeCompletionWait, validatePixels ? null : enqueueConsumer);
+                }, observe, timeout, pending, beforeCompletionWait, validatePixels ? null : enqueueConsumer, cancellationToken);
                 if (!validatePixels)
                 {
                     return;

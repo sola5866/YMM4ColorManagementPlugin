@@ -1,3 +1,4 @@
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submission;
 using Vortice.Direct3D11;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Contracts;
 
@@ -60,13 +61,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                 return completed is null ? pending.RetainProducerDevice() : completed.Texture.Device.QueryInterface<ID3D11Device>();
             }
         }
-        public IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity)
+        public IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity,
+            ref D3D11CompletionBudget? budget, CancellationToken cancellationToken)
         {
-            if (token.IsCancellationRequested)
-            {
-                ConfirmCopyCompletion();
-                token.ThrowIfCancellationRequested();
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
@@ -81,13 +80,23 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                 }
             }
             // キュー順序を保証できない場合は、完了を確認してから画像を公開する。
-            ConfirmCopyCompletion();
+            var deadline = budget?.Start();
+            if (budget is { } current)
+            {
+                budget = current with { Started = deadline };
+            }
+            lock (completionGate)
+            {
+                ConfirmCopyCompletionLocked(default, deadline, cancellationToken);
+            }
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
                 return ((FfmpegOwnedGpuInput)completed!).Borrow();
             }
         }
+        public bool CanConfirmAfterConversion(DecodedCopyFenceProof proof) => pending.CanConfirmAfterConversion(proof);
+
         public void ConfirmCopyCompletion()
         {
             lock (completionGate)
@@ -96,15 +105,17 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
             }
         }
 
-        public void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed)
+        public void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed,
+            D3D11CompletionDeadline? deadline = null, CancellationToken cancellationToken = default)
         {
             lock (completionGate)
             {
-                ConfirmCopyCompletionLocked(completed);
+                ConfirmCopyCompletionLocked(completed, deadline, cancellationToken);
             }
         }
 
-        private void ConfirmCopyCompletionLocked(DecodedCopyFenceProof proof = default)
+        private void ConfirmCopyCompletionLocked(DecodedCopyFenceProof proof = default,
+            D3D11CompletionDeadline? deadline = null, CancellationToken cancellationToken = default)
         {
             lock (gate)
             {
@@ -118,7 +129,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
             {
                 if (!pending.TryConfirmCopyAfterConversion(proof))
                 {
-                    pending.WaitForCompletion(timeout);
+                    pending.WaitForCompletion(deadline ?? new D3D11CompletionDeadline(timeout), cancellationToken);
                 }
                 lock (gate)
                 {
@@ -130,6 +141,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                         FfmpegD3D11VaSurfaceCopier.RecordCompletedCopy(bytes);
                     }
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // 所有者または変換の保持参照が、未完了のコピーを退役させる。
+                throw;
             }
             catch (Exception error)
             {
@@ -198,11 +214,14 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
             public ID3D11Texture2D Texture => Input.Texture;
             public bool IsCancellationRequested => Input.IsCancellationRequested;
             public ID3D11Device RetainProducerDevice() => Input.RetainProducerDevice();
-            public IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity) =>
-                Input.BorrowForSubmission(device, immediateContextIdentity);
+            public IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity,
+                ref D3D11CompletionBudget? budget, CancellationToken cancellationToken) =>
+                Input.BorrowForSubmission(device, immediateContextIdentity, ref budget, cancellationToken);
+            public bool CanConfirmAfterConversion(DecodedCopyFenceProof proof) => Input.CanConfirmAfterConversion(proof);
             public void ConfirmCopyCompletion() => Input.ConfirmCopyCompletion();
-            public void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed) =>
-                Input.ConfirmCopyCompletionAfterConversion(completed);
+            public void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed,
+                D3D11CompletionDeadline? deadline = null, CancellationToken cancellationToken = default) =>
+                Input.ConfirmCopyCompletionAfterConversion(completed, deadline, cancellationToken);
             public IQueuedDecodedGpuInput RetainForCompletion() => Input.RetainForCompletion();
             public void ThrowIfCancellationRequested() => Input.ThrowIfCancellationRequested();
             public void Dispose() => Interlocked.Exchange(ref owned, null)?.Release();

@@ -36,7 +36,7 @@ namespace YMM4ColorManagementPlugin.PluginApi
             get;
         }
 
-        private bool HasInputTable
+        internal bool HasInputTable
         {
             get;
         }

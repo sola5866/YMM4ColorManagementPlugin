@@ -12,12 +12,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Preflight
         {
             if (!snapshot.Muxers.Contains(target.Container.Muxer))
             {
-                throw new IOException($"FFmpeg lacks the selected {target.Container.Muxer} muxer.");
+                throw new IOException(Localization.WriterResources.Get("OutputMuxerMissing", null, target.Container.Token.ToUpperInvariant()));
             }
 
             if (audioEncoder is not null && !snapshot.AudioEncoders.Contains(audioEncoder))
             {
-                throw new IOException("FFmpeg lacks the selected audio encoder: " + audioEncoder);
+                throw new IOException(Localization.WriterResources.Get("AudioEncoderMissing", null, audioEncoder));
             }
 
             if (videoEncoder is null)
@@ -32,7 +32,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Preflight
 
             if (inputPixelFormat is not null && !pixels.Contains(inputPixelFormat))
             {
-                throw new FormatException($"{videoEncoder} does not advertise {inputPixelFormat}; no automatic format substitution is permitted.");
+                throw new FormatException(Localization.WriterResources.Get("EncoderPixelFormatUnavailable", null, videoEncoder, inputPixelFormat));
             }
         }
     }

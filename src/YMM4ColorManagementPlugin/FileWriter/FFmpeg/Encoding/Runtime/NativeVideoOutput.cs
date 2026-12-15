@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using SharpGen.Runtime;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
+using YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Native;
 using YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing.Gpu.D3D11.Completion;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
@@ -21,17 +22,17 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
         private bool pending, ready, disposed;
 
         private NativeVideoOutput(INativeVideoEncoder encoder, NativeTexturePackingStage packing,
-            GpuCompletionPoint completion, IResourceMemoryAllocation reservation, NativeTextureTarget first)
+            GpuCompletionPoint completion, IResourceMemoryAllocation reservation)
         {
             this.encoder = encoder;
             this.packing = packing;
             this.completion = completion;
             this.reservation = reservation;
-            target = first;
         }
 
         internal static NativeVideoOutput? TryCreate(NativeVideoFactory factory, NativeVideoDevice source,
-            VideoEncodingRoutePlan candidate, ResolvedEncodingPlan plan, string path, bool fastStart, CancellationToken token)
+            VideoEncodingRoutePlan candidate, ResolvedEncodingPlan plan, string path, CancellationToken token,
+            WriterPipelineMetrics? metrics = null)
         {
             token.ThrowIfCancellationRequested();
             if (!candidate.IsNative)
@@ -43,65 +44,115 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
             using var dxgi = device.QueryInterface<IDXGIDevice>();
             using var adapter = dxgi.GetAdapter();
             var description = adapter.Description;
-            // 予約可能な上限。実際に NVENC が要求する並行面数と遅延は初期化時に別途照合する。
-            int limit = plan.Configuration.BFrames switch
+            var identity = new GpuAdapterIdentity(description.VendorId, description.DeviceId);
+            var estimate = VideoEncodingRouteResolver.EstimateReservation(plan, source.Budget, source.InputDepth);
+            metrics?.NativeAdapter = $"{description.Description} ({description.VendorId:X4}:{description.DeviceId:X4})";
+
+            var capabilities = new NativeEncodingCapabilities(true,
+                source.Queue.IsDevice(device), identity.Vendor == GpuVendor.Microsoft,
+                GpuOutputRuntimeCapabilities.SupportsP010(device), estimate.SufficientMemory);
+            var route = VideoEncodingRouteResolver.ResolveDevice(candidate, capabilities);
+            if (!route.IsNative || identity.Vendor != estimate.Vendor)
             {
-                2 => 12,
-                4 => 20,
-                _ => plan.Encoder == "av1_nvenc" ? 24 : 16
-            };
-            long pixels = checked((long)plan.Layout.Width * plan.Layout.Height);
-            // 個別面とは別に NVENC 内部用の余裕を確保。共通の入力と変換面はそれぞれの所有者が予約する。
-            long bytes = checked(limit * pixels * 3 + (512L << 20));
-            bool fits = source.Budget is { Uma: false } budget &&
-                budget.Fits(checked(bytes + (source.InputDepth + 1) * pixels * 16), 0, 0);
-            bool verified = fits && description.VendorId == 0x10DE && factory.Verify(plan.Configuration.FfmpegPath);
-            var capabilities = new NativeEncodingCapabilities(verified,
-                source.Queue.IsDevice(device), description.VendorId == 0x1414,
-                GpuOutputRuntimeCapabilities.SupportsP010(device), fits);
-            if (!VideoEncodingRouteResolver.ResolveDevice(candidate, capabilities).IsNative)
+                RecordDecision(metrics, route.IsNative ? "gpu-vendor" : route.Reason);
+                return null;
+            }
+
+            var runtime = factory.Verify(plan.Configuration.FfmpegPath);
+            metrics?.NativeRuntime = runtime;
+            if (!runtime.Compatible)
             {
+                RecordDecision(metrics, runtime.Reason);
                 return null;
             }
 
             IResourceMemoryAllocation? allocation = null;
-            INativeVideoEncoder? backend = null;
             NativeTexturePackingStage? stage = null;
             GpuCompletionPoint? point = null;
+            NativeVideoOutput? output = null;
+            string operation = "gpu-initialization";
             try
             {
-                allocation = source.Memory.Reserve(bytes, 0, "writer-nvenc-p010");
+                allocation = source.Memory.Reserve(estimate.Bytes, 0, estimate.Name);
                 stage = new(device, ResolvedOutputLayout.Resolve(plan));
                 point = source.Queue.CreatePoint();
-                backend = factory.Open(device, plan, path, fastStart, limit);
-                var first = backend.Acquire(token);
+                operation = "encoder-initialization";
+                var backend = factory.Open(device, plan, path, estimate.SurfaceLimit);
+                output = new(backend, stage, point, allocation);
+                metrics?.NativeInputCapability = backend.InputCapability;
+                operation = "first-acquire";
+                output.Acquire(token);
                 token.ThrowIfCancellationRequested();
                 allocation.Commit();
-                return new(backend, stage, point, allocation, first);
+                RecordDecision(metrics, route.Reason);
+                return output;
             }
             catch (Exception error)
             {
-                // 初回受理前に限る。撤回に失敗した場合は stdin を起動しない。
-                try { backend?.Dispose(); }
-                finally
+                RecordDecision(metrics, error is NativeInputNotSupportedException capability ? capability.Operation : operation,
+                    error.Message);
+                var failures = new List<Exception> { error };
+                void Attempt(Action cleanup)
                 {
-                    try { point?.Dispose(); }
-                    finally
+                    try
                     {
-                        try { stage?.Dispose(); }
-                        finally { allocation?.Dispose(); }
+                        cleanup();
+                    }
+                    catch (Exception failure)
+                    {
+                        failures.Add(failure);
                     }
                 }
 
-                source.Queue.CheckDevice();
-                token.ThrowIfCancellationRequested();
-                if (error is not (OutOfMemoryException or NotSupportedException or SharpGenException))
+                // 初回受理前に限り、使用済みの資源を回収できた場合だけ stdin に切り替える。
+                if (output is not null)
+                {
+                    Attempt(output.Dispose);
+                    if (output.IsQuarantined && metrics is not null)
+                    {
+                        metrics.NativeInitQuarantined = true;
+                    }
+                }
+                else
+                {
+                    Attempt(() => point?.Dispose());
+                    Attempt(() => stage?.Dispose());
+                    Attempt(() => allocation?.Dispose());
+                }
+
+                Attempt(source.Queue.CheckDevice);
+                if (failures.Count > 1)
+                {
+                    RecordDecision(metrics, "native-rollback", string.Join(" | ", failures.Select(failure => failure.Message)));
+                    throw new AggregateException("Direct video initialization and rollback failed.", failures);
+                }
+                if (!CanFallback(error))
                 {
                     throw;
                 }
 
-                File.Delete(path);
+                token.ThrowIfCancellationRequested();
+                Attempt(() => File.Delete(path));
+                if (failures.Count > 1)
+                {
+                    RecordDecision(metrics, "native-rollback", string.Join(" | ", failures.Select(failure => failure.Message)));
+                    throw new AggregateException("Direct video initialization and temporary output removal failed.", failures);
+                }
+
                 return null;
+            }
+        }
+
+        private static bool CanFallback(Exception error) => error is OutOfMemoryException or NotSupportedException
+            // E_INVALIDARG、E_OUTOFMEMORY、DXGI_ERROR_UNSUPPORTED。デバイス喪失や未知の HRESULT は失敗扱い。
+            || error is SharpGenException { HResult: unchecked((int)0x80070057) or unchecked((int)0x8007000e) or unchecked((int)0x887a0004) };
+
+        private static void RecordDecision(WriterPipelineMetrics? metrics, string reason, string? detail = null)
+        {
+            if (metrics is not null)
+            {
+                metrics.NativeDecision = reason;
+                metrics.NativeDetail = detail;
             }
         }
 
@@ -140,6 +191,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
         }
 
         internal long Frames { get; private set; }
+        internal long? AcceptedFrames => encoder.AcceptedFrames;
         internal bool IsComplete { get; private set; }
 
         internal void Send(CancellationToken token)
@@ -163,6 +215,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
         }
 
         internal bool Pending => pending;
+        internal bool IsQuarantined { get; private set; }
 
         public void Dispose()
         {
@@ -174,6 +227,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
             disposed = true;
             if (pending)
             {
+                IsQuarantined = true;
                 isolated.Add(this);
                 try
                 {
@@ -187,14 +241,30 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Runtime
                 return;
             }
 
-            try { encoder.Dispose(); }
+            try
+            {
+                encoder.Dispose();
+            }
+            catch (NativeSurfacesInUseException)
+            {
+                IsQuarantined = true;
+                isolated.Add(this);
+                reservation.Isolate();
+                throw;
+            }
             finally
             {
                 try { completion.Dispose(); }
                 finally
                 {
                     try { packing.Dispose(); }
-                    finally { reservation.Dispose(); }
+                    finally
+                    {
+                        if (!IsQuarantined)
+                        {
+                            reservation.Dispose();
+                        }
+                    }
                 }
             }
         }

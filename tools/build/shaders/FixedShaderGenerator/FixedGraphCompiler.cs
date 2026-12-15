@@ -10,11 +10,17 @@ internal static class FixedGraphCompiler
 {
     internal static void Compile(string output)
     {
-        const string sourceName = "FixedGraph.hlsl";
         var transfers = Source("GraphTransfers.hlsli")
             .Replace("// DecodeTransferCases", Cases("Decode", GraphTransferSelectors.SourceIdentity), StringComparison.Ordinal)
             .Replace("// EncodeTransferCases", Cases("Encode", GraphTransferSelectors.TargetIdentity), StringComparison.Ordinal);
         var body = "#define GRAPH_MAPPING 1\n" + Source("TransferFunctions.hlsli") + transfers + Source("GraphMapping.hlsli");
+        CompileDrawing(output, "FixedGraph.hlsl", body);
+    }
+
+    internal static void CompileIccDecode(string output) => CompileDrawing(output, "IccDecode.hlsl", Source("IccDecode.hlsl"));
+
+    private static void CompileDrawing(string output, string sourceName, string body)
+    {
         const ShaderFlags flags = ShaderFlags.OptimizationLevel3;
         using var pixel = Compiler.Compile(body + Source("GraphPixel.hlsl"), "main", sourceName, "ps_5_0", flags);
         using var library = Compiler.Compile(body + Source("GraphLibrary.hlsl"), null!, sourceName, "lib_5_0", flags);

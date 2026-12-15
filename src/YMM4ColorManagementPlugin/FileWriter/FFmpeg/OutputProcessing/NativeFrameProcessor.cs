@@ -3,7 +3,7 @@ using Vortice.Direct3D11;
 
 namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.OutputProcessing
 {
-    /// <summary>借用した入力から P010 面へ直接書き込み、完了を確認してから NVENC に渡します。</summary>
+    /// <summary>借用した入力から P010 面へ直接書き込み、完了を確認してからエンコーダーに渡します。</summary>
     internal sealed class NativeFrameProcessor : IDisposable
     {
         private readonly WriterRgbFramePool pool;

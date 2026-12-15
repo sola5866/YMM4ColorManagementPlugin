@@ -13,6 +13,10 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
 {
     internal sealed unsafe partial class FfmpegDecodeSession
     {
+        private int vulkanSoftwareReopenStopped;
+
+        internal void StopVulkanSoftwareReopen() => Volatile.Write(ref vulkanSoftwareReopenStopped, 1);
+
         private DecodedFrameSelection DecodeWithSoftwareFallback(DecodeRequest request)
         {
             while (true)
@@ -54,7 +58,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
                 }
                 ClearSequentialCursor();
                 var wasVulkan = active.IsVulkanProResConfigured;
-                if ((!active.HasObservedHardwareFrame && !wasVulkan) || sourcePath is null
+                if (wasVulkan && Volatile.Read(ref vulkanSoftwareReopenStopped) != 0
+                    || (!active.HasObservedHardwareFrame && !wasVulkan) || sourcePath is null
                     || !TryReopenSoftware(request.CancellationToken))
                 {
                     throw decodeFailure;
@@ -81,7 +86,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
                 cancellationToken, active.Shutdown.Token, creationCancellation);
             using var candidate = FfmpegOpenCandidate.TryOpen(
                 sourcePath!, runtimeRoot, out var reopenFailure, out _, linked.Token,
-                NativeOperationTimeout, forceSoftware: true, memoryHost: active.MemoryHost, trackLateCleanup: copyDeviceResources.TrackCleanup);
+                NativeOperationTimeout, mode: FfmpegOpenMode.Software, memoryHost: active.MemoryHost, trackLateCleanup: copyDeviceResources.TrackCleanup);
             if (candidate is null && reopenFailure == FfmpegOpenFailure.TimedOut)
             {
                 throw new TimeoutException("FFmpeg software reopen cleanup remains owned by its source scope.");
@@ -117,7 +122,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session
             return true;
         }
 
-        private void RetireAfterHardwareCopyFailure(Exception exception)
+        internal void RetireAfterHardwareCopyFailure(Exception exception)
         {
             var recorded = Interlocked.CompareExchange(ref terminalFault, exception, null) ?? exception;
             lock (cleanupGate)

@@ -1,4 +1,4 @@
-"""Save a YMM4 project copy with the renamed color effect types."""
+"""Save a YMM4 project copy with the renamed color space transform effect type."""
 
 import argparse
 import codecs
@@ -8,10 +8,8 @@ import re
 
 OLD_ASSEMBLY = "YMM4ColorManagement.VideoEffect.ColorSpaceTransform"
 NEW_ASSEMBLY = "YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform"
-EFFECT_TYPES = {
-    f"{OLD_ASSEMBLY}.{effect}": f"{NEW_ASSEMBLY}.{effect}"
-    for effect in ("ColorSpaceTransformVideoEffect", "Mapping.GamutMappingVideoEffect", "Mapping.ToneMappingVideoEffect")
-}
+OLD_TYPE = f"{OLD_ASSEMBLY}.ColorSpaceTransformVideoEffect"
+NEW_TYPE = f"{NEW_ASSEMBLY}.ColorSpaceTransformVideoEffect"
 
 JSON_STRING = r'"(?:\\.|[^"\\])*"'
 # JSONを検証したあと、文字列値の内側を読み飛ばしてプロパティの型指定だけを探す。
@@ -32,12 +30,11 @@ def migrate_project(text: str) -> tuple[str, int]:
         qualified_name = json.loads(match["value"])
         type_name, comma, assembly_identity = qualified_name.partition(",")
         assembly_name, suffix_comma, suffix = assembly_identity.partition(",")
-        new_type = EFFECT_TYPES.get(type_name.strip())
-        if not comma or assembly_name.strip() != OLD_ASSEMBLY or new_type is None:
+        if not comma or assembly_name.strip() != OLD_ASSEMBLY or type_name.strip() != OLD_TYPE:
             return match[0]
 
         replaced += 1
-        new_identity = f"{new_type}, {NEW_ASSEMBLY}{suffix_comma}{suffix}"
+        new_identity = f"{NEW_TYPE}, {NEW_ASSEMBLY}{suffix_comma}{suffix}"
         return f'{match["key"]}{match["separator"]}{json.dumps(new_identity)}'
 
     return STRING_PROPERTY.sub(rename_type, text), replaced

@@ -25,7 +25,7 @@ ZIP の直下に次のファイルを収録します。
 - 製品の `LICENSE`
 - [THIRD-PARTY-NOTICES.txt](../../../THIRD-PARTY-NOTICES.txt)
 
-日本語リソースは各 DLL 内に格納します。Preview と Integration はそれぞれ Harmony を格納し、同一ロードコンテキストで読み込んだ Harmony を共有します。ビルド検証用のマニフェストは各プロジェクトの Release 出力に残ります。
+日本語リソースは対象 6 本（同梱プラグイン 5 本と `Integration`）の DLL 内に格納します。Preview と Integration はそれぞれ Harmony を格納し、同一ロードコンテキストで読み込んだ Harmony を共有します。ビルド検証用のマニフェストは各プロジェクトの Release 出力に残ります。
 
 ### 動画入力と静止画入力の単体配置
 
@@ -55,20 +55,20 @@ Release ビルド後、次のコマンドで新しいディレクトリに [Writ
 ./tools/packaging/copy-plugin-files.ps1 -PluginDirectory ./artifacts/test-runs/writer -Layout StandaloneWriter -ComponentDllsOnly
 ```
 
-`-Layout Standalone` は同梱プラグイン 5 本と公開 SDK 2 本、`-Layout Core` は中核 4 本と公開 SDK 2 本、`-Layout Managed` は中核を含む全製品を選びます。コピー前に、動画入力、静止画入力、Writer、CST、Preview がそれぞれ参照した SDK 2 本の SHA-256 と配置対象を照合します。SDK のアセンブリ版が一致していても、ビルド時と異なる組み合わせは拒否します。
+`-Layout Standalone` は同梱プラグイン 5 本と公開 SDK 2 本、`-Layout Core` は中核 4 本と公開 SDK 2 本、`-Layout Managed` は中核を含む全製品を選びます。コピー前に、配置する各コンポーネント（中核および同梱プラグイン）がビルド時に参照した SDK の SHA-256 と配置対象を照合します。SDK のアセンブリ版が一致していても、ビルド時と異なる組み合わせは拒否します。
 
 ### Writer が使う FFmpeg
 
-管理接続と単体配置で使う Writer は同じ `YMM4ColorManagementPlugin.FileWriter.FFmpeg.dll` です。[Writer 本体](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/FFmpegVideoFileWriterPlugin.cs)が公開 SDK を介してホストに接続します。NVENC への直接入力で使う `FFmpeg.AutoGen` と `YukkuriMovieMaker.Interop.FFmpeg` は YMM4 側の DLL を参照します。
+管理接続と単体配置で使う Writer は同じ `YMM4ColorManagementPlugin.FileWriter.FFmpeg.dll` です。[Writer 本体](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/FFmpegVideoFileWriterPlugin.cs)が公開 SDK を介してホストに接続します。NVENC または AMF への直接入力で使う `FFmpeg.AutoGen` と `YukkuriMovieMaker.Interop.FFmpeg` は YMM4 側の DLL を参照します。
 
 Writer 本体は YMM4 の `FFmpegResourceLocator` で既定の実行ファイルを解決します。単体配置でも YMM4 側の FFmpeg 機能が必要です。パッケージには `ffmpeg.exe`、ホストの相互運用 DLL、FFmpeg のネイティブ DLL、GPU ベンダーの DLL や検証用プログラムを追加しません。
 
-管理接続で [NVENC の直接入力](../components/ffmpeg-writer.md#同梱-writer-が映像を圧縮する経路) を試すときは、構造体の配置や関数の呼び出し規約（ABI）が合うことを確認します。[FfmpegNativeRuntime](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/Encoding/Native/FfmpegNativeRuntime.cs) が照合するのは次の項目です。
+管理接続で [NVENC または AMF の直接入力](../components/ffmpeg-writer.md#同梱-writer-が映像を圧縮する経路) を試すときは、構造体の配置や関数の呼び出し規約（ABI）が合うことを確認します。[FfmpegNativeRuntime](../../../src/YMM4ColorManagementPlugin/FileWriter/FFmpeg/Encoding/Native/FfmpegNativeRuntime.cs) が照合するのは次の項目です。
 
-- YMM4 が選んだ実行ファイルの絶対パスと SHA-256、`FFmpeg.AutoGen` のアセンブリバージョン 8.0.0.1。
-- ホストが選んだ同一ディレクトリから `avutil-60.dll`、`avcodec-62.dll`、`avformat-62.dll` が各 1 本だけ読み込まれていること、必要な関数とライブラリのバージョンが一致すること。
+- YMM4 が選んだ実行ファイルの絶対パスと、`FFmpeg.AutoGen` のアセンブリバージョン 8.0.0.1。
+- 同一ディレクトリから `avutil-60.dll`、`avcodec-62.dll`、`avformat-62.dll` と依存先の `swresample-6.dll` が各 1 本読み込まれていること。各 DLL の同一メジャー内で、使用する構造体の配置を確認した下限（順に 60.3.100、62.3.101、62.0.102、6.0.100）以上で、必要な関数が揃うこと。
 
-別のランタイムが設定済みの場合はその設定を上書きしません。照合できない場合は直接入力を選ばず、通常の FFmpeg 実行条件を適用します。ホストの参照を更新するときは、バージョン番号とハッシュだけを差し替えず、実際の [Writer の出力と資源返却](build-and-tests.md#writer-の実行試験) を確認してください。
+ABI とロード元を確認した後、エンコーダーの D3D11 入力能力と、実際のデバイスで P010 面を初期化できるかを確認します。互換性を確認できない場合は、同じ実行ファイルと設定で標準入力を使います。ホストの参照を更新するときは、使用する構造体と関数を照合し、実際の [Writer の出力と資源返却](build-and-tests.md#writer-の実行試験) を確認してください。
 
 ### 作成時の自動検査と Harmony の検証
 

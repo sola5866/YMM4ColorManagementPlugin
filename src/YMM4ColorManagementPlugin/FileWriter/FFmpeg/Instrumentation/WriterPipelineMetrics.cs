@@ -21,6 +21,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Instrumentation
         private ResolvedEncodingPlan? plan;
         internal FramePipelinePlan Depths { get; set; }
         internal bool NativeVideo { get; set; }
+        internal string? NativeCandidate { get; set; }
+        internal string? NativeDecision { get; set; }
+        internal string? NativeDetail { get; set; }
+        internal NativeRuntimeCheck? NativeRuntime { get; set; }
+        internal string? NativeInputCapability { get; set; }
+        internal string? NativeAdapter { get; set; }
+        internal bool NativeInitQuarantined { get; set; }
+        internal long? NativeAcceptedFrames { get; set; }
         private string? audioEncoder;
         private string? adapter;
         private long? adapterLuid;
@@ -124,6 +132,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Instrumentation
                     format = plan?.InputPixelFormat ?? "none",
                     encoder = plan?.Encoder ?? audioEncoder ?? "none",
                     nativeVideo = NativeVideo,
+                    ffmpegExecutable = plan?.Configuration.FfmpegPath,
+                    nativeCandidate = NativeCandidate,
+                    nativeDecision = NativeDecision,
+                    nativeDetail = NativeDetail,
+                    nativeRuntime = NativeRuntime,
+                    nativeInputCapability = NativeInputCapability,
+                    nativeAdapter = NativeAdapter,
                     gpuDepth = Depths.InputDepth,
                     readbackDepth = Depths.ReadbackDepth,
                     pipeDepth = Depths.PackedDepth,
@@ -154,7 +169,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Instrumentation
                     EndLine(json, line, file);
                 }
 
-                JsonSerializer.Serialize(json, new { kind = "end", job, end, result, inputFrames, outputFrames, quarantined, droppedEvents });
+                JsonSerializer.Serialize(json, new
+                {
+                    kind = "end", job, end, result, inputFrames, outputFrames,
+                    nativeAcceptedFrames = NativeAcceptedFrames, quarantined, droppedEvents
+                });
                 EndLine(json, line, file);
             }
             catch

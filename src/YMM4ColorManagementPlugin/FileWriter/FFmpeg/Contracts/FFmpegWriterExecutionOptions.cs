@@ -85,8 +85,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Contracts
             var c = new WriterConfiguration { FfmpegPath = FfmpegPath, Container = Container, VideoEnabled = Video is not null, AudioEnabled = Audio is not null, ContainerOptions = AdditionalContainerArguments };
             if (Video is { } v)
             {
-                var key = v.Encoder?.Split('/') ?? [];
-                if (key.Length is not 2 and not 3 || key.Length == 3 && (key[0] != "software" || key[1] != "av1" || key[2] != "libaom-av1") || v.Mapping is null || v.Metadata is null || v.AdditionalArguments is null)
+                var encoder = BackendCatalog.FromHistory(v.Encoder);
+                if (v.Mapping is null || v.Metadata is null || v.AdditionalArguments is null)
                 {
                     throw new FormatException("Invalid selected video execution options.");
                 }
@@ -98,7 +98,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Contracts
                 }
 
                 var size = v.Resolution;
-                c = WriterEncoderHistory.Select(c, key[0], key[1], key.Length == 3 ? key[2] : null) with
+                c = WriterEncoderHistory.Select(c, encoder) with
                 {
                     RateControl = v.RateControl,
                     Speed = v.Speed,

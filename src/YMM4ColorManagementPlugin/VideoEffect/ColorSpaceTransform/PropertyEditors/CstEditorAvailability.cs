@@ -69,7 +69,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
         internal void Bind(FrameworkElement control, ItemProperty[] properties, Func<ColorSpaceTransformVideoEffect, bool> enabled, Action? refresh = null, string[]? relevantProperties = null)
         {
             Clear(control);
-            var effects = properties.Select(p => MappingBody(p.Item)).OfType<ColorSpaceTransformVideoEffect>().Distinct().ToArray();
+            var effects = properties.Select(p => p.Item).OfType<ColorSpaceTransformVideoEffect>().Distinct().ToArray();
             if (effects.Length == 0)
             {
                 return;
@@ -124,14 +124,11 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
 
         private static void InitializeEffects(ItemProperty[] properties)
         {
-            foreach (var effect in properties.Select(property => MappingBody(property.Item)).OfType<ColorSpaceTransformVideoEffect>().Distinct())
+            foreach (var effect in properties.Select(property => property.Item).OfType<ColorSpaceTransformVideoEffect>().Distinct())
             {
                 effect.InitializeEditorAvailability();
             }
         }
-
-        internal static ColorSpaceTransformVideoEffect? MappingBody(object? item)
-            => item as ColorSpaceTransformVideoEffect ?? (item as IMappingVideoEffect)?.Mapping;
 
         internal void Clear(FrameworkElement control)
         {

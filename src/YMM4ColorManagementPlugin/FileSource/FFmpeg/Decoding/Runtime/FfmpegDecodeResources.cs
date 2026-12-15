@@ -28,6 +28,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Runtime
         {
             this.format = format;
             this.decoder = decoder;
+            IsVulkanProResConfigured = FfmpegVulkanProResDecoder.IsConfigured(decoder);
             StreamIndex = streamIndex;
             Shutdown = shutdown;
             Interrupt = interrupt;
@@ -55,7 +56,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Runtime
             get;
         }
         internal bool IsHardwareDecoder => hardwareDecoder;
-        internal bool IsVulkanProResConfigured => FfmpegVulkanProResDecoder.IsConfigured(Decoder);
+        internal bool IsVulkanProResConfigured { get; }
         internal InputMemoryHost? MemoryHost
         {
             get;

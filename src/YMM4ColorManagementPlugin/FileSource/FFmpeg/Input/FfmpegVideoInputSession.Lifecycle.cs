@@ -25,8 +25,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
                 preparedPreviewCursor = null;
 
                 var errors = new List<Exception>();
-                InputResourceCleanup.TryDispose(() => pendingFrame?.Dispose(), errors);
-                pendingFrame = null;
                 InputResourceCleanup.TryDispose(outputGraph.Dispose, errors);
                 if (errors.Count != 0)
                 {

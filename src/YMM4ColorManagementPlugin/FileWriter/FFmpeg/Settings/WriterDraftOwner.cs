@@ -69,7 +69,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                     current = value;
                     error = null;
                 }
-            }, reason => { lock (gate) { if (!disposed && view == viewGeneration) { error = reason; } } }, callbacks.Resolve, callbacks.BuildPreview, callbacks.EncoderAvailable, callbacks.ValidateBinary,
+            }, reason => { lock (gate) { if (!disposed && view == viewGeneration) { error = reason; } } }, callbacks.Resolve, callbacks.BuildPreview, callbacks.ValidateBinary,
                 value => settingsGeneration = value, () => { lock (gate) { RequireView(); return settingsGeneration; } }, settings.History, settings.AudioHistory, settingsOwner: settings, readProjectColor: callbacks.ReadProjectColor);
             Action finalize = () => editor.Dispatcher.Invoke(editor.CommitForOutput);
             lock (gate)
@@ -147,12 +147,19 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             {
                 origin |= WriterExecutionOrigin.CommandOnly;
             }
-            if (draft.VideoOptions.Length != 0 || draft.AudioOptions.Length != 0 || draft.ContainerOptions.Length != 0)
+            // 無効な音声の追加引数は正規化で消える。常に残るコンテナー引数は出力計画で判定する。
+            if (draft.VideoOptions.Length != 0 || draft.AudioOptions.Length != 0)
             {
                 origin |= WriterExecutionOrigin.AdditionalArguments;
             }
 
             var options = FFmpegWriterExecutionOptions.Capture(WriterFfmpegRuntime.Resolve(draft));
+            // 実効値が同じ 40 Mbit でも、自動の VBV と手動指定を直接入力の判定で区別する。
+            if (draft.VbvBufferBits is null && options.Video is { Encoder: "amf/av1", RateControl: "vbr" } video)
+            {
+                options = options with { Video = video with { VbvBufferBits = null } };
+            }
+
             return new(Path.GetFullPath(outputPath), input, options, origin);
         }
 

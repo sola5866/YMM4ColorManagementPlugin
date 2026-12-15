@@ -9,6 +9,9 @@ using YukkuriMovieMaker.Commons;
 
 namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.TimelineUpdate
 {
+    // default は標準更新。所属を失った旧プレビューだけはネイティブ Update 本体を呼ばない。
+    internal readonly record struct NativeRootUpdate(INativeRootUpdateScope? Scope, bool SkipPreview = false);
+
     internal interface INativeRootUpdateScope : IDisposable
     {
         void Complete();
@@ -30,7 +33,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private static TimelineRootUpdateConnection? current; private static long nextBinding;
         private readonly object gate = new();
         private readonly Harmony harmony = new("YMM4ColorManagementPlugin.Integration.TimelineRoot");
-        private readonly Func<object, TimeSpan, TimelineSourceUsage, INativeRootUpdateScope?> begin;
+        private readonly Func<object, TimeSpan, TimelineSourceUsage, NativeRootUpdate> begin;
         private readonly Action<object> closeSource;
         private readonly Action<int>? afterPatch;
         private readonly Action<object>? created;
@@ -83,7 +86,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                 return protectedDisposals.ContainsKey(native);
             }
         }
-        internal TimelineRootUpdateConnection(Func<object, TimeSpan, TimelineSourceUsage, INativeRootUpdateScope?> begin, Action<object> closeSource, Action<int>? afterPatch = null, Action<object>? created = null, Action<object, Exception?>? disposed = null)
+        internal TimelineRootUpdateConnection(Func<object, TimeSpan, TimelineSourceUsage, NativeRootUpdate> begin, Action<object> closeSource, Action<int>? afterPatch = null, Action<object>? created = null, Action<object, Exception?>? disposed = null)
         {
             this.begin = begin ?? throw new ArgumentNullException(nameof(begin));
             this.closeSource = closeSource ?? throw new ArgumentNullException(nameof(closeSource));
@@ -217,7 +220,8 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             var endType = typeof(Func<Exception, object, Exception>);
             var beginField = type.DefineField("Begin", beginType, FieldAttributes.Public | FieldAttributes.Static);
             var endField = type.DefineField("End", endType, FieldAttributes.Public | FieldAttributes.Static);
-            var method = type.DefineMethod("Prefix", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [typeof(object), typeof(TimeSpan), typeof(TimelineSourceUsage), typeof(object).MakeByRefType()]);
+            var runField = type.DefineField("RunUpdate", typeof(Func<object, bool>), FieldAttributes.Public | FieldAttributes.Static);
+            var method = type.DefineMethod("Prefix", MethodAttributes.Public | MethodAttributes.Static, typeof(bool), [typeof(object), typeof(TimeSpan), typeof(TimelineSourceUsage), typeof(object).MakeByRefType()]);
             foreach (var (index, name) in new[] { (1, "__instance"), (2, "__0"), (3, "__1"), (4, "__state") })
             {
                 method.DefineParameter(index, ParameterAttributes.None, name);
@@ -231,6 +235,10 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             il.Emit(OpCodes.Ldarg_2);
             il.Emit(OpCodes.Callvirt, beginType.GetMethod("Invoke")!);
             il.Emit(OpCodes.Stind_Ref);
+            il.Emit(OpCodes.Ldsfld, runField);
+            il.Emit(OpCodes.Ldarg_3);
+            il.Emit(OpCodes.Ldind_Ref);
+            il.Emit(OpCodes.Callvirt, typeof(Func<object, bool>).GetMethod("Invoke")!);
             il.Emit(OpCodes.Ret);
             var finish = type.DefineMethod("Finalizer", MethodAttributes.Public | MethodAttributes.Static, typeof(Exception), [typeof(Exception), typeof(object)]);
             finish.DefineParameter(1, ParameterAttributes.None, "__exception");
@@ -273,6 +281,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
             il.Emit(OpCodes.Ret);
             var created = type.CreateType()!;
             created.GetField("Begin")!.SetValue(null, new Func<object, TimeSpan, TimelineSourceUsage, object>((native, position, usage) => Begin(exact, native, position, usage)!));
+            created.GetField("RunUpdate")!.SetValue(null, new Func<object?, bool>(state => state is not Invocation { SkipPreview: true }));
             created.GetField("End")!.SetValue(null, new Func<Exception?, object?, Exception?>((cause, state) => FinalizeUpdate(cause, (Invocation?)state)));
             created.GetField("BeginClose")!.SetValue(null, new Func<object, bool, object>((native, disposing) => DisposeSource(exact, native, disposing)!));
             created.GetField("AllowClose")!.SetValue(null, new Func<object?, bool>(state => state is not DisposeInvocation { Blocked: true }));
@@ -324,7 +333,9 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
                     ObjectDisposedException.ThrowIf(owner.closing || owner.stoppingUpdates, owner);
                 }
 
-                state.Scope = owner.begin(native, position, usage);
+                var update = owner.begin(native, position, usage);
+                state.Scope = update.Scope;
+                state.SkipPreview = update.SkipPreview;
                 lock (owner.gate)
                 {
                     if (state.Scope is not null)
@@ -341,6 +352,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Ti
         private sealed class Invocation(TimelineRootUpdateConnection owner)
         {
             internal INativeRootUpdateScope? Scope;
+            internal bool SkipPreview;
             internal IDisposable? Change;
             private readonly int thread = Environment.CurrentManagedThreadId;
             private bool closed;

@@ -36,7 +36,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC
                 return StandardImageOutput.Create(devices, filePath);
             }
             catch (Exception error) when (WicImageReadFailure.IsUnavailableFile(error) ||
-                WicImageReadFailure.RequiresStandardWic(error))
+                error is WicImageReadFailure.Declined or WicImageReadFailure.StandardDecoderRequired)
             {
                 return null;
             }
@@ -59,11 +59,11 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC
                 image = lease.TransferOriginal(request);
                 return true;
             }
-            catch (Exception error) when (WicImageReadFailure.IsUnavailableFile(error))
+            catch (Exception error) when (WicImageReadFailure.IsUnavailableFile(error) || error is WicImageReadFailure.Declined)
             {
                 return false;
             }
-            catch (Exception error) when (WicImageReadFailure.RequiresStandardWic(error))
+            catch (WicImageReadFailure.StandardDecoderRequired error)
             {
                 throw new OriginalImageRequiresStandardDecoderException(error.Message, error);
             }

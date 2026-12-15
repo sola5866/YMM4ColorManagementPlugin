@@ -16,23 +16,31 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Frames.Ownership
             requireCurrent();
 
             // 変換ノードは今回の上流画像を保持します。GPU への提出は後続の読み手が管理します。
-            using var graph = DirectXIccGraph.CreateIccDecodeGraph(context, aggregate.Payload.Image, source.Profile, toSrgb, identity);
             var upstream = Retain();
+            IccDecodeGraph? graph = null;
             try
             {
-                return CreateCore(identity, context, graph, aggregate.Payload.Layout, resource =>
+                graph = DirectXIccGraph.CreateIccDecodeGraph(context, aggregate.Payload.Image, source.Profile, toSrgb, identity);
+                return CreateCore(identity, context, graph.Image, aggregate.Payload.Layout, resource =>
                     new ColorFrameInfo(target.RgbSemantics!, header.Frame, header.Binding, header.Context, resource,
                         FrameStage.ProcessedRgb, target.Pixels, PixelFormat.Rgba32Float, FrameStorageKind.DeferredGraph,
                         DrawPrecision.Float32, null, true, false, false, header.SemanticBounds, header.DrawingBounds,
                         header.LayoutBounds, header.RasterBounds, header.Storage, "native-icc-boundary",
                         header.Metadata, header.Effect, target.Encoding, target.FrozenColor),
-                    aggregate.UseFactory, [upstream], null, null, null,
+                    aggregate.UseFactory, [upstream], graph, null, null,
                     replayStableGraph: HasReplayStableGraph(context, header, aggregate.Payload.Image, unconditionalOnly: true),
                     scopeCurrent: aggregate.ScopeCurrent);
             }
             catch
             {
-                upstream.Dispose();
+                try
+                {
+                    graph?.Dispose();
+                }
+                finally
+                {
+                    upstream.Dispose();
+                }
                 throw;
             }
         }

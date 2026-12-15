@@ -20,7 +20,7 @@
 - **数値 RGB（`RgbFrameColor`）**: 原色・伝達関数・輝度の定義を持ちます。
 - **RGB ICC（`IccRgbFrameColor`）**: ICC プロファイルと基準白を持ちます。
 
-色定義と更新 ID は発行前に確定します。`Precision` はグラフが保証する描画精度、`ToneOutputPeakNits` はトーンマッピング後のピークです。どちらも不明なら `null` です。格納した画素形式と物理画素数は GPU 面や CPU ビットマップの `Description` で確認します。
+色定義と更新 ID は発行前に確定します。`Precision` はグラフが保証する描画精度、`ReferencePeakNits` は参照ピーク、`ToneOutputPeakNits` はトーンマッピング後のピークです。いずれも不明なら `null` です。格納した画素形式と物理画素数は GPU 面や CPU ビットマップの `Description` で確認します。
 
 Direct2D のグラフは乗算済みまたは不透明な画像を扱います。アルファが 0 の RGB まで保持するストレートの生画素は、該当する形式の所有面を `Materialize` または `RenderBitmap` に直接渡して扱います。
 

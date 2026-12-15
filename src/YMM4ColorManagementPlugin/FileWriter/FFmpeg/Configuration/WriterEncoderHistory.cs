@@ -4,7 +4,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
     /// <summary>保存された設定値です。各呼び出しは独立したマップを返し、設定の保存は Settings の共有インスタンスが担当します。</summary>
     internal static class WriterEncoderHistory
     {
-        internal static string Key(WriterConfiguration c) => EncoderControl.Backend(c) + "/" + c.Codec + (EncoderControl.IsAom(c) ? "/libaom-av1" : "");
+        internal static string Key(WriterConfiguration c) => BackendCatalog.Resolve(c).HistoryKey;
+
         internal static Dictionary<string, VideoEncoderSettings> Read(WriterVideoHistory history)
         {
             var entries = new Dictionary<string, VideoEncoderSettings>(StringComparer.Ordinal);
@@ -20,31 +21,31 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
                     throw new FormatException("Missing encoder history entry.");
                 }
 
-                var key = pair.Key.Split('/');
-                if (key.Length is not 2 and not 3 || key[1] is not "libx264" and not "libx265" and not "av1" and not "vp9" || key.Length == 3 && (key[0] != "software" || key[1] != "av1" || key[2] != "libaom-av1") || !EncoderControl.Modes(key[0], key[1]).Contains(pair.Value.RateControl))
+                var encoder = BackendCatalog.FromHistory(pair.Key);
+                if (!encoder.Modes.Contains(pair.Value.RateControl))
                 {
                     throw new FormatException("Invalid encoder history key or mode.");
                 }
 
-                string? av1Encoder = key.Length == 3 ? key[2] : null;
-                if (!EncoderControl.Speeds(key[0], key[1], av1Encoder).Contains(pair.Value.Speed) || pair.Value.Modes is null)
+                if (!encoder.Speeds.Contains(pair.Value.Speed) || pair.Value.Modes is null)
                 {
                     throw new FormatException("Invalid saved encoder speed/history.");
                 }
 
-                if (pair.Value.BitDepth is not 8 and not 10 || pair.Value.PixelFormat is not "yuv420" and not "yuv422" and not "yuv444" and not "rgb")
+                if (!WriterFormatCatalog.BitDepths.Contains(pair.Value.BitDepth)
+                    || !WriterFormatCatalog.PixelFormats.Any(p => p.Token == pair.Value.PixelFormat))
                 {
                     throw new FormatException("Invalid saved encoder format.");
                 }
 
-                if (!pair.Value.Modes.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(EncoderControl.Modes(key[0], key[1])))
+                if (!pair.Value.Modes.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(encoder.Modes))
                 {
                     throw new FormatException("Saved encoder modes are incomplete.");
                 }
 
                 foreach (var mode in pair.Value.Modes)
                 {
-                    if (!EncoderControl.Modes(key[0], key[1]).Contains(mode.Key) || mode.Value is null)
+                    if (!encoder.Modes.Contains(mode.Key) || mode.Value is null)
                     {
                         throw new FormatException("Invalid saved rate control history.");
                     }
@@ -54,7 +55,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
                         throw new FormatException("Invalid remembered VBV buffer.");
                     }
 
-                    var c = Select(new(), key[0], key[1], av1Encoder) with
+                    var c = Select(new(), encoder) with
                     {
                         RateControl = mode.Key,
                         Speed = pair.Value.Speed,
@@ -70,18 +71,17 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
             }
             return entries;
         }
-        internal static WriterConfiguration Select(WriterConfiguration c, string backend, string codec, string? av1Encoder = null) => c with
+        internal static WriterConfiguration Select(WriterConfiguration c, string backend, string codec, string? av1Encoder = null) =>
+            Select(c, BackendCatalog.Select(backend, codec, av1Encoder));
+
+        internal static WriterConfiguration Select(WriterConfiguration c, EncoderDescriptor encoder) => c with
         {
-            Codec = codec,
-            EncodingMode = backend == "software" ? "software" : "hardware",
-            HardwareEncoder = backend == "software" ? "" : (codec switch
-            {
-                "libx265" => "hevc",
-                "libx264" => "h264",
-                _ => codec
-            }) + "_" + backend,
-            Av1SoftwareEncoder = backend == "software" && codec == "av1" ? av1Encoder : null,
+            Codec = encoder.Codec,
+            EncodingMode = encoder.IsHardware ? "hardware" : "software",
+            HardwareEncoder = encoder.IsHardware ? encoder.Name : "",
+            Av1SoftwareEncoder = encoder.SoftwareVariant
         };
+
         internal static WriterVideoHistory Remember(WriterVideoHistory history, WriterConfiguration c)
         {
             c.Validate();
@@ -94,7 +94,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
             history = new(Read(history), new(history.LastByBackend, StringComparer.Ordinal));
             var entries = history.Encoders;
             string backend = EncoderControl.Backend(c), key = Key(c), mode = EncoderControl.Mode(c);
-            var modes = entries.TryGetValue(key, out var before) ? new Dictionary<string, RateControlSettings>(before.Modes, StringComparer.Ordinal) : Defaults(backend, c.Codec);
+            var modes = entries.TryGetValue(key, out var before) ? new Dictionary<string, RateControlSettings>(before.Modes, StringComparer.Ordinal) : Defaults(BackendCatalog.Resolve(c));
             // モードごとに検証済みの値だけを保存し、別モードの無効な入力を持ち込まない。
             var previous = modes[mode];
             modes[mode] = EncoderControl.IsBitrate(c) ? previous with
@@ -114,8 +114,10 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
         internal static WriterConfiguration Restore(WriterVideoHistory history, WriterConfiguration common, string backend, string codec, string? requestedMode = null, string? av1Encoder = null)
         {
             var entries = Read(history);
-            var c = Select(common, backend, codec, av1Encoder);
-            var entry = entries.TryGetValue(Key(c), out var found) ? found : new VideoEncoderSettings(EncoderControl.DefaultMode(backend, codec), EncoderControl.DefaultSpeed(backend, codec, av1Encoder), null, null, 8, "yuv420", Defaults(backend, codec));
+            var encoder = BackendCatalog.Select(backend, codec, av1Encoder);
+            var c = Select(common, encoder);
+            var entry = entries.TryGetValue(encoder.HistoryKey, out var found) ? found
+                : new VideoEncoderSettings(encoder.DefaultMode, encoder.DefaultSpeed, null, null, 8, "yuv420", Defaults(encoder));
             string mode = requestedMode ?? entry.RateControl;
             if (!entry.Modes.TryGetValue(mode, out var values))
             {
@@ -166,29 +168,24 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
                 throw new FormatException("Missing video encoder settings.");
             }
 
-            var parts = key.Split('/');
-            if (parts.Length is not 2 and not 3)
-            {
-                throw new FormatException("Invalid video encoder key.");
-            }
-
-            string backend = parts[0], codec = parts[1];
-            var modes = Defaults(backend, codec);
+            var encoder = BackendCatalog.FromHistory(key);
+            var modes = Defaults(encoder);
             foreach (var p in value.Modes ?? [])
             {
                 modes[p.Key] = p.Value is { } v ? v with
                 {
-                    Quality = v.Quality ?? EncoderControl.DefaultQuality(backend, codec)
+                    Quality = v.Quality ?? encoder.Quality.Default
                 } : throw new FormatException("Missing rate control values.");
             }
 
             return value with
             {
-                RateControl = value.RateControl == "" ? EncoderControl.DefaultMode(backend, codec) : value.RateControl,
-                Speed = value.Speed == "" ? EncoderControl.DefaultSpeed(backend, codec, parts.Length == 3 ? parts[2] : null) : value.Speed,
+                RateControl = value.RateControl == "" ? encoder.DefaultMode : value.RateControl,
+                Speed = value.Speed == "" ? encoder.DefaultSpeed : value.Speed,
                 Modes = modes
             };
         }
-        private static Dictionary<string, RateControlSettings> Defaults(string backend, string codec) => EncoderControl.Modes(backend, codec).ToDictionary(m => m, _ => new RateControlSettings(Quality: EncoderControl.DefaultQuality(backend, codec)), StringComparer.Ordinal);
+        private static Dictionary<string, RateControlSettings> Defaults(EncoderDescriptor encoder) =>
+            encoder.Modes.ToDictionary(m => m, _ => new RateControlSettings(Quality: encoder.Quality.Default), StringComparer.Ordinal);
     }
 }

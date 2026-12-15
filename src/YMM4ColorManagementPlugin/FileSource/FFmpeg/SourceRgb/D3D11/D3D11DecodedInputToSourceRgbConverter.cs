@@ -51,7 +51,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
             D3D11SourceRgbReconstructionOptions options,
             IDecodedGpuInput input,
             DecodedFrameTiming timing,
-            TimeSpan timeout,
+            D3D11CompletionBudget timeout,
             CancellationToken cancellationToken = default,
             Action<D3D11SubmissionState>? observeSubmissionState = null,
             Action<ID3D11DeviceContext>? beforeDispatchForTests = null,
@@ -65,11 +65,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
         internal void ConvertIntoPublication(
             SourceRgbReconstructionPlan plan,
             D3D11SourceRgbReconstructionOptions options,
-            IDecodedGpuInput input, TimeSpan timeout,
+            IDecodedGpuInput input, D3D11CompletionBudget timeout,
             D3D11ColorEncodingDispatch.ValidatedOutput output,
             Action<D3D11SubmissionState> observeSubmissionState,
-            Func<D3D11PendingCanonicalCompletion, bool>? enqueuePublication = null)
-            => ConvertCore(plan, options, input, default, timeout, CancellationToken.None, observeSubmissionState,
+            Func<D3D11PendingCanonicalCompletion, bool>? enqueuePublication = null, CancellationToken cancellationToken = default)
+            => ConvertCore(plan, options, input, default, timeout, cancellationToken, observeSubmissionState,
                 beforeDispatchForTests: null, afterDispatchForTests: null, publish: null,
                 publicationOutput: (output.Texture, output.Memory, output.View), validatedOutput: output,
                 enqueuePublication: enqueuePublication);
@@ -77,7 +77,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
         private D3D11SourceRgbFrame? ConvertCore(
             SourceRgbReconstructionPlan plan,
             D3D11SourceRgbReconstructionOptions options,
-            IDecodedGpuInput input, DecodedFrameTiming timing, TimeSpan timeout, CancellationToken cancellationToken,
+            IDecodedGpuInput input, DecodedFrameTiming timing, D3D11CompletionBudget timeout, CancellationToken cancellationToken,
             Action<D3D11SubmissionState>? observeSubmissionState,
             Action<ID3D11DeviceContext>? beforeDispatchForTests, Action<ID3D11DeviceContext>? afterDispatchForTests,
             Action<ID3D11Texture2D, InputMemoryShare?>? publish,
@@ -98,7 +98,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
 
                 var queued = input as IQueuedDecodedGpuInput;
                 var queueIdentity = submissionOwner.ImmediateContextIdentity;
-                using var ordered = queued?.BorrowForSubmission(device, queueIdentity);
+                D3D11CompletionBudget? budget = timeout;
+                using var ordered = queued?.BorrowForSubmission(device, queueIdentity, ref budget, cancellationToken);
                 var actualInput = ordered ?? input;
                 if (actualInput.Width != plan.Source.Width || actualInput.Height != plan.Source.Height
                     || actualInput.Subresource != 0)
@@ -120,7 +121,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
                         return enqueuePublication is null ? null : () => enqueuePublication(pending);
                     };
                 }
-                var result = ConvertLocked(plan, actualInput, timing, options, timeout,
+                var result = ConvertLocked(plan, actualInput, timing, options, budget ?? timeout,
                     cancellationToken, observeSubmissionState,
                     beforeDispatchForTests, afterDispatchForTests,
                     publish, publicationOutput, validatedOutput, prepareCompletion);
@@ -138,7 +139,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
             IDecodedGpuInput input,
             DecodedFrameTiming timing,
             D3D11SourceRgbReconstructionOptions options,
-            TimeSpan timeout,
+            D3D11CompletionBudget timeout,
             CancellationToken cancellationToken,
             Action<D3D11SubmissionState>? observeSubmissionState,
             Action<ID3D11DeviceContext>? beforeDispatchForTests,
@@ -244,7 +245,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
                     observeSubmissionState ?? (static _ => { }), beforeDispatchForTests, afterDispatchForTests,
                     publishOnProducer, memory, input.PhysicalMemory,
                     outputView: publicationOutput.View, validatePixels: validatePixels, validatedOutput: validatedOutput,
-                    prepareCompletion: prepareCompletion);
+                    prepareCompletion: prepareCompletion, cancellationToken: cancellationToken);
                 if (validatedOutput is not null)
                 {
                     cancellationToken.ThrowIfCancellationRequested();

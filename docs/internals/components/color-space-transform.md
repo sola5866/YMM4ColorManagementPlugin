@@ -7,13 +7,13 @@ CST は、エフェクト列の指定位置で入力 RGB を別の色表現へ�
 ## 入力から出力までの処理順
 
 1. **入力を解釈する**: ［入力を継承］では直前の段が渡した色を使います（RGB ICC 継承時は［色域］と［伝達関数］の両欄にプロファイル名を表示）。手動指定では、その位置に届いた RGB を選んだ原色・伝達関数として解釈します（動画ファイルの色タグ自体は書き換えません）。
-2. **線形値へ戻して変換する**: 数値 RGB は入力伝達関数を復号し、ICC 付き RGB は線形 BT.2020 の FP32 へ変換します。相対白・絶対輝度・線形値の単位を計画へ反映し、指定されたトーンマッピングと色域マッピングを適用します（両方を無効にしても、入出力の原色や伝達関数が違えば RGB 数値は変化します）。
+2. **線形値へ戻して変換する**: 数値 RGB は入力伝達関数を復号し、対応する行列・TRC 型 RGB ICC はチャンネル別の曲線と行列から線形 BT.2020 の FP32 へ変換します。元の輝度定義とアルファを引き継ぎ、指定されたトーンマッピングと色域マッピングに従って出力色の符号値を求めます。RGB ICC の入力 LUT は原画の受付と共通変換の対応範囲が異なり、変換の対象外では `Unsupported` が返ります。
 3. **出力色で符号化する**: ［タイムラインに合わせる］ならその更新のタイムラインカラースペース、手動指定なら選んだ出力色へ符号化し、乗算済みアルファの意味を保ったまま出力色を付与します。
 4. **次の段へ渡す**: カラーマネジメント接続時に 1 段目が PQ → sRGB へ変換すると、2 段目の自動入力は sRGB を受け取ります。タイムラインカラースペースが別であれば、エフェクト列の末尾で合成に必要な変換が行われます。
 
 ## 公開 SDK との接続
 
-`YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.dll` は、既存のエフェクト型と `Settings` の保存形式を維持します。CST、トーンマッピング、色域マッピングはいずれも[映像エフェクトの公開契約](../../sdk/guides/video-effects.md)を使います。設定変更時に前の計画を破棄し、描画中は同じ改訂の設定とトーンの受理結果を使います。
+`YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.dll` は、映像エフェクトとして CST だけを提供します。トーンマッピングと色域マッピングは CST の設定項目です。CST は[映像エフェクトの公開契約](../../sdk/guides/video-effects.md)を使います。設定変更時に前の計画を破棄し、描画中は同じ改訂の設定とトーンの受理結果を使います。
 
 | 時点 | CST とホストの動作 |
 | --- | --- |
@@ -35,7 +35,7 @@ CST は、エフェクト列の指定位置で入力 RGB を別の色表現へ�
   - [プロジェクトのカラースペース設定](../../user-guide/project-color-settings.md)
   - [CST 設定の保存例](../formats/cst-settings.md)
 - **関連ソース**:
-  - [CstManagedPlan.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Planning/CstManagedPlan.cs)（本体の変換計画）
-  - [ColorSpaceTransformStandardProcessor.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Processing/ColorSpaceTransformStandardProcessor.cs)（本体の標準処理）
+  - [CstManagedPlan.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Planning/CstManagedPlan.cs)（管理接続時の変換計画）
+  - [ColorSpaceTransformStandardProcessor.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Processing/ColorSpaceTransformStandardProcessor.cs)（単体・標準経路の処理）
   - [CstProcessorConnection.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Connection/CstProcessorConnection.cs)（カラーマネジメントプロセッサの生成）
   - [ColorSpaceTransformVideoEffectProcessor.cs](../../../src/YMM4ColorManagementPlugin/VideoEffect/ColorSpaceTransform/Processing/ColorSpaceTransformVideoEffectProcessor.cs)（各更新の処理）

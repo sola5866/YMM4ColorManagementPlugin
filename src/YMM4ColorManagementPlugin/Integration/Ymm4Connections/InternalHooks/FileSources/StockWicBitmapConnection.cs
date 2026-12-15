@@ -325,7 +325,6 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
             internal ID2D1Bitmap? MainBitmap; internal bool Connected; internal readonly int Thread = Environment.CurrentManagedThreadId;
             internal System.IO.FileStream? File;
             internal YMM4ColorManagementPlugin.PluginApi.Bindings.ImageAcquisition.OriginalImageAcquisition? Original;
-            internal string? OriginalFailure;
             internal string? StandardWicReason;
             internal StockBitmapProvenance.PreparedOriginal? Prepared;
             internal Func<bool>? ReceiverCurrent;
@@ -361,26 +360,30 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
         {
             // 確認済みの WIC デコーダーに限って原画を取得する。
             // PSD、SVG と標準出力の出所は、任意の原画取得機能の利用可否や失敗から独立して扱う。
-            if (provider.GetType() == wicType)
+            if (provider.GetType() != wicType || string.IsNullOrWhiteSpace(path))
             {
-                invocation.OriginalRequested = true;
-                try
-                {
-                    if (acquireOriginal is null)
-                    {
-                        throw new InvalidOperationException("original-image-capture-unconfigured");
-                    }
+                return;
+            }
 
-                    invocation.File = new(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read);
-                    invocation.Original = acquireOriginal(path);
-                    invocation.OriginalRequested = invocation.Original is not null;
-                }
-                catch (OriginalImageRequiresStandardDecoderException error)
-                {
-                    invocation.OriginalRequested = false;
-                    invocation.StandardWicReason = error.Message;
-                }
-                catch (Exception error) { invocation.OriginalFailure = error.GetType().Name + ":" + error.Message; }
+            try
+            {
+                invocation.File = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException
+                || error is IOException && error.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021))
+            {
+                return;
+            }
+
+            var acquire = acquireOriginal ?? throw new InvalidOperationException("original-image-capture-unconfigured");
+            try
+            {
+                invocation.Original = acquire(path);
+                invocation.OriginalRequested = invocation.Original is not null;
+            }
+            catch (OriginalImageRequiresStandardDecoderException error)
+            {
+                invocation.StandardWicReason = error.Message;
             }
         }
         private static (ID2D1Bitmap?, Exception?) Finalizer(Invocation? __state, IGraphicsDevicesAndContext __0, ID2D1Bitmap? __result, Exception? __exception)
@@ -411,7 +414,7 @@ namespace YMM4ColorManagementPlugin.Integration.Ymm4Connections.InternalHooks.Fi
                     {
                         try
                         {
-                            owner.provenance.ObserveOriginal(__result, __state.Original, __state.OriginalFailure, __state.Prepared);
+                            owner.provenance.ObserveOriginal(__result, __state.Original, failure: null, __state.Prepared);
                             observedOriginal = true;
                             __state.Original = null;
                             __state.Prepared = null;

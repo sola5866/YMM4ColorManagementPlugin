@@ -53,12 +53,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
             WriterConfigurationValidator.ValidateOutputLuminance(o.Color.ReferenceWhiteNits, o.Color.PeakLuminanceNits);
 
             o.OutputMapping.Validate();
-            var key = o.VideoEncoder?.Split('/') ?? [];
-            if (key.Length is not 2 and not 3 || key.Length == 3 && (key[0] != "software" || key[1] != "av1" || key[2] != "libaom-av1"))
-            {
-                throw new FormatException("Invalid video encoder key.");
-            }
-
+            var encoder = BackendCatalog.FromHistory(o.VideoEncoder);
             if (o.AudioEncoder is not "aac" and not "opus" and not "flac" and not "pcm")
             {
                 throw new FormatException("Invalid audio encoder key.");
@@ -92,9 +87,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Configuration
                 MetadataValues = o.HdrMetadata.Values,
                 MetadataInput = o.HdrMetadata.Input,
             };
-            c = WriterEncoderHistory.Restore(video, c, key[0], key[1], av1Encoder: key.Length == 3 ? key[2] : null);
+            c = WriterEncoderHistory.Restore(video, c, encoder.Backend, encoder.Codec, av1Encoder: encoder.SoftwareVariant);
             c = WriterAudioHistory.Restore(audio, c, o.AudioEncoder);
-            _ = EncodingPlanResolver.ResolveEncoder(c, WriterFormatCatalog.Codec(c.Codec));
+            _ = BackendCatalog.Resolve(c);
             c.Validate();
             WriterConfigurationValidator.ValidateCombination(c);
             return c;

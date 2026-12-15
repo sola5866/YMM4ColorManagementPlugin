@@ -13,6 +13,7 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Planning.Icc
 namespace YMM4ColorManagementPlugin.ColorModel.Icc
 #endif
 {
+    internal sealed class IccInputProfileUnsupportedException(string reason) : NotSupportedException(reason);
 
     /// <summary>対応範囲内の ICC.1 行列・TRC を読み、線形 BT.2020 に変換するための行列と曲線を返します。</summary>
     internal static class SdrMatrixTrcIccReader
@@ -23,13 +24,20 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
         private static string Signature(ReadOnlySpan<byte> b) => Encoding.ASCII.GetString(b[..4]);
         /// <summary>相対白が必要な経路では、メディア白、TRC の白、変換先の RGB の白が対応することも検証します。</summary>
         internal static SdrRgbColorTransform Read(byte[] profile, bool requireRelativeWhite = true)
+            => ReadCore(profile, requireRelativeWhite, requireImageProfile: true);
+
+        // 公開フレームの構造は IccRgbProfile が検証済み。画像独自のクラスと付随タグの制限は課さない。
+        internal static SdrRgbColorTransform ReadGraph(byte[] profile)
+            => ReadCore(profile, requireRelativeWhite: false, requireImageProfile: false);
+
+        private static SdrRgbColorTransform ReadCore(byte[] profile, bool requireRelativeWhite, bool requireImageProfile)
         {
             var b = profile.AsSpan();
             if (b.Length < 132 || U32(b) != b.Length || Signature(b[36..]) != "acsp" || b[8] is not (2 or 4)
-                || Signature(b[12..]) is not ("mntr" or "scnr") || Signature(b[16..]) != "RGB "
+                || requireImageProfile && Signature(b[12..]) is not ("mntr" or "scnr") || Signature(b[16..]) != "RGB "
                 || Signature(b[20..]) != "XYZ " || U32(b[64..]) > 3)
             {
-                throw new NotSupportedException("icc-header-not-supported");
+                throw new IccInputProfileUnsupportedException("icc-header-not-supported");
             }
 
             RequireD50((Fixed(b[68..]), Fixed(b[72..]), Fixed(b[76..])));
@@ -61,23 +69,28 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
                     }
                 }
 
-                if (name is not ("rXYZ" or "gXYZ" or "bXYZ" or "rTRC" or "gTRC" or "bTRC" or "wtpt"
+                if (!requireImageProfile && (name.StartsWith("A2B", StringComparison.Ordinal) || name.StartsWith("D2B", StringComparison.Ordinal)))
+                {
+                    throw new IccInputProfileUnsupportedException("icc-input-lookup-not-supported-in-matrix-graph");
+                }
+
+                if (requireImageProfile && name is not ("rXYZ" or "gXYZ" or "bXYZ" or "rTRC" or "gTRC" or "bTRC" or "wtpt"
                     or "bkpt" or "chad" or "desc" or "cprt" or "dmnd" or "dmdd" or "vued" or "tech"
                     or "chrm" or "lumi" or "meas" or "view" or "meta" or "ms00"))
                 {
-                    throw new NotSupportedException("icc-tag-not-supported:" + name);
+                    throw new IccInputProfileUnsupportedException("icc-tag-not-supported:" + name);
                 }
             }
-            byte[] Tag(string name)
+            ReadOnlySpan<byte> Tag(string name)
             {
                 if (!tags.TryGetValue(name, out var t))
                 {
                     throw new InvalidDataException("icc-tag-missing:" + name);
                 }
 
-                return profile.AsSpan(t.Offset, t.Length).ToArray();
+                return profile.AsSpan(t.Offset, t.Length);
             }
-            var mediaWhite = Xyz(Tag("wtpt"));
+            var mediaWhite = Xyz(Tag("wtpt"), requireImageProfile);
             if (mediaWhite.X <= 0 || mediaWhite.Y <= 0 || mediaWhite.Z <= 0)
             {
                 throw new InvalidDataException("icc-media-white-invalid");
@@ -88,12 +101,13 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
                 RequireD50(mediaWhite);
             }
 
-            var r = Xyz(Tag("rXYZ"));
-            var g = Xyz(Tag("gXYZ"));
-            var blue = Xyz(Tag("bXYZ"));
+            var r = Xyz(Tag("rXYZ"), requireImageProfile);
+            var g = Xyz(Tag("gXYZ"), requireImageProfile);
+            var blue = Xyz(Tag("bXYZ"), requireImageProfile);
             var matrix = new Matrix3x3(r.X, g.X, blue.X, r.Y, g.Y, blue.Y, r.Z, g.Z, blue.Z);
             _ = matrix.Inverse();
-            var curves = new[] { Curve(Tag("rTRC")), Curve(Tag("gTRC")), Curve(Tag("bTRC")) };
+            var curves = new[] { Curve(Tag("rTRC"), requireImageProfile), Curve(Tag("gTRC"), requireImageProfile),
+                Curve(Tag("bTRC"), requireImageProfile) };
             if (requireRelativeWhite)
             {
                 RequireD50(matrix.Transform(curves[0].Evaluate(1), curves[1].Evaluate(1), curves[2].Evaluate(1)));
@@ -103,32 +117,34 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
             var white = destination.Transform(curves[0].Evaluate(1), curves[1].Evaluate(1), curves[2].Evaluate(1));
             if (requireRelativeWhite && (Math.Abs(white.X - 1) > .0003 || Math.Abs(white.Y - 1) > .0003 || Math.Abs(white.Z - 1) > .0003))
             {
-                throw new NotSupportedException("icc-destination-white-not-proven");
+                throw new IccInputProfileUnsupportedException("icc-destination-white-not-proven");
             }
 
             return new(destination, curves);
         }
-        private static (double X, double Y, double Z) Xyz(byte[] b)
+        private static (double X, double Y, double Z) Xyz(ReadOnlySpan<byte> b, bool requireImageProfile)
         {
-            if (b.Length != 20 || Signature(b) != "XYZ ")
+            if (b.Length < 20 || requireImageProfile && b.Length != 20 || Signature(b) != "XYZ ")
             {
                 throw new InvalidDataException("icc-xyz-tag");
             }
 
-            return (Fixed(b.AsSpan(8)), Fixed(b.AsSpan(12)), Fixed(b.AsSpan(16)));
+            return (Fixed(b[8..]), Fixed(b[12..]), Fixed(b[16..]));
         }
         private static void RequireD50((double X, double Y, double Z) value)
         {
             // 三つの s15Fixed16 列を足したときの丸め誤差と、個別に記録された PCS 白の誤差を許容する。
             if (Math.Abs(value.X - .9642) > .0001 || Math.Abs(value.Y - 1) > .0001 || Math.Abs(value.Z - .8249) > .0001)
             {
-                throw new NotSupportedException("icc-relative-white-not-proven");
+                throw new IccInputProfileUnsupportedException("icc-relative-white-not-proven");
             }
         }
-        private static SdrRgbToneCurve Curve(byte[] data)
+        private static SdrRgbToneCurve Curve(ReadOnlySpan<byte> b, bool requireImageProfile)
         {
-            var b = data.AsSpan();
             SdrRgbToneCurve curve;
+            var preserveOffsetCurve = false;
+            var maximum = 1d;
+            var joinTolerance = .0001;
             if (Signature(b) == "curv")
             {
                 if (b.Length < 12)
@@ -165,7 +181,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
                         values[i] = U16(b[(12 + i * 2)..]) / 65535.0;
                         if (i > 0 && values[i] < values[i - 1])
                         {
-                            throw new NotSupportedException("icc-curve-not-monotonic");
+                            throw new IccInputProfileUnsupportedException("icc-curve-not-monotonic");
                         }
                     }
                     curve = SdrRgbToneCurve.Table(values);
@@ -186,7 +202,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
                     2 => 4,
                     3 => 5,
                     4 => 7,
-                    _ => throw new NotSupportedException("icc-parametric-kind")
+                    _ => throw new IccInputProfileUnsupportedException("icc-parametric-kind")
                 };
                 if (b.Length < 12 + count * 4)
                 {
@@ -201,7 +217,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
 
                 if (p[0] <= 0 || kind > 0 && p[1] <= 0 || kind >= 3 && (p[3] < 0 || p[4] < 0 || p[4] > 1))
                 {
-                    throw new NotSupportedException("icc-parametric-domain");
+                    throw new IccInputProfileUnsupportedException("icc-parametric-domain");
                 }
 
                 curve = SdrRgbToneCurve.Parametric(kind, p);
@@ -209,22 +225,31 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
                 {
                     if (p[1] * p[4] + p[2] < 0)
                     {
-                        throw new NotSupportedException("icc-parametric-negative-power-base");
+                        throw new IccInputProfileUnsupportedException("icc-parametric-negative-power-base");
                     }
 
                     var top = Math.Pow(p[1] * p[4] + p[2], p[0]) + (kind == 4 ? p[5] : 0);
                     var bottom = p[3] * p[4] + (kind == 4 ? p[6] : 0);
+                    // 公開グラフでは、D2D で扱っていた型 4 の小さな端点オフセットと接続誤差も保持する。
+                    preserveOffsetCurve = !requireImageProfile && kind == 4 && p[3] > 0 && p[4] is > 0 and < 1
+                        && p[6] is >= 0 and < .001;
+                    if (preserveOffsetCurve)
+                    {
+                        maximum = 1.001;
+                        joinTolerance = .001;
+                    }
+
                     // 各枝の係数が単調でも、接続点での下向きの段差は別に検証する。
                     // 等間隔のサンプルでは捉えられない境界値も検証する。
-                    RequireCurveRange(top);
-                    RequireCurveRange(curve.Evaluate(1));
+                    RequireCurveRange(top, maximum);
+                    RequireCurveRange(curve.Evaluate(1), maximum);
                     if (p[4] > 0)
                     {
                         RequireCurveRange(kind == 4 ? p[6] : 0);
-                        RequireCurveRange(bottom);
-                        if (top < bottom - 1e-12 || Math.Abs(top - bottom) > .0001)
+                        RequireCurveRange(bottom, maximum);
+                        if ((!preserveOffsetCurve && top < bottom - 1e-12) || Math.Abs(top - bottom) > joinTolerance)
                         {
-                            throw new NotSupportedException("icc-parametric-discontinuity");
+                            throw new IccInputProfileUnsupportedException("icc-parametric-discontinuity");
                         }
                     }
                 }
@@ -246,33 +271,34 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
             }
             else
             {
-                throw new NotSupportedException("icc-curve-type");
+                throw new IccInputProfileUnsupportedException("icc-curve-type");
             }
-            // TRC は 0～1 の範囲を使う。負値など範囲外の値は、色順応と行列変換の結果として保持する。
+            // 符号値を TRC の定義域で評価する。行列変換後の RGB には範囲制限を適用しない。
+            var decreaseTolerance = preserveOffsetCurve ? joinTolerance : 1e-12;
             var prior = double.NegativeInfinity;
             for (var i = 0; i <= 1024; i++)
             {
                 var v = curve.Evaluate(i / 1024.0);
-                RequireCurveRange(v);
-                if (v < prior - 1e-12)
+                RequireCurveRange(v, maximum);
+                if (v < prior - decreaseTolerance)
                 {
-                    throw new NotSupportedException("icc-curve-range");
+                    throw new IccInputProfileUnsupportedException("icc-curve-range");
                 }
 
                 prior = v;
             }
-            if (Math.Abs(curve.Evaluate(0)) > 1e-5 || Math.Abs(curve.Evaluate(1) - 1) > 1e-5)
+            if (!preserveOffsetCurve && (Math.Abs(curve.Evaluate(0)) > 1e-5 || Math.Abs(curve.Evaluate(1) - 1) > 1e-5))
             {
-                throw new NotSupportedException("icc-curve-endpoints");
+                throw new IccInputProfileUnsupportedException("icc-curve-endpoints");
             }
 
             return curve;
         }
-        private static void RequireCurveRange(double value)
+        private static void RequireCurveRange(double value, double maximum = 1)
         {
-            if (!double.IsFinite(value) || value < -1e-12 || value > 1 + 1e-12)
+            if (!double.IsFinite(value) || value < -1e-12 || value > maximum + 1e-12)
             {
-                throw new NotSupportedException("icc-curve-range");
+                throw new IccInputProfileUnsupportedException("icc-curve-range");
             }
         }
     }

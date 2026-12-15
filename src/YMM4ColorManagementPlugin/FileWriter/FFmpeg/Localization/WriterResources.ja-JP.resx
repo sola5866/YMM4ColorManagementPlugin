@@ -26,16 +26,19 @@
     <value>音声コーデック</value>
   </data>
   <data name="AudioCommand" xml:space="preserve">
-    <value>音声コマンド</value>
+    <value>音声・形式コマンド</value>
   </data>
   <data name="AudioCommandHelp" xml:space="preserve">
-    <value>AAC追記: -aac_coder twoloop|fast、-cutoff Hz。MP4追記: -movflags +faststart。コマンドのみ: -c:a aac|libopus|flac|pcm_s16le|pcm_s24le|pcm_f32le、-b:a、-ac 1|2、--cm-audio-hz、--cm-audio-rate abr|vbr|cvbr|cbr、--cm-audio-format s16|s24|f32、--cm-audio-compression、--cm-audio-dither auto|none|tpdf、-f mp4|matroska、-an。ファイル形式は映像側と一致させてください。</value>
+    <value>音声・形式の設定に追加する引数</value>
+  </data>
+  <data name="AudioCommandOnlyHelp" xml:space="preserve">
+    <value>音声・形式の出力引数</value>
   </data>
   <data name="AudioCommandPreview" xml:space="preserve">
-    <value>別プロセスで実行するFFmpegの音声引数</value>
+    <value>音声・形式の引数</value>
   </data>
   <data name="AudioCommandPreviewHelp" xml:space="preserve">
-    <value>別プロセスのFFmpegに渡す音声と最終ファイル形式の出力引数です。入力ファイル、内部の結合・同期処理は省略しています。</value>
+    <value>別プロセスのFFmpegに渡す音声と最終ファイル形式の引数です。</value>
   </data>
   <data name="AudioRateControl" xml:space="preserve">
     <value>音声の制御方法</value>
@@ -46,8 +49,11 @@
   <data name="AudioSettings" xml:space="preserve">
     <value>音声設定</value>
   </data>
-  <data name="Automatic16BitTPDF24BitNone" xml:space="preserve">
-    <value>自動（16bit: TPDF、24bit: なし）</value>
+  <data name="DitherAutoNone" xml:space="preserve">
+    <value>自動（なし）</value>
+  </data>
+  <data name="DitherAutoTpdf" xml:space="preserve">
+    <value>自動（TPDF）</value>
   </data>
   <data name="Automatic2SecondsOfTargetBitrate" xml:space="preserve">
     <value>自動（目標の2秒分）</value>
@@ -66,6 +72,15 @@
   </data>
   <data name="BFrames" xml:space="preserve">
     <value>Bフレーム数</value>
+  </data>
+  <data name="H264AmfBFrames" xml:space="preserve">
+    <value>Bフレーム数 (0～3)</value>
+  </data>
+  <data name="ErrorH264AmfBFrames" xml:space="preserve">
+    <value>H.264 AMFのBフレーム数は0～3の整数を入力するか、空欄にしてください。コマンドでは -bf を省略すると自動になります。</value>
+  </data>
+  <data name="AmfBFramesRecovery" xml:space="preserve">
+    <value>H.264 AMFのBフレーム数が上限を超えたため、自動に戻しました。</value>
   </data>
   <data name="BackendAMF" xml:space="preserve">
     <value>AMF</value>
@@ -109,6 +124,10 @@
   </data>
   <data name="ClippingLuminanceNit" xml:space="preserve">
     <value>クリップ輝度 (nit)</value>
+  </data>
+  <data name="CheckSettingsField" xml:space="preserve">
+    <value>［{0}］を確認してください。</value>
+    <comment>{0} は見直す設定項目の名前です。</comment>
   </data>
   <data name="CodecAac" xml:space="preserve">
     <value>AAC-LC</value>
@@ -178,9 +197,6 @@
   <data name="DuplicateOption" xml:space="preserve">
     <value>引数が重複しています: {0}</value>
     <comment>各言語で同じ書式項目（{0}）を使う。</comment>
-  </data>
-  <data name="EncoderUnavailableSuffix" xml:space="preserve">
-    <value>（このFFmpegでは利用不可）</value>
   </data>
   <data name="EncodingMethod" xml:space="preserve">
     <value>エンコード方式</value>
@@ -323,6 +339,9 @@
   <data name="ErrorVBRMaximumBitrateMustExceedTheTarget" xml:space="preserve">
     <value>VBRの最大ビットレートは平均より大きく、1000 Mbps以下で指定してください。</value>
   </data>
+  <data name="ErrorVbrAverageBitrateLimit" xml:space="preserve">
+    <value>VBRの平均ビットレートを1000 Mbps未満にしてください。</value>
+  </data>
   <data name="ErrorVBVBufferMustBePositiveAndFit" xml:space="preserve">
     <value>VBV容量は正の値かつ2147.483647 Mbit以下で指定してください。</value>
   </data>
@@ -335,6 +354,10 @@
   <data name="ErrorWriterSettingsChangedInAnotherWindowOr" xml:space="preserve">
     <value>他の画面またはプロセスで設定が更新されています。この入力は保存していません。設定画面を開き直してください。</value>
   </data>
+  <data name="ExpectedCommandOption" xml:space="preserve">
+    <value>オプション名が必要な位置に「{0}」があります。</value>
+    <comment>{0} はオプション名が必要な位置にある入力です。</comment>
+  </data>
   <data name="ExposureEV" xml:space="preserve">
     <value>露出 (EV)</value>
   </data>
@@ -344,11 +367,12 @@
   <data name="SelectFfmpegFolder" xml:space="preserve">
     <value>FFmpegフォルダを選択</value>
   </data>
+  <data name="FieldValidationMessage" xml:space="preserve">
+    <value>{0}：{1}</value>
+    <comment>{0} は項目名、{1} はエラーの内容です。</comment>
+  </data>
   <data name="FLACCompressionLevel" xml:space="preserve">
     <value>FLAC圧縮レベル</value>
-  </data>
-  <data name="FfmpegUnselectedSuffix" xml:space="preserve">
-    <value>（FFmpeg未選択・未確認）</value>
   </data>
   <data name="FixedQuantizationCQP" xml:space="preserve">
     <value>固定量子化（CQP）</value>
@@ -381,7 +405,7 @@
     <value>緑 y</value>
   </data>
   <data name="HDRTargetPeakNit" xml:space="preserve">
-    <value>HDR目標ピーク輝度 (nit)</value>
+    <value>HDR出力ピーク輝度 (nit)</value>
   </data>
   <data name="HeightPx" xml:space="preserve">
     <value>高さ (px)</value>
@@ -396,7 +420,7 @@
     <value>映像を出力</value>
   </data>
   <data name="InputPeakHelp" xml:space="preserve">
-    <value>合成後の入力ピークを指定します。自動解析値ではありません。</value>
+    <value>合成後の入力ピーク輝度です。</value>
   </data>
   <data name="InputPeakNit" xml:space="preserve">
     <value>入力ピーク輝度 (nit)</value>
@@ -430,7 +454,7 @@
     <value>プロジェクトに合わせる</value>
   </data>
   <data name="MatchProjectSampleRate" xml:space="preserve">
-    <value>プロジェクトに合わせる（{0} Hz）</value>
+    <value>プロジェクトに合わせる ({0} Hz)</value>
     <comment>各言語で同じ書式項目（{0}）を使う。</comment>
   </data>
   <data name="MaxCllNits" xml:space="preserve">
@@ -480,7 +504,7 @@
     <comment>各言語で同じ書式項目（{0}、{1}）を使う。</comment>
   </data>
   <data name="OutputPeakNit" xml:space="preserve">
-    <value>目標ピーク輝度 (nit)</value>
+    <value>Möbius目標輝度 (nit)</value>
   </data>
   <data name="PixelFormat" xml:space="preserve">
     <value>ピクセルフォーマット</value>
@@ -506,12 +530,12 @@
   <data name="PresetHevc" xml:space="preserve">
     <value>HEVC Main10</value>
   </data>
-  <data name="Preview" xml:space="preserve">
-    <value>FFmpegプロセスの引数</value>
+  <data name="CommandPreviewUnavailable" xml:space="preserve">
+    <value>引数を表示できません。</value>
   </data>
   <data name="PreviousValidPreviewNotice" xml:space="preserve">
-    <value>
-コマンドのプレビューは前回の有効な内容です。</value>
+    <value>前回の有効な引数&#10;{0}</value>
+    <comment>{0} は、この欄に残している前回のFFmpeg引数です。</comment>
   </data>
   <data name="ProfileLabelHDRBT2100HLG" xml:space="preserve">
     <value>HDR BT.2100 HLG</value>
@@ -601,7 +625,7 @@
     <value>速度優先（speed）</value>
   </data>
   <data name="SpeedCompressionPreset" xml:space="preserve">
-    <value>速度・圧縮効率のプリセット</value>
+    <value>速度プリセット</value>
   </data>
   <data name="SpeedP1" xml:space="preserve">
     <value>P1 速度優先</value>
@@ -623,6 +647,9 @@
   </data>
   <data name="ToneMapping" xml:space="preserve">
     <value>トーンマッピング</value>
+  </data>
+  <data name="UnclosedCommandQuotation" xml:space="preserve">
+    <value>引数の引用符を閉じてください。</value>
   </data>
   <data name="UnsupportedContainer" xml:space="preserve">
     <value>対応していないファイル形式です: {0}</value>
@@ -664,13 +691,16 @@
     <value>映像コマンド</value>
   </data>
   <data name="VideoCommandHelp" xml:space="preserve">
-    <value>GUI追記: -x265-params（GOP・Bフレームの上書き不可）、-movflags。コマンドのみ: -c:v、-pix_fmt、-color_range、-s、-r、-crf／-cq／-global_quality／--cm-qp、--cm-rate-control crf|icq|cq|cqp|abr|vbr|cbr、-b:v、-maxrate、-bufsize（bit）、-g、-bf、--cm-speed。Writer専用: --cm-color-space project|sdr-bt709|sdr-bt2020|srgb|hdr-bt2100-pq|hdr-bt2100-hlg、--cm-reference-white、--cm-target-peak、--cm-tone clip|auto、--cm-gamut clip、--cm-mastering Rx,Ry,Gx,Gy,Bx,By,Wx,Wy,minNits,maxNits、--cm-max-cll MaxCLL,MaxFALL。映像なし: -vn。省略値は既定値、寸法・FPS・カラースペースはプロジェクトに合わせます。</value>
+    <value>映像設定に追加する引数</value>
+  </data>
+  <data name="VideoCommandOnlyHelp" xml:space="preserve">
+    <value>映像の出力引数</value>
   </data>
   <data name="VideoCommandPreview" xml:space="preserve">
-    <value>別プロセスで実行するFFmpegの映像引数</value>
+    <value>映像の引数</value>
   </data>
   <data name="VideoCommandPreviewHelp" xml:space="preserve">
-    <value>FFmpegを別プロセスで実行する場合の映像出力引数です。中間ファイルはMP4です。最終ファイル形式は音声側にも表示します。</value>
+    <value>別プロセスのFFmpegに渡す映像の引数です。</value>
   </data>
   <data name="VideoSettings" xml:space="preserve">
     <value>映像設定</value>
@@ -693,18 +723,26 @@
   <data name="PluginName" xml:space="preserve"><value>カラーマネジメントFFmpeg出力</value></data>
   <data name="OutputColorSpace" xml:space="preserve"><value>出力カラースペース</value></data>
   <data name="MatchProjectValue" xml:space="preserve"><value>プロジェクトに合わせる ({0})</value></data>
-  <data name="PixelFormatHelp" xml:space="preserve"><value>選択したビット深度に合うピクセルフォーマットを指定します。</value></data>
-  <data name="ProjectColorPreviewUnavailable" xml:space="preserve"><value>Projectの色と映像コマンドは、カラーマネジメントadapterの接続後に表示します。通常の設定は編集・保存できます。</value></data>
+  <data name="ProjectColorPreviewUnavailable" xml:space="preserve"><value>プロジェクトの色を取得できず、映像の引数を表示できません。</value></data>
   <data name="ErrorOutputDimensionsOutOfRange" xml:space="preserve"><value>解像度の各辺は1～16384ピクセルで指定してください。</value></data>
   <data name="FrameRateValue" xml:space="preserve"><value>{0} fps</value></data>
   <data name="WriterConnectionNotReady" xml:space="preserve"><value>カラーマネジメント対応の書き出し機能に接続できていません。</value></data>
-  <data name="GpuEncodingHint" xml:space="preserve">
-    <value>設定と環境が対応している場合は、GPU上で映像を直接エンコードします。</value>
-  </data>
   <data name="HardwareEncoderOpenFailed" xml:space="preserve">
     <value>{0} を開始できませんでした。映像設定と、対応するGPUとドライバーがあるかを確認してください。選択中のFFmpegで使える場合は、ソフトウェア方式も選べます。</value>
   </data>
   <data name="VideoEncoderMissing" xml:space="preserve">
     <value>選択中のFFmpegに {0} が含まれていません。このエンコーダーを含むFFmpegか、別のエンコード方式を選んでください。</value>
+  </data>
+  <data name="OutputMuxerMissing" xml:space="preserve">
+    <value>選択中のFFmpegは {0} 形式で書き出せません。ファイル形式を変更するか、対応するFFmpegを選んでください。</value>
+    <comment>{0} は MP4 や MKV など、画面で選ぶファイル形式です。</comment>
+  </data>
+  <data name="AudioEncoderMissing" xml:space="preserve">
+    <value>選択中のFFmpegに音声エンコーダー {0} が含まれていません。音声コーデックを変更するか、このエンコーダーを含むFFmpegを選んでください。</value>
+    <comment>{0} はFFmpegの音声エンコーダー名です。</comment>
+  </data>
+  <data name="EncoderPixelFormatUnavailable" xml:space="preserve">
+    <value>選択中のFFmpegでは、{0} の入力形式に {1} が含まれていません。ピクセルフォーマット、ビット深度、エンコード方式のいずれかを変更するか、対応するFFmpegを選んでください。</value>
+    <comment>{0} はFFmpegの映像エンコーダー名、{1} は入力ピクセルフォーマットです。</comment>
   </data>
 </root>

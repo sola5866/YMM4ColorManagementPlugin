@@ -63,14 +63,14 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
                 return births.TryGetValue(native, out var birth) && birth.Eligible && !birth.Closed && factory.AreNativeCallSitesReady;
             }
         }
-        internal INativeRootUpdateScope? Begin(object native, TimeSpan position, TimelineSourceUsage usage, Func<object, TimeSpan, TimelineSourceUsage, INativeRootUpdateScope?> begin)
+        internal NativeRootUpdate Begin(object native, TimeSpan position, TimelineSourceUsage usage, Func<object, TimeSpan, TimelineSourceUsage, NativeRootUpdate> begin)
         {
             Birth birth;
             lock (gate)
             {
                 if (!births.TryGetValue(native, out birth!))
                 {
-                    return null;
+                    return default;
                 }
 
                 if (birth.Entering)
@@ -80,7 +80,7 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
 
                 if (!birth.Eligible)
                 {
-                    return null;
+                    return default;
                 }
 
                 if (birth.Closed || !factory.AreNativeCallSitesReady)
@@ -91,14 +91,15 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
                     }
 
                     birth.Eligible = false;
-                    return null;
+                    return default;
                 }
                 birth.Entering = true;
             }
             INativeRootUpdateScope? scope = null;
             try
             {
-                scope = begin(native, position, usage);
+                var update = begin(native, position, usage);
+                scope = update.Scope;
                 lock (gate)
                 {
                     if (birth.Closed || !factory.AreNativeCallSitesReady)
@@ -106,15 +107,18 @@ namespace YMM4ColorManagementPlugin.Integration.Composition.Timeline.RootUpdates
                         throw new InvalidOperationException("Native root creation/factory generation closed during admission.");
                     }
 
+                    if (update.SkipPreview)
+                    {
+                        return update;
+                    }
                     if (scope is null)
                     {
                         birth.Eligible = false;
-                        return null;
+                        return default;
                     }
                     birth.Participated = true;
-                    var accepted = scope;
                     scope = null;
-                    return accepted;
+                    return update;
                 }
             }
             catch (Exception primary)

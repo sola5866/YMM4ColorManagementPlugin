@@ -11,7 +11,7 @@
 {
   "SchemaVersion": 1,
   "DefaultScene": {
-    "Output": { "GamutId": "bt709-d65", "TransferId": "gamma24" },
+    "Output": { "GamutId": "bt709-d65", "TransferId": "gamma-2.4" },
     "Timeline": { "Mode": "FollowOutput" },
     "Background": { "Mode": "FollowTimeline" },
     "SdrPlacementWhiteNits": 100,

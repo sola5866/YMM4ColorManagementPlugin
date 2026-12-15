@@ -3,6 +3,7 @@ using System.Numerics;
 using SharpGen.Runtime;
 using Vortice;
 using Vortice.Direct2D1;
+using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Icc;
 using YMM4ColorManagementPlugin.Rendering.DirectX.ShaderGeneration;
 using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Retirement;
 using YMM4ColorManagementPlugin.PluginApi.Color;
@@ -17,6 +18,9 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
     {
         private readonly ID2D1Factory1? factory; private readonly Guid effectId = Guid.NewGuid();
         private readonly Registration? registration;
+        private readonly DrawingResources resources;
+        internal static Action<string>? ObserveBindingForTests;
+        internal void RebindForTests(bool initialize) => resources.RebindForTests(initialize);
         private bool returned;
         private ID2D1Effect? effect;
         private bool registered, closed;
@@ -67,20 +71,40 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
             }
             """);
 
+        private static readonly Guid iccDecodeId = Guid.NewGuid();
+        private static readonly Lazy<byte[]> iccDecodeBytecode = new(() => ShaderBytecodeResource.Read(
+            typeof(ColorEncodingDrawing).Assembly, "YMM4ColorManagementPlugin.Rendering.DirectX.Shaders.IccDecode.cso"));
+
+        internal static ColorEncodingDrawing CreateIccDecode(ID2D1DeviceContext context, IccDecodeProgram program,
+            bool opaque, bool toSrgb)
+        {
+            var constants = program.Constants(opaque, toSrgb);
+            return new(context, "icc-matrix-decode", true, (factory, id) =>
+                factory.RegisterEffect(() => new IccImplementation(iccDecodeBytecode.Value, iccDecodeId,
+                    DrawingResources.Claim(id), program, constants), id));
+        }
+
         private ColorEncodingDrawing(ID2D1DeviceContext context, string key, string stage, bool inlineRecovery = false)
             : this(context, key, new PreparedProgram(stage, inlineRecovery)) { }
         private ColorEncodingDrawing(ID2D1DeviceContext context, string key, PreparedProgram prepared)
+            : this(context, key, prepared.InlineRecovery, (factory, id) => prepared.RegisterEffect(factory, id, null), prepared.Bind)
         {
+        }
+
+        private ColorEncodingDrawing(ID2D1DeviceContext context, string key, bool generatesFinitePixels,
+            Action<ID2D1Factory1, Guid> register, Action<ID2D1Effect>? bind = null)
+        {
+            resources = new(effectId);
             Key = key;
-            GeneratesFinitePixels = prepared.InlineRecovery;
+            GeneratesFinitePixels = generatesFinitePixels;
             using var raw = context.Factory;
             factory = raw.QueryInterface<ID2D1Factory1>();
             try
             {
-                prepared.RegisterEffect(factory, effectId, null);
+                register(factory, effectId);
                 registered = true;
-                effect = new ID2D1Effect(context.CreateEffect(effectId));
-                prepared.Bind(effect);
+                effect = resources.CreateEffect(context);
+                bind?.Invoke(effect);
             }
             catch (Exception failure)
             {
@@ -101,15 +125,19 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
                 throw;
             }
         }
-        private ColorEncodingDrawing(ID2D1Effect effect, Registration registration, string key, bool inlineRecovery)
+        private ColorEncodingDrawing(ID2D1DeviceContext context, Registration registration, string key, bool inlineRecovery)
         {
-            this.effect = effect;
             this.registration = registration;
+            resources = new(registration.EffectId);
+            effect = resources.CreateEffect(context);
             effectId = registration.EffectId;
             Key = key;
             GeneratesFinitePixels = inlineRecovery;
         }
-        internal ComObject[] GetNativeForIsolation() => new ComObject?[] { effect, factory, registration?.Factory }.Where(p => p is { NativePointer: not 0 }).Cast<ComObject>().ToArray();
+        internal ComObject[] GetNativeForIsolation() => new ComObject?[]
+        {
+            effect, factory, registration?.Factory, resources.Current?.DrawInfo, resources.Current?.Context
+        }.Where(p => p is { NativePointer: not 0 }).Cast<ComObject>().ToArray();
         internal void ClearInput() => Effect.SetInput(0, null, true);
         internal void IsolateRegistration() => registration?.Isolate();
         public void Dispose()
@@ -126,6 +154,7 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
             }
             effect?.Dispose();
             effect = null;
+            resources.Dispose();
             if (registered)
             {
                 factory!.UnregisterEffect(effectId);
@@ -232,11 +261,11 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
             {
                 if (IsGraph || constants.Length != 0 || sampled is not null)
                 {
-                    factory.RegisterEffect(() => new GraphImplementation(bytes, ShaderId, curves, sampled), id);
+                    factory.RegisterEffect(() => new GraphImplementation(bytes, ShaderId, DrawingResources.Claim(id), curves, sampled), id);
                 }
                 else
                 {
-                    factory.RegisterEffect(() => new Implementation(bytes, ShaderId), id);
+                    factory.RegisterEffect(() => new Implementation(bytes, ShaderId, DrawingResources.Claim(id)), id);
                 }
             }
 
@@ -386,8 +415,7 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
                 try
                 {
                     BeforeSharedEffectCreateForTests?.Invoke();
-                    var instance = new ID2D1Effect(dc.CreateEffect(EffectId));
-                    return new(instance, this, key, program.InlineRecovery);
+                    return new(dc, this, key, program.InlineRecovery);
                 }
                 catch (Exception failure)
                 {
@@ -505,25 +533,207 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
                 }
             }
         }
-        [CustomEffect(1)]
-        private class Implementation(byte[] bytes, Guid shaderId) : CustomEffectBase, ID2D1DrawTransform
+        // CreateEffect が同期的に呼ぶ生成デリゲートに、この呼び出しの所有者だけを渡す。
+        // 同じ登録からの同時生成をスレッドごとに分け、入れ子の生成では外側の要求を復元する。
+        private sealed class DrawingResources(Guid effectId) : IDisposable
         {
-            public override void Initialize(ID2D1EffectContext context, ID2D1TransformGraph graph)
+            [ThreadStatic]
+            private static DrawingResources? creating;
+            private readonly Guid id = effectId;
+            private bool closed;
+            internal DrawingBinding? Current { get; private set; }
+
+            internal ID2D1Effect CreateEffect(ID2D1DeviceContext context)
             {
-                context.LoadPixelShader(shaderId, bytes, bytes.Length);
-                graph.SetSingleTransformNode(this);
+                var previous = creating;
+                creating = this;
+                try
+                {
+                    var effect = new ID2D1Effect(context.CreateEffect(id));
+                    if (creating is null)
+                    {
+                        return effect;
+                    }
+
+                    effect.Dispose();
+                    throw new InvalidOperationException("Direct2D did not create the registered drawing.");
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+                finally { creating = previous; }
             }
-            public override void PrepareForRender(ChangeType changeType)
+
+            internal static DrawingResources Claim(Guid id)
             {
+                if (creating is not { } owner || owner.id != id)
+                {
+                    throw new InvalidOperationException("Unexpected Direct2D effect creation.");
+                }
+
+                creating = null;
+                return owner;
             }
-            public override void SetGraph(ID2D1TransformGraph graph) => graph.SetSingleTransformNode(this);
+
+            internal void Initialize(ID2D1EffectContext? context, Action setNode)
+            {
+                ObjectDisposedException.ThrowIf(closed, this);
+                var previous = Current;
+                var candidate = new DrawingBinding();
+                try
+                {
+                    candidate.AcquireContext(context);
+                    // SetSingleTransformNode はこの中で SetDrawInfo を呼ぶ。
+                    Current = candidate;
+                    setNode();
+                    ObserveBindingForTests?.Invoke("initializing");
+                }
+                catch
+                {
+                    Current = previous;
+                    candidate.Dispose();
+                    throw;
+                }
+                previous?.Dispose();
+            }
+
+            internal void RebindForTests(bool initialize)
+            {
+                var binding = Current ?? throw new ObjectDisposedException(nameof(DrawingResources));
+                var info = binding.DrawInfo ?? throw new InvalidOperationException("Missing drawing parameters.");
+                if (initialize)
+                {
+                    Initialize(binding.Context, () => Current!.Replace(info));
+                }
+                else
+                {
+                    binding.Replace(info);
+                }
+            }
+
+            public void Dispose()
+            {
+                closed = true;
+                Current?.Dispose();
+                Current = null;
+            }
+        }
+
+        private sealed class DrawingBinding : IDisposable
+        {
+            internal ID2D1EffectContext? Context { get; private set; }
+            internal ID2D1DrawInfo? DrawInfo { get; private set; }
+            internal float UploadedLut = -1;
+            internal FixedGraphCurveTable? SourceCurve, TargetCurve;
+            internal bool CurvesBound;
+
+            internal void AcquireContext(ID2D1EffectContext? context)
+            {
+                if (context is not null)
+                {
+                    Context = context.QueryInterface<ID2D1EffectContext>();
+                    ObserveBindingForTests?.Invoke("context-acquired");
+                }
+            }
+
+            internal void Replace(ID2D1DrawInfo information)
+            {
+                var candidate = information.QueryInterface<ID2D1DrawInfo>();
+                try
+                {
+                    ObserveBindingForTests?.Invoke("draw-acquired");
+                    ObserveBindingForTests?.Invoke("replacing");
+                }
+                catch
+                {
+                    ReleaseDrawInfo(candidate);
+                    throw;
+                }
+
+                var previous = DrawInfo;
+                DrawInfo = candidate;
+                SourceCurve = TargetCurve = null;
+                UploadedLut = -1;
+                CurvesBound = false;
+                ReleaseDrawInfo(previous);
+            }
+
+            private static void ReleaseDrawInfo(ID2D1DrawInfo? value)
+            {
+                if (value is not null)
+                {
+                    value.Dispose();
+                    ObserveBindingForTests?.Invoke("draw-released");
+                }
+            }
+
+            public void Dispose()
+            {
+                try
+                {
+                    ReleaseDrawInfo(DrawInfo);
+                    DrawInfo = null;
+                }
+                finally
+                {
+                    if (Context is not null)
+                    {
+                        Context.Dispose();
+                        Context = null;
+                        ObserveBindingForTests?.Invoke("context-released");
+                    }
+                }
+            }
+        }
+
+        [CustomEffect(1)]
+        private class Implementation(byte[] bytes, Guid shaderId, DrawingResources resources) : CustomEffectBase, ID2D1DrawTransform
+        {
+            protected DrawingResources Resources { get; } = resources;
+            protected virtual bool NeedsContext => false;
+
+            // Vortice のコールバック引数には AddRef がない。最外側で追跡だけを外す。
+            public sealed override void Initialize(ID2D1EffectContext context, ID2D1TransformGraph graph)
+            {
+                try
+                {
+                    context.LoadPixelShader(shaderId, bytes, bytes.Length);
+                    Resources.Initialize(NeedsContext ? context : null, () => SetNode(graph));
+                }
+                finally
+                {
+                    graph.NativePointer = IntPtr.Zero;
+                    context.NativePointer = IntPtr.Zero;
+                }
+            }
+
+            public override void PrepareForRender(ChangeType changeType) { }
+
+            public sealed override void SetGraph(ID2D1TransformGraph graph)
+            {
+                try { SetNode(graph); }
+                finally { graph.NativePointer = IntPtr.Zero; }
+            }
+
+            private void SetNode(ID2D1TransformGraph graph) => graph.SetSingleTransformNode(this);
             public int GetInputCount() => 1;
-            public virtual void SetDrawInfo(ID2D1DrawInfo information)
+
+            public void SetDrawInfo(ID2D1DrawInfo information)
             {
-                information.SetPixelShader(shaderId, PixelOptions.None);
-                information.SetInputDescription(0, new InputDescription { Filter = Vortice.Direct2D1.Filter.MinMagMipPoint, LevelOfDetailCount = 1 });
-                information.SetOutputBuffer(BufferPrecision.PerChannel32Float, ChannelDepth.Four);
+                try
+                {
+                    information.SetPixelShader(shaderId, PixelOptions.None);
+                    information.SetInputDescription(0, new InputDescription { Filter = Vortice.Direct2D1.Filter.MinMagMipPoint, LevelOfDetailCount = 1 });
+                    information.SetOutputBuffer(BufferPrecision.PerChannel32Float, ChannelDepth.Four);
+                    OnDrawInfoConfigured(information);
+                }
+                finally { information.NativePointer = IntPtr.Zero; }
             }
+
+            protected virtual void OnDrawInfoConfigured(ID2D1DrawInfo information) { }
+
             public void MapOutputRectToInputRects(RawRect outputRect, RawRect[] inputRects) => inputRects[0] = outputRect;
             public void MapInputRectsToOutputRect(RawRect[] inputRects, RawRect[] inputOpaqueSubRects, out RawRect outputRect, out RawRect outputOpaqueSubRect)
             {
@@ -534,7 +744,35 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
         }
 
         [CustomEffect(1)]
-        private sealed class GraphImplementation(byte[] bytes, Guid shaderId, FixedGraphCurves? curves, FixedGraphCurves.Tables? sampled) : Implementation(bytes, shaderId)
+        private sealed class IccImplementation(byte[] bytes, Guid shaderId, DrawingResources resources,
+            IccDecodeProgram program, IccDecodeProgram.DecodeConstants constants) : Implementation(bytes, shaderId, resources)
+        {
+            protected override bool NeedsContext => true;
+
+            protected override unsafe void OnDrawInfoConfigured(ID2D1DrawInfo information)
+            {
+                // カーブは不変。効果が再構築された場合はデバイス側のテクスチャを設定し直す。
+                int* extents = stackalloc int[] { program.TextureWidth, program.TextureHeight };
+                ExtendMode* extend = stackalloc ExtendMode[] { ExtendMode.Clamp, ExtendMode.Clamp };
+                var properties = new ResourceTextureProperties
+                {
+                    Extents = (nint)extents,
+                    Dimensions = 2,
+                    BufferPrecision = BufferPrecision.PerChannel32Float,
+                    ChannelDepth = ChannelDepth.Four,
+                    Filter = Filter.MinMagMipPoint,
+                    ExtendModes = (nint)extend,
+                };
+                using var texture = Resources.Current!.Context!.CreateResourceTexture(program.TextureId, ref properties,
+                    program.Texels, [program.TextureWidth * 16], program.Texels.Length);
+                information.SetResourceTexture(1, texture);
+                information.SetPixelShaderConstantBuffer(in constants);
+            }
+        }
+
+        [CustomEffect(1)]
+        private sealed class GraphImplementation(byte[] bytes, Guid shaderId, DrawingResources resources,
+            FixedGraphCurves? curves, FixedGraphCurves.Tables? sampled) : Implementation(bytes, shaderId, resources)
         {
             private const int SourceCurveTextureSlot = 1;
             private const int ToneTextureSlot = 2;
@@ -545,12 +783,7 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
             private static readonly Guid emptyCurveResourceId = new("05456c02-2367-4dc9-92b9-a16fce61fddd");
             private static readonly byte[] emptyToneTexel = new byte[8];
             private static readonly byte[] emptyCurveTexel = new byte[16];
-            private ID2D1EffectContext? effectContext;
-            private ID2D1DrawInfo? drawInformation;
             private Buffer constants;
-            private float uploadedLut;
-            private FixedGraphCurveTable? sourceCurve, targetCurve;
-            private bool curvesBound;
 
             private struct Buffer
             {
@@ -682,58 +915,48 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
             [CustomEffectProperty(PropertyType.Vector4, 17)]
             public Vector4 CurveCounts { get => constants.CurveCounts; set => constants.CurveCounts = value; }
 
-            public override void Initialize(ID2D1EffectContext context, ID2D1TransformGraph graph)
-            {
-                if (curves is not null || sampled is not null)
-                {
-                    effectContext = context.QueryInterface<ID2D1EffectContext>();
-                }
-                base.Initialize(context, graph);
-            }
-
-            public override void SetDrawInfo(ID2D1DrawInfo information)
-            {
-                base.SetDrawInfo(information);
-                drawInformation = information;
-                uploadedLut = -1;
-                curvesBound = false;
-            }
+            protected override bool NeedsContext => curves is not null || sampled is not null;
+            protected override void OnDrawInfoConfigured(ID2D1DrawInfo information) =>
+                Resources.Current!.Replace(information);
 
             public override void PrepareForRender(ChangeType changeType)
             {
-                var information = drawInformation!;
+                var binding = Resources.Current ?? throw new ObjectDisposedException(nameof(DrawingBinding));
+                var information = binding.DrawInfo ?? throw new InvalidOperationException("Draw information is unavailable.");
                 if ((curves?.Current ?? sampled) is { } tables)
                 {
-                    BindTextures(information, tables);
+                    BindTextures(binding, information, tables);
                 }
 
                 information.SetPixelShaderConstantBuffer(in constants);
             }
 
-            private void BindTextures(ID2D1DrawInfo information, FixedGraphCurves.Tables tables)
+            private void BindTextures(DrawingBinding binding, ID2D1DrawInfo information, FixedGraphCurves.Tables tables)
             {
-                if ((curves is not null || tables.Source is not null) && (!curvesBound || !ReferenceEquals(sourceCurve, tables.Source)))
+                if ((curves is not null || tables.Source is not null) && (!binding.CurvesBound || !ReferenceEquals(binding.SourceCurve, tables.Source)))
                 {
-                    using var texture = CreateCurveTexture(effectContext!, tables.Source);
+                    using var texture = CreateCurveTexture(binding.Context!, tables.Source);
                     information.SetResourceTexture(SourceCurveTextureSlot, texture);
-                    sourceCurve = tables.Source;
+                    binding.SourceCurve = tables.Source;
+                    ObserveBindingForTests?.Invoke("texture-bound");
                 }
 
-                if ((curves is not null || tables.Target is not null) && (!curvesBound || !ReferenceEquals(targetCurve, tables.Target)))
+                if ((curves is not null || tables.Target is not null) && (!binding.CurvesBound || !ReferenceEquals(binding.TargetCurve, tables.Target)))
                 {
-                    using var texture = CreateCurveTexture(effectContext!, tables.Target);
+                    using var texture = CreateCurveTexture(binding.Context!, tables.Target);
                     information.SetResourceTexture(TargetCurveTextureSlot, texture);
-                    targetCurve = tables.Target;
+                    binding.TargetCurve = tables.Target;
+                    ObserveBindingForTests?.Invoke("texture-bound");
                 }
 
-                if (curves is not null && LutValues.W != uploadedLut)
+                if (curves is not null && LutValues.W != binding.UploadedLut)
                 {
-                    using var texture = CreateToneTexture(effectContext!, LutValues.W);
+                    using var texture = CreateToneTexture(binding.Context!, LutValues.W);
                     information.SetResourceTexture(ToneTextureSlot, texture);
-                    uploadedLut = LutValues.W;
+                    binding.UploadedLut = LutValues.W;
                 }
 
-                curvesBound = true;
+                binding.CurvesBound = true;
             }
 
             private static unsafe ID2D1ResourceTexture CreateToneTexture(ID2D1EffectContext context, float mode)
@@ -773,13 +996,6 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Direct3D11
                     ExtendModes = (nint)extend,
                 };
                 return context.CreateResourceTexture(table is null ? emptyCurveResourceId : null, ref properties, texels, [width * 16], texels.Length);
-            }
-
-            protected override void DisposeCore(bool disposing)
-            {
-                effectContext?.Dispose();
-                effectContext = null;
-                base.DisposeCore(disposing);
             }
         }
     }

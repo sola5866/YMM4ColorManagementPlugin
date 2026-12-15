@@ -1,3 +1,4 @@
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submission;
 // 復号器からGPU変換へ渡すコピー済みテクスチャーの契約を定義する。
 using Vortice.Direct3D11;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Memory;
@@ -144,9 +145,17 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Contracts
             get;
         }
         ID3D11Device RetainProducerDevice();
-        IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity);
+        IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity)
+        {
+            D3D11CompletionBudget? budget = null;
+            return BorrowForSubmission(device, immediateContextIdentity, ref budget, default);
+        }
+        IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity,
+            ref D3D11CompletionBudget? budget, CancellationToken cancellationToken);
+        bool CanConfirmAfterConversion(DecodedCopyFenceProof proof);
         void ConfirmCopyCompletion();
-        void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed) => ConfirmCopyCompletion();
+        void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed,
+            D3D11CompletionDeadline? deadline = null, CancellationToken cancellationToken = default) => ConfirmCopyCompletion();
         IQueuedDecodedGpuInput? RetainForCompletion();
         void ThrowIfCancellationRequested();
     }

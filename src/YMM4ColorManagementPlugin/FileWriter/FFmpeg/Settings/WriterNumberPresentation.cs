@@ -43,6 +43,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
 
         private void UpdateOutputPresentation()
         {
+            resolvedProjectProfile = null;
             displayedProject = null;
             mappingDisplayPeak = null;
             if (!Get<bool>("Video"))
@@ -222,7 +223,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             string buffer = target is long bits && (!bitrateInputPending || NumberIsBlank("Bitrate"))
                 ? (bits * 2 / 1000000m).ToString(CultureInfo.InvariantCulture) : "";
             ShowNumber("Vbv", buffer, false, false, video && vbv);
-            ShowNumber("Crf", FiniteNumber(EncoderControl.DefaultQuality(Get<string>("EncodingMode"), Get<string>("Codec"))), false, false, video && !bitrate);
+            ShowNumber("Crf", FiniteNumber(SelectedEncoder.Quality.Default), false, false, video && !bitrate);
             ShowNumber("Bitrate", FiniteNumber(WriterConfiguration.DefaultVideoBitrate / 1000000d), false, false, video && bitrate);
             string maximum = target < WriterConfiguration.DefaultMaximumVideoBitrate
                 ? FiniteNumber(WriterConfiguration.DefaultMaximumVideoBitrate / 1000000d) : "";

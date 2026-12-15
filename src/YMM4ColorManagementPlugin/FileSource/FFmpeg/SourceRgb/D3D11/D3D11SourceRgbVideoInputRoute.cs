@@ -1,5 +1,8 @@
 // 復号フレームの Canonical 変換と画像公開を実行する。
 using System.Diagnostics;
+using System.IO;
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11;
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan;
 using Vortice.Direct2D1;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -22,6 +25,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
         internal const string ProviderId = "video-input/ffmpeg-gpu-canonical-g2";
         internal const string SelectionReason = "gpu-decoded-yuv-canonical-selected";
         internal static readonly TimeSpan PreviewCompletionTimeout = TimeSpan.FromMilliseconds(100);
+        internal static readonly TimeSpan PreviewMergedCopyTimeout = TimeSpan.FromMilliseconds(300);
         internal static readonly TimeSpan ExportCompletionTimeout = TimeSpan.FromSeconds(10);
         internal static TimeSpan CompletionTimeoutFor(VideoInputExecutionContext context) =>
             context == VideoInputExecutionContext.Export
@@ -225,9 +229,29 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
 
         private D3D11VulkanProResBridge? vulkanBridge;
 
+        internal void PrepareVulkanSharing(FfmpegVulkanFrame frame)
+        {
+            lock (requiredGate)
+            {
+                ObjectDisposedException.ThrowIf(disposed != 0, this);
+                device.DeviceRemovedReason.CheckError();
+                EnsureVulkanBridge(frame);
+            }
+        }
+
+        private void EnsureVulkanBridge(FfmpegVulkanFrame frame)
+        {
+            if (vulkanBridge is null || !vulkanBridge.Matches(frame))
+            {
+                ReleaseVulkanBridge();
+                vulkanBridge = new D3D11VulkanProResBridge(device, AdapterLuid, frame, memoryHost);
+            }
+        }
+
         internal VideoInputExecutionResult ExecuteVulkanSelection(DecodedFrameSelection selection,
             SourceRgbReconstructionPlan plan, VideoInputExecutionContext context,
-            (long Device, long Queue)? orderedDestination = null, Action<Task>? trackOrderedCleanup = null)
+            (long Device, long Queue)? orderedDestination = null, Action<Task>? trackOrderedCleanup = null,
+            CancellationToken cancellationToken = default)
         {
             var frame = selection.VulkanInput ?? throw new ArgumentException("No Vulkan ProRes frame.", nameof(selection));
             lock (requiredGate)
@@ -239,26 +263,28 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
                 const string reason = "vulkan-prores-d3d11-shared-planes";
                 try
                 {
-                    if (gpuSubmissionStopped
-                        || !selection.Storage.HasSameVisibleStorageAs(plan.Source)
+                    if (gpuSubmissionStopped)
+                    {
+                        return new(VideoInputExecutionStatus.SubmissionStateUnknown, VideoInputRouteDecision.AbortFrame,
+                            null, "vulkan-prores-shared-queue-stopped");
+                    }
+                    if (!selection.Storage.HasSameVisibleStorageAs(plan.Source)
                         || plan.StorageInterpretation != StorageInterpretationPolicy.PlanarYuv422Unsigned10In16Le)
                     {
                         return new(VideoInputExecutionStatus.Unsupported, VideoInputRouteDecision.AbortFrame,
                             null, "vulkan-prores-shared-plan-unsupported");
                     }
 
-                    if (vulkanBridge is null || !vulkanBridge.Matches(frame))
-                    {
-                        ReleaseVulkanBridge();
-                        vulkanBridge = new D3D11VulkanProResBridge(device, AdapterLuid, frame, memoryHost);
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    EnsureVulkanBridge(frame);
 
                     target = pool.Acquire(selection.Storage.Width, selection.Storage.Height, Format.R32G32B32A32_Float);
                     var workers = cpuInputWorkers ??= new(device, memoryHost, maximumWorkers: 1);
                     using var worker = workers.TryRentWorker(out _)
                         ?? throw new InvalidOperationException("The Vulkan input worker is unavailable.");
-                    vulkanBridge.Convert(worker.Submission, frame, plan, target.GetShaderOutput(device), CompletionTimeoutFor(context),
-                        value => state = value, CanOrderOnDrawQueue(orderedDestination) ? PublishOrdered : null);
+                    vulkanBridge!.Convert(worker.Submission, frame, plan, target.GetShaderOutput(device), CompletionTimeoutFor(context),
+                        value => state = value, CanOrderOnDrawQueue(orderedDestination) ? PublishOrdered : null,
+                        trackOrderedCleanup, cancellationToken);
                     var candidate = ordered ?? target.Complete(ProviderId, reason, integerConstructionValidated: true);
                     ordered = null;
                     return VideoInputExecutionResult.Completed(candidate);
@@ -269,13 +295,22 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
                 }
                 catch (Exception error)
                 {
+                    // 例外フィルターは Convert の finally より先に評価されるため、キー返却後に判定する。
+                    if (error is OperationCanceledException && cancellationToken.IsCancellationRequested
+                        && vulkanBridge?.HandoffIncomplete != true && state == D3D11SubmissionState.BeforeCommandRecording)
+                    {
+                        throw;
+                    }
                     var unknown = state == D3D11SubmissionState.CompletionUnknown
-                        || vulkanBridge?.CopyInFlight == true || D3D11SubmissionException.IsDeviceLoss(error);
+                        || vulkanBridge?.HandoffIncomplete == true || IsVulkanSharingDeviceLoss(error);
                     if (unknown)
                     {
                         gpuSubmissionStopped = true;
-                        target?.Quarantine();
-                        ReleaseVulkanBridge();
+                        if (state != D3D11SubmissionState.BeforeCommandRecording)
+                        {
+                            target?.Quarantine();
+                        }
+                        ReleaseVulkanBridge(trackOrderedCleanup);
                     }
                     else if (state == D3D11SubmissionState.BeforeCommandRecording)
                     {
@@ -301,8 +336,32 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
             }
         }
 
+        internal static bool IsVulkanSharingDeviceLoss(Exception error) =>
+            error is VulkanOperationException { DeviceLost: true } || D3D11SubmissionException.IsDeviceLoss(error);
+
         private bool CanOrderOnDrawQueue((long Device, long Queue)? destination) =>
             destination is { } queue && pool.MatchesPublicationQueue(queue.Device, queue.Queue);
+
+        private async Task ReleaseAfterCompletionAsync(D3D11PendingCanonicalCompletion pending, Action? release)
+        {
+            try
+            {
+                await pending.Completion.ConfigureAwait(false);
+                if (!pending.CompletedSuccessfully)
+                {
+                    throw new IOException("The canceled conversion lost its device before retirement.");
+                }
+            }
+            catch
+            {
+                Volatile.Write(ref gpuSubmissionStopped, true);
+                throw;
+            }
+            finally
+            {
+                release?.Invoke();
+            }
+        }
 
         private static SourceRgbPublicationCandidate CompleteOrdered(D3D11PublicationTargetLease target,
             string reason, D3D11PendingCanonicalCompletion submitted, Action<Task>? trackOrderedCleanup)
@@ -311,11 +370,13 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
             return target.Complete(ProviderId, reason, submitted, trackOrderedCleanup, integerConstructionValidated: true);
         }
 
-        private void ReleaseVulkanBridge()
+        private void ReleaseVulkanBridge() => ReleaseVulkanBridge(null);
+
+        private void ReleaseVulkanBridge(Action<Task>? trackCleanup)
         {
             var bridge = vulkanBridge;
             vulkanBridge = null;
-            bridge?.Dispose();
+            bridge?.DisposeAndTrack(trackCleanup);
         }
 
         private D3D11GpuInputResources? gpuInputResources;
@@ -383,7 +444,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
             DecodedFrameSelection selection, SourceRgbReconstructionPlan plan,
             VideoInputExecutionContext context,
             D3D11SourceRgbReconstructionOptions? preparedOptions = null,
-            (long Device, long Queue)? orderedDestination = null, Action<Task>? trackOrderedCleanup = null)
+            (long Device, long Queue)? orderedDestination = null, Action<Task>? trackOrderedCleanup = null,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(selection);
             ArgumentNullException.ThrowIfNull(plan);
@@ -451,8 +513,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
                     var output = directTarget.Shared!.ShaderOutput;
                     // 検証読戻しが必要な変換では、変換側が完了と検証結果を確認してから戻る。
                     worker.Converter.ConvertIntoPublication(plan, options, input,
-                        CompletionTimeoutFor(context), output, ObserveSubmission,
-                        enqueuePublication: orderedDestination is not null ? TryPublishOrderedDirect : null);
+                        new D3D11CompletionBudget(CompletionTimeoutFor(context),
+                            context == VideoInputExecutionContext.Preview ? PreviewMergedCopyTimeout : null),
+                        output, ObserveSubmission,
+                        enqueuePublication: orderedDestination is not null ? TryPublishOrderedDirect : null,
+                        cancellationToken: cancellationToken);
                     conversionEnd = timingEnabled ? Stopwatch.GetTimestamp() : 0;
                     if (IsGpuSubmissionStopped)
                     {
@@ -469,12 +534,27 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11
                     outcome = "busy";
                     return VideoInputExecutionResult.PublicationBusy(error);
                 }
+                catch (D3D11WaitCanceledException canceled)
+                {
+                    outcome = "canceled-pending";
+                    var release = directTarget!.QuarantinePendingCompletion();
+                    var cleanup = ReleaseAfterCompletionAsync(canceled.Pending, release);
+                    trackOrderedCleanup?.Invoke(cleanup);
+                    throw;
+                }
+                catch (OperationCanceledException) when (producerState != D3D11SubmissionState.CompletionUnknown)
+                {
+                    // 未投入、完了確認済み、または順序付き候補が既に面と完了追跡を引き取った。
+                    outcome = "canceled";
+                    throw;
+                }
                 catch (Exception error)
                 {
                     var currentCompletionUnknown = producerState == D3D11SubmissionState.CompletionUnknown
                         || bridge?.IsStopped == true || resources?.IsSubmissionStopped == true
                         || D3D11SubmissionException.IsDeviceLoss(error);
-                    var unknown = IsGpuSubmissionStopped || currentCompletionUnknown;
+                    // 別キューでのコピー完了が不明なら復号世代を停止する。未使用の変換先は返却できる。
+                    var unknown = IsGpuSubmissionStopped || currentCompletionUnknown || error is FfmpegD3D11VaCopyException;
                     if (currentCompletionUnknown || producerState == D3D11SubmissionState.Submitted)
                     {
                         // 変換が共有面に書き込んだ可能性がある。公開前の失敗でも再使用させない。

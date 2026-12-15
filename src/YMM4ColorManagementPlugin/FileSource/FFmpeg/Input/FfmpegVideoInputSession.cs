@@ -8,6 +8,7 @@ using YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Contracts;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11;
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Diagnostics;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Contracts;
@@ -24,6 +25,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
         private readonly object requestGate = new();
 #pragma warning restore IDE0330
         private readonly FfmpegDecodeSession decoder;
+        private bool vulkanFramePrepared;
         private readonly VideoInputRouteResolver executionRoutes;
         private readonly Direct2DOutputGraph outputGraph;
         private readonly ID2D1DeviceContext outputContext;
@@ -36,7 +38,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
         private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Task Completion => completion.Task;
         private InputFrameRequest? update;
-        private RawVideoFrame? pendingFrame;
+        internal Action<CancellationToken>? BeforeFrameCommitForTests { get; set; }
         private DecodedFrameSelection? resolvedFrame;
         private PreparedCanonicalPlan? preparedPlan;
         // この入力ソースの既存ワーカーで任意に準備する候補を一件保持する。候補は実行資源を持たない。
@@ -76,11 +78,12 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
             Vortice.Direct2D1.ID2D1DeviceContext context,
             FfmpegDecodeSession decoder,
             string sourcePath,
-            InputCreationContext creation)
+            InputCreationContext creation,
+            VideoInputRouteResolver? preparedRoutes = null)
         {
             ArgumentNullException.ThrowIfNull(decoder);
             ArgumentNullException.ThrowIfNull(creation);
-            VideoInputRouteResolver? executionRoutes = null;
+            var executionRoutes = preparedRoutes;
             Direct2DOutputGraph? outputGraph = null;
             ID2D1DeviceContext? ownedContext = null;
             VideoInputResourceInventory.SourceLease? resourceInventoryLease = null;
@@ -90,7 +93,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
                 ownedContext = context.QueryInterface<ID2D1DeviceContext>();
                 outputGraph = new Direct2DOutputGraph(ownedContext);
                 // ソフトウェアで復号した未変換の面も、同一デバイス上の GPU 色変換経路に渡す。
-                executionRoutes = VideoInputRouteResolver.ResolveCurrent(ownedContext, memoryHost: creation.ResourceMemory);
+                executionRoutes ??= VideoInputRouteResolver.ResolveCurrent(ownedContext, memoryHost: creation.ResourceMemory);
                 resourceInventoryLease = VideoInputResourceInventory.SourceStarted(sourcePath);
                 var session = new FfmpegVideoInputSession(
                     decoder, executionRoutes, outputGraph, ownedContext, resourceInventoryLease, creation);
@@ -156,6 +159,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
             {
                 ObjectDisposedException.ThrowIf(disposed != 0, this);
                 operation.ThrowIfCancellationRequested();
+                decoder.ThrowIfRetired();
                 preparedPreviewCursor = null;
                 if (update is null && CanUseHardwareDecode)
                 {
@@ -203,6 +207,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
             {
                 ObjectDisposedException.ThrowIf(disposed != 0, this);
                 operation.ThrowIfCancellationRequested();
+                decoder.ThrowIfRetired();
                 var ticks = Math.Clamp(time.Ticks, 0, Math.Max(0, decoder.DurationTicks - 1));
                 var ticket = new object();
                 preparedPreviewCursor = null;
@@ -233,25 +238,123 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
 
         internal RawVideoFrame PrepareFrame(TimeSpan time, InputFrameRequest request)
         {
+            request.CancellationToken.ThrowIfCancellationRequested();
+            var generation = BeginRequest();
             lock (gate)
             {
-                ObjectDisposedException.ThrowIf(disposed != 0, this);
-                if (update is not null)
+                return PrepareFrameLocked(time, request, generation);
+            }
+        }
+
+        // 資源の直列化を待つ前に、直前のプレビューの復号・発行待ちを中断する。
+        private long BeginRequest()
+        {
+            lock (requestGate)
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+                var generation = ++latestUpdateGeneration;
+                activePreviewDecode?.Cancel();
+                return generation;
+            }
+        }
+
+        private RawVideoFrame PrepareFrameLocked(TimeSpan time, InputFrameRequest request, long generation)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
+            decoder.ThrowIfRetired();
+            if (update is not null)
+            {
+                throw new InvalidOperationException("A source request is already active.");
+            }
+
+            using var operation = CancellationTokenSource.CreateLinkedTokenSource(
+                request.CancellationToken, creationCancellation);
+            if (!request.IsExport)
+            {
+                lock (requestGate)
                 {
-                    throw new InvalidOperationException("A source request is already active.");
+                    RequireGeneration();
+                    activePreviewDecode = operation;
+                }
+            }
+
+            update = request;
+            RawVideoFrame? candidate = null;
+            try
+            {
+                RequireUpdate(request);
+                operation.Token.ThrowIfCancellationRequested();
+                var timingEnabled = VideoInputRuntimeDiagnostics.IsEnabled;
+                var requestStart = timingEnabled ? Stopwatch.GetTimestamp() : 0;
+                var preparation = new CanonicalPlanPreparationRequest(preparedPlan, request.Assignment, prefetchedPlan);
+                long decodeEnd;
+                using (VideoFramePrefetchBudget.EnterRequired())
+                {
+                    var frame = ResolveFrame(time.Ticks, request, operation.Token, preparation);
+                    decodeEnd = timingEnabled ? Stopwatch.GetTimestamp() : 0;
+                    candidate = PrepareCandidate(frame, time.Ticks, request, preparation, operation.Token);
+                    BeforeFrameCommitForTests?.Invoke(operation.Token);
+                    RequireUpdate(request);
+                    lock (requestGate)
+                    {
+                        RequireGeneration();
+                        operation.Token.ThrowIfCancellationRequested();
+                        preparedPlan = preparation.Prepared;
+                        if (!request.IsExport)
+                        {
+                            activePreviewDecode = null;
+                        }
+                    }
                 }
 
-                request.RequireCurrent();
-                update = request;
-                try
+                if (!request.IsExport && resolvedFrame is { } published)
                 {
-                    Update(time);
-                    request.RequireCurrent();
-                    var ready = pendingFrame ?? throw new InvalidOperationException("No raw frame was prepared.");
-                    pendingFrame = null;
-                    return ready;
+                    decoder.QueuePacketPrefetch(published);
                 }
-                finally { update = null; var pending = pendingFrame; pendingFrame = null; pending?.Dispose(); }
+                if (timingEnabled)
+                {
+                    var requestEnd = Stopwatch.GetTimestamp();
+                    VideoInputRuntimeDiagnostics.Write(new
+                    {
+                        timestamp = DateTimeOffset.Now,
+                        kind = "video-input-request-stage",
+                        processId = Environment.ProcessId,
+                        sourceInstanceId = resourceInventoryLease.SourceInstanceId,
+                        frameId = resolvedProbeFrameId,
+                        executionDomain = request.IsExport ? "Export" : "Preview",
+                        requestedTicks = time.Ticks,
+                        selectedTimelineTicks = resolvedFrame!.Timing.TimelineTicks,
+                        preparationAndFrameSelectionTicks = decodeEnd - requestStart,
+                        conversionPublicationCommitTicks = requestEnd - decodeEnd,
+                        requestTotalTicks = requestEnd - requestStart,
+                        status = "completed",
+                        stopwatchFrequency = Stopwatch.Frequency,
+                    });
+                }
+                var ready = candidate;
+                candidate = null;
+                return ready;
+            }
+            finally
+            {
+                update = null;
+                lock (requestGate)
+                {
+                    if (ReferenceEquals(activePreviewDecode, operation))
+                    {
+                        activePreviewDecode = null;
+                    }
+                }
+                candidate?.Dispose();
+            }
+
+            void RequireGeneration()
+            {
+                // 書き出しは後から届くプレビューに追い越されても取り消さない。
+                if (!request.IsExport && generation != latestUpdateGeneration)
+                {
+                    throw new OperationCanceledException("The preview request was superseded.", operation.Token);
+                }
             }
         }
 
@@ -280,6 +383,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
 
         internal void UpdateStandard(TimeSpan time)
         {
+            var generation = BeginRequest();
             lock (gate)
             {
                 if (standardStopped)
@@ -295,10 +399,10 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
 
                 var assignment = new SourceColorAssignmentRequest(SourceColorAssignmentMode.Auto, 1,
                     DecodedColorPrimaries.Unknown, DecodedColorTransfer.Unknown, DecodedColorMatrix.Unknown, DecodedColorRange.Unknown, true, true);
-                var raw = PrepareFrame(time, new("standalone", assignment, 1, creationCancellation, static () => { })
+                var raw = PrepareFrameLocked(time, new("standalone", assignment, 1, creationCancellation, static () => { })
                 {
                     IsStandalone = true
-                });
+                }, generation);
                 var geometry = raw.Transform;
                 // YMM4 の標準ブラシは、ラスタライズ前に変換後の画像原点を差し引く。
                 // 画素境界にそろえた平行移動はそこで相殺される。
@@ -317,14 +421,24 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
                 catch { standardStopped = true; throw; }
                 try
                 {
-                    try
+                    StandardSrgbVideoFrame? previous;
+                    // 標準画像の作成中に新しい要求が届いた場合も、旧画像をグラフへ渡さない。
+                    lock (requestGate)
                     {
-                        outputGraph.BindStandard(next.Bitmap, geometry);
+                        creationCancellation.ThrowIfCancellationRequested();
+                        if (generation != latestUpdateGeneration)
+                        {
+                            throw new OperationCanceledException("The standard preview request was superseded.");
+                        }
+                        try
+                        {
+                            outputGraph.BindStandard(next.Bitmap, geometry);
+                        }
+                        catch { standardStopped = true; next.Quarantine(); throw; }
+                        previous = standardFrame;
+                        standardFrame = next;
+                        next = null!;
                     }
-                    catch { standardStopped = true; next.Quarantine(); throw; }
-                    var previous = standardFrame;
-                    standardFrame = next;
-                    next = null!;
                     // グラフから切り離した面だけを返し、ブラシ側の保持が終わるまでは再貸出しない。
                     previous?.Dispose();
                     if (publishSource is not null)
@@ -404,131 +518,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
 
             planFailure = CanonicalPlanFailure.UnsupportedColorMetadata;
             return false;
-        }
-
-        internal void Update(TimeSpan time)
-        {
-            var required = VideoFramePrefetchBudget.EnterRequired();
-            DecodedFrameSelection? publishedForPrefetch = null;
-            try
-            {
-                UpdateRequired(time, out publishedForPrefetch);
-            }
-            finally
-            {
-                required.Dispose();
-                // 必須の公開処理を終えた後で、ワーカーが先読みを始められるか判断する。
-                if (publishedForPrefetch is not null)
-                {
-                    decoder.QueuePacketPrefetch(publishedForPrefetch);
-                }
-            }
-        }
-
-        private void UpdateRequired(TimeSpan time, out DecodedFrameSelection? publishedForPrefetch)
-        {
-            publishedForPrefetch = null;
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-            long generation;
-            lock (requestGate)
-            {
-                ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-                generation = ++latestUpdateGeneration;
-                activePreviewDecode?.Cancel();
-            }
-            CancellationTokenSource? previewDecode = null;
-            try
-            {
-                lock (gate)
-                {
-                    ObjectDisposedException.ThrowIf(disposed != 0, this);
-                    if (generation != Volatile.Read(ref latestUpdateGeneration))
-                    {
-                        return;
-                    }
-
-                    var timingEnabled = VideoInputRuntimeDiagnostics.IsEnabled;
-                    var requestStart = timingEnabled ? Stopwatch.GetTimestamp() : 0;
-                    var currentUpdate = update ?? throw new InvalidOperationException("Video Update requires its Host scope.");
-                    RequireUpdate(currentUpdate);
-                    var snapshot = currentUpdate;
-                    if (!snapshot.IsExport)
-                    {
-                        previewDecode = new CancellationTokenSource();
-                        lock (requestGate)
-                        {
-                            if (generation != latestUpdateGeneration)
-                            {
-                                return;
-                            }
-
-                            activePreviewDecode = previewDecode;
-                        }
-                    }
-                    var preparation = new CanonicalPlanPreparationRequest(preparedPlan,
-                        snapshot.Assignment, prefetchedPlan);
-                    var frame = ResolveFrame(time.Ticks, snapshot,
-                        previewDecode?.Token ?? CancellationToken.None, preparation);
-                    var decodeEnd = timingEnabled ? Stopwatch.GetTimestamp() : 0;
-                    lock (requestGate)
-                    {
-                        if (generation != latestUpdateGeneration)
-                        {
-                            return;
-                        }
-
-                        if (!TryPublish(frame, time.Ticks, snapshot, preparation, out var failure))
-                        {
-                            throw new InvalidDataException(
-                                $"The source color request cannot produce a canonical plan: {failure}.");
-                        }
-                        // 公開が成功し、現在も有効な要求に対してだけキャッシュを更新する。
-                        preparedPlan = preparation.Prepared;
-                        if (!snapshot.IsExport)
-                        {
-                            publishedForPrefetch = frame;
-                        }
-                    }
-                    if (timingEnabled)
-                    {
-                        var requestEnd = Stopwatch.GetTimestamp();
-                        VideoInputRuntimeDiagnostics.Write(new
-                        {
-                            timestamp = DateTimeOffset.Now,
-                            kind = "video-input-request-stage",
-                            processId = Environment.ProcessId,
-                            sourceInstanceId = resourceInventoryLease.SourceInstanceId,
-                            frameId = resolvedProbeFrameId,
-                            executionDomain = (snapshot.IsExport ? "Export" : "Preview"),
-                            requestedTicks = time.Ticks,
-                            selectedTimelineTicks = frame.Timing.TimelineTicks,
-                            preparationAndFrameSelectionTicks = decodeEnd - requestStart,
-                            conversionPublicationCommitTicks = requestEnd - decodeEnd,
-                            requestTotalTicks = requestEnd - requestStart,
-                            status = "completed",
-                            stopwatchFrequency = Stopwatch.Frequency,
-                        });
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (previewDecode?.IsCancellationRequested == true
-                && generation != Volatile.Read(ref latestUpdateGeneration))
-            {
-            }
-            finally
-            {
-                if (previewDecode is not null)
-                {
-                    lock (requestGate)
-                    {
-                        if (ReferenceEquals(activePreviewDecode, previewDecode))
-                        {
-                            activePreviewDecode = null;
-                        }
-                    }
-                    previewDecode.Dispose();
-                }
-            }
         }
 
         private DecodedFrameSelection ResolveFrame(long requestedTicks,
@@ -637,30 +626,32 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
             && decoder.HardwareAdapterLuid is { } adapter
             && executionRoutes.GpuAdapterLuid == adapter && !executionRoutes.IsGpuSubmissionStopped;
 
-        private static bool IsMemoryCapacityFailure(Exception? error)
+        internal static bool IsMemoryCapacityFailure(Exception? error)
             => error is InputMemoryLimitException or OutOfMemoryException
+                or VulkanOperationException { MemoryExhausted: true }
                 || error?.HResult == unchecked((int)0x8007000E)
                 || error is AggregateException aggregate && aggregate.InnerExceptions.Any(IsMemoryCapacityFailure)
                 || error?.InnerException is { } inner && IsMemoryCapacityFailure(inner);
 
         internal static bool CanRetryOnSoftware(VideoInputExecutionResult execution) =>
             execution.Status is (VideoInputExecutionStatus.Unsupported or VideoInputExecutionStatus.FailedBeforeSubmission)
-            && execution.Error is not OperationCanceledException
+            && execution.Error is not (OperationCanceledException or TimeoutException)
             && !IsMemoryCapacityFailure(execution.Error);
 
-        private bool TryPublish(
+        private RawVideoFrame PrepareCandidate(
             DecodedFrameSelection decoded,
             long requestedTicks,
             InputFrameRequest snapshot,
             CanonicalPlanPreparationRequest preparation,
-            out CanonicalPlanFailure planFailure,
+            CancellationToken cancellationToken,
             bool allowSoftwareFallback = true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var probeScope = GpuWaitProbe.Enter(resolvedProbeFrameId);
             var timingEnabled = VideoInputRuntimeDiagnostics.IsEnabled;
             var planningStart = timingEnabled ? Stopwatch.GetTimestamp() : 0;
             var assessed = TryAssessFrame(decoded, preparation,
-                out var resolution, out var plan, out var capability, out planFailure);
+                out var resolution, out var plan, out var capability, out var planFailure);
             if (timingEnabled)
             {
                 VideoInputRuntimeDiagnostics.Write(new
@@ -680,7 +671,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
 
             if (!assessed)
             {
-                return false;
+                throw new InvalidDataException($"The source color request cannot produce a canonical plan: {planFailure}.");
             }
             if (VideoInputRuntimeDiagnostics.IsEnabled)
             {
@@ -715,13 +706,23 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
             if (decoded.VulkanInput is not null)
             {
                 execution = executionRoutes.Route.ExecuteVulkanSelection(decoded, plan, executionContext,
-                    snapshot.OrderedDestination, TrackStandardCleanup);
+                    snapshot.OrderedDestination, TrackStandardCleanup, cancellationToken);
+                if (execution.Status == VideoInputExecutionStatus.Completed)
+                {
+                    vulkanFramePrepared = true;
+                    decoder.StopVulkanSoftwareReopen();
+                }
+                else if (execution.Status == VideoInputExecutionStatus.SubmissionStateUnknown)
+                {
+                    decoder.RetireAfterHardwareCopyFailure(execution.Error ?? new InvalidOperationException(execution.Reason));
+                }
                 VideoInputRuntimeDiagnostics.Write(new
                 {
                     kind = "video-input-prores-vulkan-d3d11",
                     sourceInstanceId = resourceInventoryLease.SourceInstanceId,
                     sourceIdentity = resourceInventoryLease.SourcePath,
                     requestedTicks,
+                    tiling = decoded.VulkanInput.IsLinear ? "Linear" : "Optimal",
                     status = execution.Status.ToString(),
                     reason = execution.Reason,
                     error = execution.Error?.ToString(),
@@ -730,7 +731,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
             else if (decoded.GpuInput is not null)
             {
                 execution = executionRoutes.ExecuteGpuSelection(decoded, executionContext, resolvedRoute,
-                    capability.DecodedGpuOptions, snapshot.OrderedDestination, TrackStandardCleanup);
+                    capability.DecodedGpuOptions, snapshot.OrderedDestination, TrackStandardCleanup, cancellationToken);
             }
             else
             {
@@ -738,23 +739,24 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
                     decoded.CpuFrame ?? throw new InvalidDataException("The selected frame has no pixel payload."),
                     executionContext, resolvedRoute, snapshot.OrderedDestination, TrackStandardCleanup);
             }
-            if (allowSoftwareFallback && (decoded.GpuInput is not null || decoded.VulkanInput is not null)
+            if (allowSoftwareFallback && (decoded.GpuInput is not null || decoded.VulkanInput is not null && !vulkanFramePrepared)
                 && CanRetryOnSoftware(execution))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 decoded.Dispose();
                 preparedPreviewCursor = null;
 
                 resolvedFrame = null;
                 resolvedTicks = long.MinValue;
                 var software = DecodedFrameSelection.FromCpu(
-                    decoder.DecodeFrameOnSoftwareForSequential(requestedTicks,
+                    decoder.DecodeFrameOnSoftwareForSequential(requestedTicks, cancellationToken,
                         cursorKey: snapshot.SnapshotId));
                 resolvedFrame = software;
                 resolvedTicks = Math.Clamp(requestedTicks, 0, Math.Max(0, decoder.DurationTicks - 1));
                 resolvedForPreview = false;
                 resolvedProbeFrameId = 0;
-                return TryPublish(software, requestedTicks, snapshot, preparation,
-                    out planFailure, allowSoftwareFallback: false);
+                return PrepareCandidate(software, requestedTicks, snapshot, preparation,
+                    cancellationToken, allowSoftwareFallback: false);
             }
             if (execution.Status != VideoInputExecutionStatus.Completed
                 || execution.Candidate is null)
@@ -772,22 +774,15 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution
             var candidate = execution.Candidate;
             try
             {
-                var currentUpdate = update ?? throw new OperationCanceledException("Source request ended.");
-                RequireUpdate(currentUpdate);
-                if (pendingFrame is not null)
-                {
-                    throw new InvalidOperationException("Source request already prepared a frame.");
-                }
-
+                cancellationToken.ThrowIfCancellationRequested();
                 if (candidate.Resource is not ID2D1Bitmap1)
                 {
                     throw new InvalidDataException("Video candidate must be a native bitmap.");
                 }
 
-                pendingFrame = new RawVideoFrame(candidate, decoded, resolution, decoder.Geometry.Transform);
+                var frame = new RawVideoFrame(candidate, decoded, resolution, decoder.Geometry.Transform);
                 candidate = null;
-                RequireUpdate(currentUpdate);
-                return true;
+                return frame;
             }
             finally { candidate?.Dispose(); }
         }

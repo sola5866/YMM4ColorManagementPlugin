@@ -15,7 +15,6 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
         }
 
         private WicImageReader.Lease Current => image ?? throw new ObjectDisposedException(nameof(OriginalImagePixels));
-        internal DecodedImageColorFacts Facts => facts;
         public int Width
         {
             get;
@@ -24,17 +23,18 @@ namespace YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Wic
         {
             get;
         }
-        public string Model => facts.ColorModel.ToString(); public int SampleDepth => facts.SampleDepth;
-        public int OriginalIndexDepth => facts.OriginalIndexDepth; public bool OriginalGray => facts.OriginalGray;
-        public string SampleAlpha => Current.SampleAlpha.ToString(); public string OriginalAlpha => facts.SourceAlphaMode.ToString();
+        public ImageDeviceColorModel Model => facts.ColorModel;
+        public int SampleDepth => facts.SampleDepth;
+        public int OriginalIndexDepth => facts.OriginalIndexDepth;
+        public bool OriginalGray => facts.OriginalGray;
+        public AlphaMode SampleAlpha => Current.SampleAlpha;
+        public AlphaMode OriginalAlpha => facts.SourceAlphaMode;
         public Guid AcquisitionId => facts.AcquisitionId;
-        public ReadOnlyMemory<byte> Icc
+        internal int IccByteLength => facts.IccProfile.Length;
+        internal byte[] CopyIcc()
         {
-            get
-            {
-                _ = Current;
-                return facts.IccProfile;
-            }
+            _ = Current;
+            return (byte[])facts.IccProfile.Clone();
         }
         // 取得時に保持した借用を使う。Dispose 後は画素の読み取りができない。
         public ReadOnlyMemory<ushort> Samples => Current.Samples;

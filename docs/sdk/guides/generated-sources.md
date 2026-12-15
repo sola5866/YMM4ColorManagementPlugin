@@ -6,7 +6,7 @@
 
 | 対象プラグイン | 使う公開契約 | 標準更新で行うこと |
 | --- | --- | --- |
-| 図形・立ち絵・外部文字 | `IColorGeneratedSource.ColorOutputs` | 標準の `Output`、または外部文字の `Outputs` に含まれる標準画像を `ColorImageInfo` とともに `GeneratedColorOutput` で発行する。画像と情報を次の変更開始まで有効に保つ。 |
+| 図形・立ち絵・外部文字・音声スペクトラム | `IColorGeneratedSource.ColorOutputs` | 標準の `Output`、または外部文字の `Outputs` に含まれる標準画像を `ColorImageInfo` とともに `GeneratedColorOutput` で発行する。画像と情報を次の変更開始まで有効に保つ。 |
 | 動画・静止画のファイルソース | `IColorImageOutput.OutputColor` | 動画の標準 `Update` や静止画の `CreateBitmap` で、標準画像と同じ画素に対応する `ColorOutputInfo` を発行する。 |
 | ブラシ | `IColorBrushSource.SetDrawingColorSpace` | 親の描画色を受け取り、ブラシが使う色や素材をそろえる。 |
 | 場面切り替え | `IColorTransitionSource.SetWorkingColorSpace` | 枝の色をそろえた親の作業色を標準更新前に受け取る。 |
@@ -24,7 +24,6 @@ using YMM4ColorManagementPlugin.PluginApi;
 using YMM4ColorManagementPlugin.PluginApi.Frames;
 using YMM4ColorManagementPlugin.Rendering.DirectX;
 using YukkuriMovieMaker.Player.Video;
-using YukkuriMovieMaker.Plugin.Shape;
 using ColorSpace = YMM4ColorManagementPlugin.PluginApi.ColorSpace;
 
 public sealed class MyShapeSource(ID2D1Bitmap1 bitmap) : IShapeSource, IColorGeneratedSource

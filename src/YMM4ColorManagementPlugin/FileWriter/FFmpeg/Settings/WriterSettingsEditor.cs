@@ -47,17 +47,20 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         private readonly Func<WriterConfiguration, WriterEditorOutput> resolve;
         private readonly Func<(string Profile, double White, double? Peak)?>? readProjectColor;
         private readonly Func<WriterPreviewRequest, WriterCommandPreview> buildPreview;
-        private readonly Func<WriterConfiguration, string, bool> encoderAvailable;
         private readonly Action<WriterConfiguration, string> validateBinary;
         private readonly Action<long>? generationChanged;
         private readonly Func<long>? currentGeneration;
         private readonly WriterMedia media;
         private readonly int length;
         private readonly TextBlock status = new() { Name = "WriterValidationError", TextWrapping = TextWrapping.Wrap, Margin = new(0, 6, 0, 6), Visibility = Visibility.Collapsed };
+        private readonly TextBlock localStatus = new() { Name = "WriterFieldValidationError", TextWrapping = TextWrapping.Wrap, Margin = new(0, 2, 0, 6) };
+        private BindingExpression? markedInput;
         private readonly TextBlock command = new() { Name = "WriterVideoPreview", TextWrapping = TextWrapping.Wrap, MinHeight = 26, VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock muxCommand = new() { Name = "WriterAudioPreview", TextWrapping = TextWrapping.Wrap, MinHeight = 26, VerticalAlignment = VerticalAlignment.Center };
-        private readonly TextBlock gpuEncodingHint = new() { Name = "WriterGpuEncodingHint", TextWrapping = TextWrapping.Wrap, Text = TextResource("GpuEncodingHint") };
+        private string? previousVideoArguments, previousAudioArguments;
+        private string? ditherFormat;
         private string previewColorSpace = "sdr-bt709";
+        private string? resolvedProjectProfile;
         private readonly TextBlock ffmpegFolder = new()
         {
             Name = "WriterEffectiveFfmpegFolder", VerticalAlignment = VerticalAlignment.Center,
@@ -70,20 +73,62 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         private readonly Button presetAction = new() { Name = "WriterPresetAction", Padding = new(2), Margin = new(0) };
         private bool updating = true;
         private bool commandOnlyActive;
-        private (FfmpegBinaryProbe.FileRevision File, string Encoder, string Container, string? AudioEncoder)? candidateKey;
         private WriterConfiguration latest;
         private string manualOutputColorSpace;
         private readonly StackPanel panel = new();
-        private void ShowStatus(string text)
+        private sealed class FieldInputException(string key, string message, Exception? inner = null) : FormatException(message, inner)
         {
+            internal string Key { get; } = key;
+        }
+        private void ShowStatus(string text, string? field = null)
+        {
+            ClearInputError();
             status.Text = text;
             status.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+            (localStatus.Parent as StackPanel)?.Children.Remove(localStatus);
+            if (field is null or "CommandMode" || rows[controls[field]] is not { Visibility: Visibility.Visible, Parent: StackPanel parent } row
+                || parent == hdrDetails && hdrDetails.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            var control = controls[field];
+            status.Text = TextResource("CheckSettingsField", labels[control].Text);
+            localStatus.Text = text;
+            parent.Children.Insert(parent.Children.IndexOf(row) + 1, localStatus);
+
+            if ((numeric.ContainsKey(field) || field is "Gop" or "BFrames")
+                && control is TextBox { IsEnabled: true, IsReadOnly: false } input
+                && input.GetBindingExpression(TextBox.TextProperty) is { } binding)
+            {
+                Validation.MarkInvalid(binding, new ValidationError(new ExceptionValidationRule(), binding, text, null));
+                markedInput = binding;
+            }
+        }
+        private void ClearInputError()
+        {
+            if (markedInput is { } binding)
+            {
+                Validation.ClearInvalid(binding);
+                markedInput = null;
+            }
+        }
+        private void ShowAndPublishError(Exception error)
+        {
+            validationError = ErrorText(error);
+            ShowStatus(validationError, (error as FieldInputException)?.Key);
+            publishError(validationError);
         }
         internal static string ErrorText(Exception error)
         {
             string message = error.Message;
+            if (message == AmfEncoderSpecs.H264BFrameError)
+            {
+                return TextResource("ErrorH264AmfBFrames");
+            }
+
             // この診断では、どちらの言語でも設定を戻す手順を補う。
-            if (message == "HEVC AMF B-frame control has not been verified.")
+            if (message == AmfEncoderSpecs.HevcBFrameError)
             {
                 return TextResource("ErrorHEVCAMFBFrameControlHasNot");
             }
@@ -101,6 +146,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 string? key = prefix switch
                 {
                     "Missing value" => "MissingValue",
+                    "Expected an option" => "ExpectedCommandOption",
                     "Duplicate option" => "DuplicateOption",
                     "Unsupported video encoder" => "UnsupportedVideoEncoder",
                     "Unsupported pixel format" => "UnsupportedPixelFormat",
@@ -116,6 +162,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
 
             return message switch
             {
+                "Unclosed quotation mark." => TextResource("UnclosedCommandQuotation"),
                 "Hardware H.264 requires 8-bit YUV 4:2:0; hardware HEVC requires YUV 4:2:0." => TextResource("ErrorHardwareH264Requires8BitYUV"),
                 "Unsupported rate control or native speed for this encoder." => TextResource("ErrorUnsupportedRateControlOrNativeSpeedFor"),
                 "VBR maximum bitrate must exceed the target and be at most 1000 Mbps." => TextResource("ErrorVBRMaximumBitrateMustExceedTheTarget"),
@@ -163,7 +210,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         }
 
         internal WriterSettingsEditor(WriterConfiguration initial, VideoInfo info, int length, Action<WriterConfiguration> apply, Action<string?> error, Func<WriterConfiguration, WriterEditorOutput> resolve,
-            Func<WriterPreviewRequest, WriterCommandPreview> buildPreview, Func<WriterConfiguration, string, bool> encoderAvailable, Action<WriterConfiguration, string> validateBinary,
+            Func<WriterPreviewRequest, WriterCommandPreview> buildPreview, Action<WriterConfiguration, string> validateBinary,
             Action<long>? generationChanged = null, Func<long>? currentGeneration = null, WriterVideoHistory? initialHistory = null, WriterAudioHistoryValues? initialAudioHistory = null, FFmpegVideoFileWriterSettings? settingsOwner = null,
             Func<(string Profile, double White, double? Peak)?>? readProjectColor = null)
         {
@@ -188,7 +235,6 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             publishError = error;
             this.resolve = resolve;
             this.buildPreview = buildPreview;
-            this.encoderAvailable = encoderAvailable;
             this.validateBinary = validateBinary;
             latest = initial;
             ffmpegPath = initial.FfmpegPath;
@@ -226,7 +272,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 {
                     LoadPreset();
                 }
-                catch (Exception ex) { ShowStatus(ErrorText(ex)); publishError(status.Text); }
+                catch (Exception ex) { ShowAndPublishError(ex); }
                 finally { UpdatePresetAction(); }
             };
             presetAction.Click += (_, _) =>
@@ -242,13 +288,25 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                         SavePreset();
                     }
                 }
-                catch (Exception ex) { ShowStatus(ErrorText(ex)); publishError(status.Text); }
+                catch (Exception ex) { ShowAndPublishError(ex); }
             };
+            Choice("Container", TextResource("Container"), initial.Container,
+                [.. WriterFormatCatalog.Containers.Select(x => new ChoiceValue(x.Token, x.Token.ToUpperInvariant()))]);
+            panel.Children.Add(status);
+            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
             var root = panel;
             panel = new StackPanel();
             root.Children.Add(new Expander { Name = "WriterVideoSettings", Header = TextResource("VideoSettings"), IsExpanded = true, Content = panel });
             Toggle("Video", TextResource("IncludeVideo"), initial.VideoEnabled);
-            panel.Children.Add(status);
+            if (this.settingsOwner.TakeAmfBFrameRecoveryNotice())
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Name = "WriterAmfBFramesRecovery",
+                    Text = TextResource("AmfBFramesRecovery"),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
             Choice("ResolutionMode", TextResource("Resolution"), initial.UseProjectResolution ? "project" : "custom",
                 [new("project", MatchProject(media.Width > 0 && media.Height > 0 ? FormattableString.Invariant($"{media.Width} × {media.Height}") : null)), new("custom", TextResource("Custom"))]);
             Number("OutputWidth", TextResource("WidthPx"), initial.OutputWidth, 1, 16384, 0);
@@ -261,12 +319,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             Number("FpsNumerator", TextResource("Numerator"), initial.OutputFpsNumerator, 1, int.MaxValue, 0);
             Number("FpsDenominator", TextResource("Denominator"), initial.OutputFpsDenominator, 1, int.MaxValue, 0);
             PairNumbers("FpsNumerator", "FpsDenominator", "WriterFrameRateInputs", TextResource("NumeratorDenominator"), "/");
-            Choice("Container", TextResource("Container"), initial.Container, WriterFormatCatalog.Containers.Select(x => new ChoiceValue(x.Token, x.Token.ToUpperInvariant())).ToArray());
             Choice("EncodingMode", TextResource("EncodingMethod"), selectedBackend, BackendChoices());
-            panel.Children.Add(gpuEncodingHint);
             Choice("Codec", TextResource("VideoCodec"), initial.Codec, CodecChoices(selectedBackend));
             Choice("QualityMode", TextResource("RateControl"), selectedMode, ModeChoices(selectedBackend));
-            Number("Crf", QualityLabel(selectedMode), initial.Crf, 0, 51, 3);
+            var quality = SelectedEncoder.Quality;
+            Number("Crf", QualityLabel(selectedMode), initial.Crf, quality.Minimum, quality.Maximum, quality.IntegerOnly ? 0 : 3);
             Number("Bitrate", TextResource("VideoBitrateMbps"), initial.VideoBitrate / 1000000d, .001, 1000, 6);
             Number("MaximumBitrate", TextResource("MaximumBitrateMbps"), initial.MaximumVideoBitrate / 1000000d, .001, 1000, 6);
             Choice("Speed", TextResource("SpeedCompressionPreset"), EncoderControl.Speed(initial), SpeedChoices(selectedBackend));
@@ -278,11 +335,21 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             Number("Peak", TextResource("HDRTargetPeakNit"), initial.TargetPeakNits, 1, 10000);
             Choice("BitDepth", TextResource("BitDepth"), initial.BitDepth.ToString(CultureInfo.InvariantCulture), WriterFormatCatalog.BitDepths.Order().Select(x => new ChoiceValue(x.ToString(CultureInfo.InvariantCulture), TextResource("BitDepthValue", x))).ToArray());
             Choice("PixelFormat", TextResource("PixelFormat"), initial.PixelFormat, WriterFormatCatalog.PixelFormats.Select(x => new ChoiceValue(x.Token, PixelLabel(x.Token))).ToArray());
-            controls["PixelFormat"].ToolTip = TextResource("PixelFormatHelp");
             Choice("Range", TextResource("Range"), initial.Range, [new("limited", TextResource("Limited")), new("full", TextResource("Full"))]);
             CreateMappingControls(initial.OutputMapping);
             repairFormat.Content = TextResource("ChangeTo8BitYUV420");
-            repairFormat.Click += (_, _) => { updating = true; if (Get<string>("Codec") == "libx264" && Get<string>("EncodingMode") != "software") { Set("BitDepth", "8"); } Set("PixelFormat", "yuv420"); updating = false; Refresh(); };
+            repairFormat.Click += (_, _) =>
+            {
+                updating = true;
+                if (SelectedEncoder.EightBitOnly)
+                {
+                    Set("BitDepth", "8");
+                }
+
+                Set("PixelFormat", "yuv420");
+                updating = false;
+                Refresh();
+            };
             panel.Children.Add(repairFormat);
             var video = panel;
             video.Children.Add(hdrDetails);
@@ -315,7 +382,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             Choice("AudioHz", TextResource("SampleRate"), initial.AudioSampleRate.ToString(CultureInfo.InvariantCulture), AudioHzChoices(initial.AudioCodec));
             Choice("AudioFormat", TextResource("AudioSampleFormat"), initial.AudioSampleFormat, AudioFormatChoices(initial.AudioCodec));
             Number("AudioCompression", TextResource("FLACCompressionLevel"), initial.AudioCompressionLevel, 0, 12, 0);
-            Choice("AudioDither", TextResource("IntegerDither"), initial.AudioDither, [new("auto", TextResource("Automatic16BitTPDF24BitNone")), new("none", TextResource("None")), new("tpdf", TextResource("TPDFTriangular"))]);
+            ditherFormat = initial.AudioSampleFormat;
+            Choice("AudioDither", TextResource("IntegerDither"), initial.AudioDither, DitherChoices(ditherFormat));
             panel = new StackPanel();
             advancedSettings.Header = TextResource("AdvancedSettings");
             advancedSettings.Content = panel;
@@ -324,21 +392,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             Choice("CommandMode", TextResource("SettingsMode"), initial.CommandOnly ? "commands" : "gui", [new("gui", TextResource("GUIWithCommandAdditions")), new("commands", TextResource("CommandsOnly"))]);
             var additions = WriterCommands.Additions(initial);
             Text("VideoCommand", TextResource("VideoCommand"), initial.CommandOnly ? initial.VideoCommand : additions.Video);
-            Row(TextResource("Preview"), command);
+            Row(TextResource("VideoCommandPreview"), command);
             Text("AudioCommand", TextResource("AudioCommand"), initial.CommandOnly ? initial.AudioCommand : additions.Audio);
-            Row(TextResource("Preview"), muxCommand);
-            AutomationProperties.SetName(command, TextResource("VideoCommandPreview"));
-            AutomationProperties.SetName(muxCommand, TextResource("AudioCommandPreview"));
+            Row(TextResource("AudioCommandPreview"), muxCommand);
             AutomationProperties.SetHelpText(command, TextResource("VideoCommandPreviewHelp"));
             AutomationProperties.SetHelpText(muxCommand, TextResource("AudioCommandPreviewHelp"));
             command.ToolTip = AutomationProperties.GetHelpText(command);
             muxCommand.ToolTip = AutomationProperties.GetHelpText(muxCommand);
-            string help = TextResource("VideoCommandHelp");
-            controls["VideoCommand"].ToolTip = help;
-            AutomationProperties.SetHelpText(controls["VideoCommand"], help);
-            string audioHelp = TextResource("AudioCommandHelp");
-            controls["AudioCommand"].ToolTip = audioHelp;
-            AutomationProperties.SetHelpText(controls["AudioCommand"], audioHelp);
             if (initial.MetadataInput is { } input)
             {
                 foreach (var pair in input.Fields)
@@ -361,14 +421,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             }
             catch (FormatException) when (!c.VideoEnabled) { return "software"; }
         }
-        private static string EditorMode(WriterConfiguration c) => c.RateControl.Length > 0 ? c.RateControl : c.VideoEnabled ? EncoderControl.Mode(c) : EncoderControl.DefaultMode(EditorBackend(c), c.Codec);
+        private static string EditorMode(WriterConfiguration c) => c.RateControl.Length > 0 ? c.RateControl : c.VideoEnabled ? EncoderControl.Mode(c) : BackendCatalog.Select(EditorBackend(c), c.Codec).DefaultMode;
         private static EncoderDraft EditorDraft(WriterConfiguration c)
         {
             try
             {
                 return WriterEncoderEditState.From(c);
             }
-            catch (FormatException) when (!c.VideoEnabled) { return WriterEncoderEditState.From(c with { EncodingMode = "software", HardwareEncoder = "", Speed = EncoderControl.DefaultSpeed("software", c.Codec) }); }
+            catch (FormatException) when (!c.VideoEnabled) { return WriterEncoderEditState.From(c with { EncodingMode = "software", HardwareEncoder = "", Speed = BackendCatalog.Select("software", c.Codec).DefaultSpeed }); }
         }
         private T Get<T>(string key)
         {
@@ -378,7 +438,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 if (!double.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | (MappingNumbers.Contains(key) ? NumberStyles.AllowExponent : 0), CultureInfo.InvariantCulture, out double value)
                     || !double.IsFinite(value) || value < limits.Min || value > limits.Max || (limits.Scale == 0 && value != Math.Truncate(value)))
                 {
-                    throw new FormatException(TextResource("InvalidNumber", limits.Label, limits.Min, limits.Max));
+                    throw new FieldInputException(key, TextResource("InvalidNumber", limits.Label, limits.Min, limits.Max));
                 }
 
                 return (T)(object)value;
@@ -445,8 +505,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         private void Row(string label, FrameworkElement control)
         {
             var grid = new Grid { Margin = new(0) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36, GridUnitType.Star), MaxWidth = 190 });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64, GridUnitType.Star) });
             var text = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
             grid.Children.Add(text);
             Grid.SetColumn(control, 1);
@@ -509,6 +569,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         {
             var left = controls[first];
             var right = controls[second];
+            left.MinWidth = 0;
+            right.MinWidth = 0;
             var leftVisual = NumberVisual(first);
             var rightVisual = NumberVisual(second);
             var leftRow = rows[left];
@@ -597,34 +659,50 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         private MetadataInputState ReadMetadataInput() => new(Get<string>("Rx"), Get<string>("Ry"), Get<string>("Gx"), Get<string>("Gy"), Get<string>("Bx"), Get<string>("By"), Get<string>("Wx"), Get<string>("Wy"), Get<string>("MasterMin"), Get<string>("MasterMax"), Get<string>("MaxCll"), Get<string>("MaxFall"));
         private WriterConfiguration Read()
         {
-            if (commandOnlyActive)
+            var input = commandOnlyActive ? latest with
             {
-                return WriterCommands.ResolveEditor(latest with
-                {
-                    FfmpegPath = ffmpegPath,
-                    VideoCommand = Get<string>("VideoCommand"),
-                    AudioCommand = Get<string>("AudioCommand"),
-                    MetadataValues = ReadMetadataValues(false),
-                    MetadataInput = ReadMetadataInput()
-                });
-            }
-            var gui = ReadGui();
-            if (!gui.VideoEnabled)
+                FfmpegPath = ffmpegPath,
+                VideoCommand = Get<string>("VideoCommand"),
+                AudioCommand = Get<string>("AudioCommand"),
+                MetadataValues = ReadMetadataValues(false),
+                MetadataInput = ReadMetadataInput()
+            } : ReadGui();
+            try
             {
-                var audio = WriterCommands.Additional(gui, "", Get<string>("AudioCommand"));
-                return audio with
+                if (commandOnlyActive)
                 {
-                    VideoOptions = gui.VideoOptions,
-                    ContainerOptions = audio.ContainerOptions.Length == 0 ? gui.ContainerOptions : audio.ContainerOptions
+                    return WriterCommands.ResolveEditor(input);
+                }
+                if (!input.VideoEnabled)
+                {
+                    var audio = WriterCommands.Additional(input, "", Get<string>("AudioCommand"));
+                    return audio with
+                    {
+                        VideoOptions = input.VideoOptions,
+                        ContainerOptions = audio.ContainerOptions.Length == 0 ? input.ContainerOptions : audio.ContainerOptions
+                    };
+                }
+                var result = WriterCommands.Additional(input, Get<string>("VideoCommand"), input.AudioEnabled ? Get<string>("AudioCommand") : "");
+                return result with
+                {
+                    AudioOptions = input.AudioEnabled ? result.AudioOptions : input.AudioOptions
                 };
             }
-            var result = WriterCommands.Additional(gui, Get<string>("VideoCommand"), gui.AudioEnabled ? Get<string>("AudioCommand") : "");
-            return result with
+            catch (FormatException error)
             {
-                AudioOptions = gui.AudioEnabled ? result.AudioOptions : gui.AudioOptions
-            };
+                if (error is WriterCommands.CommandSyntaxException syntax)
+                {
+                    throw InputError(syntax.IsVideo ? "VideoCommand" : "AudioCommand", error);
+                }
+
+                throw new FieldInputException("CommandMode", error.Message, error);
+            }
         }
-        private int? OptionalInteger(string value, int min, int max)
+        internal static int? ReadBFrames(string text, BFrameSpec spec) =>
+            spec.ValidateOnParse && !string.IsNullOrWhiteSpace(text)
+                ? EncoderControl.ParseBFrames(text, spec) : OptionalInteger(text, 0, BFrameSpec.InputMaximum);
+
+        private static int? OptionalInteger(string value, int min, int max)
         {
             if (string.IsNullOrWhiteSpace(value))
             {
@@ -638,16 +716,45 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
 
             return n;
         }
+        private int? ReadFrameCount(string key, BFrameSpec? spec = null)
+        {
+            try
+            {
+                return spec is { } frames ? ReadBFrames(Get<string>(key), frames) : OptionalInteger(Get<string>(key), 1, 1000000);
+            }
+            catch (FormatException error)
+            {
+                throw InputError(key, error);
+            }
+        }
+        private FieldInputException InputError(string key, FormatException error) =>
+            new(key, TextResource("FieldValidationMessage", labels[controls[key]].Text, ErrorText(error)), error);
         private long Bits(string key)
         {
             _ = Get<double>(key);
             if (!decimal.TryParse(Get<string>(key), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal mbit)
                 || mbit * 1000000 != decimal.Truncate(mbit * 1000000))
             {
-                throw new FormatException(TextResource("SpecifyWholeBits"));
+                throw new FieldInputException(key, TextResource("SpecifyWholeBits"));
             }
 
             return checked((long)(mbit * 1000000));
+        }
+        private long ReadMaximumVideoBitrate(long targetBitrate)
+        {
+            if (targetBitrate >= 1_000_000_000)
+            {
+                throw new FieldInputException("Bitrate", TextResource("ErrorVbrAverageBitrateLimit"));
+            }
+
+            long maximum = NumberIsBlank("MaximumBitrate")
+                ? WriterConfiguration.DefaultMaximumVideoBitrate : Bits("MaximumBitrate");
+            if (maximum <= targetBitrate)
+            {
+                throw new FieldInputException("MaximumBitrate", TextResource("ErrorVBRMaximumBitrateMustExceedTheTarget"));
+            }
+
+            return maximum;
         }
         private WriterConfiguration ReadGui()
         {
@@ -673,6 +780,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
 
             string mode = Get<string>("QualityMode"), codec = Get<string>("Codec"), backend = Get<string>("EncodingMode"), profile = Get<string>("Profile");
             var stored = WriterEncoderHistory.Restore(encoderEdits.History, latest, backend, codec, mode, selectedAv1Encoder);
+            var encoder = BackendCatalog.Resolve(stored);
             bool bitrate = mode is "abr" or "vbr" or "cbr", project = profile == "project", hdr = profile.StartsWith("hdr-", StringComparison.Ordinal);
             bool projectSize = Get<string>("ResolutionMode") == "project", projectFps = Get<string>("FrameRateMode") == "project";
             long videoBitrate = bitrate ? ReadVideoBitrate() : stored.VideoBitrate;
@@ -682,14 +790,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 Container = Get<string>("Container"),
                 VideoEnabled = true,
                 RateControl = mode,
-                Crf = bitrate ? stored.Crf : ReadOptionalNumber("Crf") ?? EncoderControl.DefaultQuality(backend, codec),
+                Crf = bitrate ? stored.Crf : ReadOptionalNumber("Crf") ?? encoder.Quality.Default,
                 VideoBitrate = videoBitrate,
-                MaximumVideoBitrate = mode != "vbr" ? stored.MaximumVideoBitrate
-                    : NumberIsBlank("MaximumBitrate") && videoBitrate < WriterConfiguration.DefaultMaximumVideoBitrate ? WriterConfiguration.DefaultMaximumVideoBitrate
-                    : Bits("MaximumBitrate"),
+                MaximumVideoBitrate = mode == "vbr" ? ReadMaximumVideoBitrate(videoBitrate) : stored.MaximumVideoBitrate,
                 VbvBufferBits = mode is "vbr" or "cbr" && !string.IsNullOrWhiteSpace(Get<string>("Vbv")) ? Bits("Vbv") : null,
-                GopFrames = OptionalInteger(Get<string>("Gop"), 1, 1000000),
-                BFrames = OptionalInteger(Get<string>("BFrames"), 0, 16),
+                GopFrames = ReadFrameCount("Gop"),
+                BFrames = ReadFrameCount("BFrames", encoder.BFrames),
                 Speed = Get<string>("Speed"),
                 UseProjectResolution = projectSize,
                 OutputWidth = projectSize ? latest.OutputWidth : checked((int?)ReadOptionalNumber("OutputWidth")),
@@ -735,7 +841,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             double bits = lossy ? ReadOptionalNumber("AudioBitrate") * 1000 ?? WriterAudioHistory.DefaultBitrate(codec, channels) : latest.AudioBitrate;
             if (Math.Abs(bits - Math.Round(bits)) > .0000001)
             {
-                throw new FormatException(TextResource("SpecifyBitrateInWholeBitsPerSecond"));
+                throw new FieldInputException("AudioBitrate", TextResource("SpecifyBitrateInWholeBitsPerSecond"));
             }
 
             return c with
@@ -768,10 +874,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             _ => "ProfileLabelHDRBT2100HLG"
         });
         private string QualityLabel(string mode) => mode == "cqp" ? TextResource("QPFixedQuantizationStrength") : TextResource("QualityValue", mode.ToUpperInvariant());
-        private ChoiceValue[] ModeChoices(string backend) => EncoderControl.Modes(backend, selectedCodec).Select(mode => new ChoiceValue(mode, mode switch { "abr" => TextResource("AverageBitrate"), "vbr" => TextResource("VariableBitrateVBR"), "cbr" => TextResource("ConstantBitrateCBR"), "cqp" => TextResource("FixedQuantizationCQP"), _ => TextResource("QualityMode", mode.ToUpperInvariant()) })).ToArray();
-        private ChoiceValue[] SpeedChoices(string backend) => EncoderControl.Speeds(backend, selectedCodec, selectedAv1Encoder).Select(speed => new ChoiceValue(speed, speed switch { "p1" => TextResource("SpeedP1"), "p7" => TextResource("SpeedP7"), "speed" => TextResource("Speed"), "balanced" => TextResource("Balanced"), "quality" => TextResource("Quality"), _ => speed.StartsWith('p') ? speed.ToUpperInvariant() : speed })).ToArray();
-        private static bool SupportsCodec(string backend, string codec) => backend == "software" || BackendCatalog.Items.Single(b => b.Token == "hardware").Encoders.ContainsKey(codec + ":" + backend);
-        private ChoiceValue[] CodecChoices(string backend) => WriterFormatCatalog.Codecs.Where(c => SupportsCodec(backend, c.Token)).Select(c => new ChoiceValue(c.Token, TextResource(c.Token switch
+        private ChoiceValue[] ModeChoices(string backend) => BackendCatalog.Select(backend, selectedCodec, selectedAv1Encoder).Modes.Select(mode => new ChoiceValue(mode, mode switch { "abr" => TextResource("AverageBitrate"), "vbr" => TextResource("VariableBitrateVBR"), "cbr" => TextResource("ConstantBitrateCBR"), "cqp" => TextResource("FixedQuantizationCQP"), _ => TextResource("QualityMode", mode.ToUpperInvariant()) })).ToArray();
+        private ChoiceValue[] SpeedChoices(string backend) => BackendCatalog.Select(backend, selectedCodec, selectedAv1Encoder).Speeds.Select(speed => new ChoiceValue(speed, speed switch { "p1" => TextResource("SpeedP1"), "p7" => TextResource("SpeedP7"), "speed" => TextResource("Speed"), "balanced" => TextResource("Balanced"), "quality" => TextResource("Quality"), _ => speed.StartsWith('p') ? speed.ToUpperInvariant() : speed })).ToArray();
+        private EncoderDescriptor SelectedEncoder => BackendCatalog.Select(selectedBackend, selectedCodec, selectedAv1Encoder);
+
+        private ChoiceValue[] CodecChoices(string backend) => WriterFormatCatalog.Codecs.Where(c => BackendCatalog.SupportsCodec(backend, c.Token)).Select(c => new ChoiceValue(c.Token, TextResource(c.Token switch
             {
                 "libx264" => "CodecH264",
                 "libx265" => "CodecHevc",
@@ -789,6 +896,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         private ChoiceValue[] AudioHzChoices(string codec) => (codec == "opus" ? new[] { 48000 } : codec == "aac" ? new[] { 0, 44100, 48000 } : new[] { 0, 44100, 48000, 88200, 96000 })
             .Select(h => new ChoiceValue(h.ToString(CultureInfo.InvariantCulture), h == 0 ? MatchProject(media.SampleRate > 0 ? TextResource("SampleRateHz", media.SampleRate) : null) : TextResource("SampleRateHz", h))).ToArray();
         private ChoiceValue[] AudioFormatChoices(string codec) => (codec == "flac" ? new[] { "s16", "s24" } : codec == "pcm" ? new[] { "s16", "s24", "f32" } : new[] { "f32" }).Select(f => new ChoiceValue(f, f switch { "s16" => TextResource("Value16BitInteger"), "s24" => TextResource("Value24BitInteger"), _ => TextResource("Value32BitFloat") })).ToArray();
+        private static ChoiceValue[] DitherChoices(string format) =>
+            [new("auto", TextResource(format switch { "s16" => "DitherAutoTpdf", "s24" => "DitherAutoNone", _ => "EncoderAutomaticValue" })),
+                new("none", TextResource("None")), new("tpdf", TextResource("TPDFTriangular"))];
         private AudioDraft ReadAudioDraft() => new(selectedAudioMode, selectedAudioChannels, Get<string>("AudioBitrate"), Get<string>("AudioHz"), Get<string>("AudioFormat"), Get<string>("AudioCompression"), Get<string>("AudioDither"), Get<string>("AudioCommand"));
         private void PopulateAudio(AudioDraft draft, bool additions = true)
         {
@@ -866,11 +976,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 Set("Vbv", draft.Buffer);
                 Set("Gop", draft.Gop);
                 Set("BFrames", draft.BFrames);
-                bool modern = EncoderControl.Modern(selectedCodec);
-                double min = mode == "icq" || modern && (mode == "cq" || selectedBackend == "amf") ? 1 : 0, max = modern ? selectedBackend == "amf" ? 255 : 63 : 51;
+                string bFrameLabel = TextResource(SelectedEncoder == AmfEncoderSpecs.H264 ? "H264AmfBFrames" : "BFrames");
+                labels[controls["BFrames"]].Text = bFrameLabel;
+                AutomationProperties.SetName(controls["BFrames"], bFrameLabel);
+                var quality = SelectedEncoder.Quality;
                 labels[controls["Crf"]].Text = QualityLabel(mode);
                 AutomationProperties.SetName(controls["Crf"], QualityLabel(mode));
-                numeric["Crf"] = (min, max, modern || mode is "icq" or "cqp" ? 0 : 3, QualityLabel(mode));
+                numeric["Crf"] = (quality.Minimum, quality.Maximum, quality.IntegerOnly ? 0 : 3, QualityLabel(mode));
             }
             finally { updating = previous; }
         }
@@ -898,8 +1010,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                     contentLightMetadataActive = true;
                 }
             }
-            if (controls.TryGetValue(key, out var control) && control is TextBox)
+            if (controls.TryGetValue(key, out var control) && control is TextBox input)
             {
+                if (markedInput is { } binding && input.GetBindingExpression(TextBox.TextProperty) == binding)
+                {
+                    ClearInputError();
+                }
+
                 if (key == "Bitrate")
                 {
                     bitrateInputPending = true;
@@ -922,7 +1039,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 string backend = Get<string>("EncodingMode"), codec = Get<string>("Codec");
                 string? av1Encoder = null;
                 bool effectiveHdr = (Get<string>("Profile") == "project" ? previewColorSpace : Get<string>("Profile")).StartsWith("hdr-", StringComparison.Ordinal);
-                if (key == "EncodingMode" && !SupportsCodec(backend, codec))
+                if (key == "EncodingMode" && !BackendCatalog.SupportsCodec(backend, codec))
                 {
                     codec = encoderEdits.LastCodec(backend, effectiveHdr ? "libx265" : "libx264");
                 }
@@ -945,12 +1062,13 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 if (first)
                 {
                     bool modern = EncoderControl.Modern(codec), hdr = (Get<string>("Profile") == "project" ? previewColorSpace : Get<string>("Profile")).StartsWith("hdr-", StringComparison.Ordinal);
-                    if ((backend != "software" || codec == "av1" && av1Encoder is null) && format != "yuv420" || codec == "libx264" && format == "rgb" && depth == "10")
+                    var encoder = SelectedEncoder;
+                    if (encoder.Only420 && format != "yuv420" || BackendCatalog.ForPixelFormat(encoder, format).Pixels == EncoderPixels.Rgb24 && depth == "10")
                     {
                         format = "yuv420";
                     }
 
-                    if (modern && hdr && depth != "10" || backend != "software" && codec == "libx264" && depth != "8")
+                    if (modern && hdr && depth != "10" || encoder.EightBitOnly && depth != "8")
                     {
                         depth = hdr ? "10" : "8";
                     }
@@ -986,52 +1104,16 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 {
                     DisableIneligibleHdrMetadata();
                 }
-                catch (Exception error) { UpdateOutputPresentation(); UpdateEnabled(); validationError = ErrorText(error); ShowStatus(validationError); publishError(validationError); return; }
+                catch (Exception error)
+                {
+                    UpdateOutputPresentation();
+                    UpdateEnabled();
+                    ShowStalePreviews();
+                    ShowAndPublishError(error);
+                    return;
+                }
             }
             Refresh();
-        }
-        private void RefreshEncoderCandidates()
-        {
-            var draft = WriterFfmpegRuntime.Resolve(latest with
-            {
-                FfmpegPath = ffmpegPath,
-                Container = Get<string>("Container"),
-                AudioEnabled = Get<bool>("Audio"),
-                AudioCodec = Get<string>("AudioCodec"),
-                AudioSampleFormat = Get<string>("AudioFormat")
-            });
-            string codec = Get<string>("Codec");
-            string encoder = codec == "av1" && selectedAv1Encoder == "libaom-av1" ? "libaom-av1" : WriterFormatCatalog.Codec(codec).SoftwareEncoder;
-            var file = FfmpegBinaryProbe.FileRevision.Read(draft.FfmpegPath);
-            string? audioEncoder = draft.AudioEnabled ? AudioControl.Encoder(draft) : null;
-            var key = (file, encoder, draft.Container, audioEncoder);
-            if (candidateKey == key)
-            {
-                return;
-            }
-
-            var choices = BackendChoices().Select(choice =>
-            {
-                if (choice.Value != "software")
-                {
-                    return choice;
-                }
-
-                string reason = file.Length is null ? TextResource("FfmpegUnselectedSuffix")
-                    : encoder.Length > 0 && encoderAvailable(draft, encoder) ? "" : TextResource("EncoderUnavailableSuffix");
-                return choice with
-                {
-                    Label = choice.Label + reason
-                };
-            }).ToArray();
-            bool previous = updating;
-            updating = true;
-            try
-            {
-                SetChoices("EncodingMode", choices, selectedBackend);
-            }
-            finally { updating = previous; }
-            candidateKey = key;
         }
         internal void CommitForOutput()
         {
@@ -1116,6 +1198,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
 
             bitrateInputPending = false;
             committing = true;
+            bool previewsUpdated = false;
+            string? invalidField = null;
             SetPresetSelection("current");
             try
             {
@@ -1169,11 +1253,6 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                     manualOutputColorSpace = Get<string>("Profile");
                 }
 
-                if (!commandOnlyActive && Get<bool>("Video"))
-                {
-                    RefreshEncoderCandidates();
-                }
-
                 var config = Read();
                 media.Validate();
                 config.Validate();
@@ -1193,21 +1272,19 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
 
                     previewColorSpace = plan.EffectiveOutputColorSpaceId;
                     bool projectUnavailable = config.UseProjectOutput && !plan.ProjectAvailable;
-                    mappingDisplayPeak = projectUnavailable ? null : previewColorSpace.StartsWith("hdr-", StringComparison.Ordinal) ? plan.TargetPeakNits : plan.ReferenceWhiteNits;
-                    if (!projectUnavailable)
+                    if (config.UseProjectOutput && !projectUnavailable)
                     {
-                        _ = EncodingPlanResolver.Resolve(config, media, previewColorSpace);
+                        resolvedProjectProfile = previewColorSpace;
                     }
-
+                    mappingDisplayPeak = projectUnavailable ? null : previewColorSpace.StartsWith("hdr-", StringComparison.Ordinal) ? plan.TargetPeakNits : plan.ReferenceWhiteNits;
                     ShowPreviews(config, previewColorSpace, projectUnavailable);
-                    ShowStatus("");
                 }
                 else
                 {
                     _ = resolve(config);
                     ShowPreviews(config, previewColorSpace);
-                    ShowStatus("");
                 }
+                previewsUpdated = true;
                 proposedHistory = WriterEncoderHistory.Remember(encoderEdits.History, config);
                 proposedAudioHistory = WriterAudioHistory.Remember(audioEdits.History, config);
                 if (save)
@@ -1240,10 +1317,22 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             catch (Exception error)
             {
                 validationError = ErrorText(error);
-                ShowStatus(validationError + TextResource("PreviousValidPreviewNotice"));
+                if (!previewsUpdated)
+                {
+                    ShowStalePreviews();
+                }
+                invalidField = (error as FieldInputException)?.Key;
                 publishError(validationError);
             }
-            finally { proposedHistory = null; proposedAudioHistory = null; updating = false; committing = false; UpdateEnabled(); }
+            finally
+            {
+                proposedHistory = null;
+                proposedAudioHistory = null;
+                updating = false;
+                committing = false;
+                UpdateEnabled();
+            }
+            ShowStatus(validationError ?? "", invalidField);
         }
         private void ShowRow(string key, bool show)
         {
@@ -1283,7 +1372,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 pair.Value.IsEnabled = gui || pair.Key is "CommandMode" or "VideoCommand" or "AudioCommand";
             }
 
-            foreach (var key in new[] { "QualityMode", "Crf", "Bitrate", "MaximumBitrate", "Speed", "ResolutionMode", "OutputWidth", "OutputHeight", "FrameRateMode", "FpsNumerator", "FpsDenominator", "Codec", "EncodingMode", "Profile", "BitDepth", "PixelFormat", "Range", "White", "Peak", "Tone", "Gamut" })
+            foreach (var key in new[] { "QualityMode", "Crf", "Bitrate", "MaximumBitrate", "Speed", "ResolutionMode", "OutputWidth", "OutputHeight", "FrameRateMode", "FpsNumerator", "FpsDenominator", "Codec", "EncodingMode", "Profile", "BitDepth", "PixelFormat", "Range", "White", "Tone", "Gamut" })
             {
                 ShowRow(key, video);
             }
@@ -1291,9 +1380,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             UpdateMappingEnabled(gui, video);
             string mode = Get<string>("QualityMode"), backend = Get<string>("EncodingMode"), codec = Get<string>("Codec"), profile = Get<string>("Profile");
             bool rate = mode is "abr" or "vbr" or "cbr", vbv = mode is "vbr" or "cbr", customSize = Get<string>("ResolutionMode") == "custom", customFps = Get<string>("FrameRateMode") == "custom";
-            gpuEncodingHint.Visibility = video && gui && readProjectColor is not null && backend == "nvenc" && codec is "libx265" or "av1"
-                && string.IsNullOrWhiteSpace(ffmpegPath) && string.IsNullOrWhiteSpace(Get<string>("VideoCommand")) && string.IsNullOrWhiteSpace(Get<string>("AudioCommand"))
-                ? Visibility.Visible : Visibility.Collapsed;
+            var encoder = BackendCatalog.Select(backend, codec, selectedAv1Encoder);
             ShowRow("Crf", video && !rate);
             ShowRow("Bitrate", video && rate);
             ShowRow("MaximumBitrate", video && mode == "vbr");
@@ -1306,6 +1393,10 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             UpdateProjectNumber("FpsDenominator", hasProjectFps ? media.FpsDenominator : null, !customFps, gui && video);
             UpdateProjectNumber("White", displayedProject?.White, profile == "project", gui && video);
             bool hdr = profile.StartsWith("hdr-", StringComparison.Ordinal);
+            string? effectiveProfile = profile == "project" ? resolvedProjectProfile ?? displayedProject?.Profile : profile;
+            bool confirmedSdr = WriterFormatCatalog.DeliveryProfiles.Any(item => item.Token == effectiveProfile)
+                && !effectiveProfile!.StartsWith("hdr-", StringComparison.Ordinal);
+            ShowRow("Peak", video && !confirmedSdr);
             UpdateProjectNumber("Peak", profile == "project" || hdr ? displayedProject?.Peak : null, !hdr, gui && video);
             UpdateProjectChoice(profile);
             var dimensions = DimensionRepair();
@@ -1319,9 +1410,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             ShowRow("Gop", video);
             ShowRow("Vbv", video && vbv);
             UpdateEncoderNumberHints();
-            bool manualB = EncoderControl.Modern(codec) ? codec == "av1" && backend == "nvenc" : !(backend == "amf" && codec == "libx265");
+            bool manualB = encoder.BFrames.ManualMaximum.HasValue;
             ShowRow("BFrames", video && (manualB || !string.IsNullOrEmpty(Get<string>("BFrames"))));
-            bool metadata = Get<bool>("Hdr10"), eligible = (profile == "project" ? previewColorSpace : profile) == "hdr-bt2100-pq" && (codec is "libx265" or "av1" || codec == "vp9" && Get<string>("Container") == "mkv");
+            bool metadata = Get<bool>("Hdr10"), eligible = effectiveProfile == "hdr-bt2100-pq" && (codec is "libx265" or "av1" || codec == "vp9" && Get<string>("Container") == "mkv");
             hdrDetails.Visibility = video && eligible ? Visibility.Visible : Visibility.Collapsed;
             controls["Hdr10"].IsEnabled = gui && video && eligible;
             foreach (var key in new[] { "Wx", "Wy", "Rx", "Ry", "Gx", "Gy", "Bx", "By", "MasterMax", "MasterMin", "MaxCll", "MaxFall" })
@@ -1339,6 +1430,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             ShowRow("AudioFormat", audio && !lossy);
             ShowRow("AudioCompression", audio && audioCodec == "flac");
             ShowRow("AudioDither", audio && integer);
+            string audioFormat = Get<string>("AudioFormat");
+            if (ditherFormat != audioFormat)
+            {
+                ditherFormat = audioFormat;
+                SetChoices("AudioDither", DitherChoices(audioFormat), Get<string>("AudioDither"));
+            }
+            UpdateCommandHelp("VideoCommand", gui ? "VideoCommandHelp" : "VideoCommandOnlyHelp");
+            UpdateCommandHelp("AudioCommand", gui ? "AudioCommandHelp" : "AudioCommandOnlyHelp");
             controls["AudioHz"].IsEnabled = gui && audio && audioCodec != "opus";
             numeric["AudioBitrate"] = (audioCodec == "opus" ? Get<string>("AudioChannels") == "1" ? 6 : 12 : 8, audioCodec == "opus" ? Get<string>("AudioChannels") == "1" ? 256 : 510 : 512, 3, TextResource("AudioBitrateKbps"));
             bool previous = updating;
@@ -1347,48 +1446,54 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             {
                 SetChoices("Codec", CodecChoices(backend), codec);
                 SetChoices("AudioCodec", AudioCodecChoices(Get<string>("Container")), audioCodec);
-                var depths = backend != "software" && codec == "libx264" || codec == "libx264" && Get<string>("PixelFormat") == "rgb" ? new[] { 8 } : new[] { 8, 10 };
+                var selected = BackendCatalog.ForPixelFormat(encoder, Get<string>("PixelFormat"));
+                var depths = WriterFormatCatalog.BitDepths.Order().Where(d => !selected.EightBitOnly || d == 8);
                 SetChoices("BitDepth", depths.Select(d => new ChoiceValue(d.ToString(CultureInfo.InvariantCulture), TextResource("BitDepthValue", d))).ToArray(), Get<string>("BitDepth"));
-                var formats = backend != "software" || codec == "av1" && selectedAv1Encoder is null ? new[] { "yuv420" } : EncoderControl.Modern(codec) ? new[] { "yuv420", "yuv422", "yuv444" } : codec == "libx264" && Get<string>("BitDepth") == "10" ? new[] { "yuv420", "yuv422", "yuv444" } : new[] { "rgb", "yuv420", "yuv422", "yuv444" };
+                int depth = Get<string>("BitDepth") == "10" ? 10 : 8;
+                var formats = WriterFormatCatalog.PixelFormats.Select(p => p.Token)
+                    .Where(p => BackendCatalog.ForPixelFormat(encoder, p).Supports(p, encoder.EightBitOnly ? 8 : depth));
                 SetChoices("PixelFormat", formats.Select(p => new ChoiceValue(p, PixelLabel(p))).ToArray(), Get<string>("PixelFormat"));
             }
             finally { updating = previous; }
-            bool invalidHardware = (backend != "software" || codec == "av1" && selectedAv1Encoder is null) && (Get<string>("PixelFormat") != "yuv420" || codec == "libx264" && Get<string>("BitDepth") != "8"), invalidRgb = codec == "libx264" && Get<string>("PixelFormat") == "rgb" && Get<string>("BitDepth") == "10";
+            string pixel = Get<string>("PixelFormat");
+            var current = BackendCatalog.ForPixelFormat(encoder, pixel);
+            bool invalidHardware = encoder.Only420 && (pixel != "yuv420" || encoder.EightBitOnly && Get<string>("BitDepth") != "8");
+            bool invalidRgb = current.Pixels == EncoderPixels.Rgb24 && Get<string>("BitDepth") == "10";
             repairFormat.Visibility = video && (invalidHardware || invalidRgb) ? Visibility.Visible : Visibility.Collapsed;
             repairFormat.IsEnabled = gui;
-            repairFormat.Content = codec == "libx264" && backend != "software" ? TextResource("ChangeTo8BitYUV420") : TextResource("ChangeToYUV420KeepBit");
+            repairFormat.Content = encoder.EightBitOnly ? TextResource("ChangeTo8BitYUV420") : TextResource("ChangeToYUV420KeepBit");
         }
+        private void UpdateCommandHelp(string field, string resource)
+        {
+            string help = TextResource(resource);
+            controls[field].ToolTip = help;
+            AutomationProperties.SetHelpText(controls[field], help);
+        }
+        private static string StalePreview(string? arguments) => arguments is null
+            ? TextResource("CommandPreviewUnavailable") : TextResource("PreviousValidPreviewNotice", arguments);
+
+        private void ShowStalePreviews()
+        {
+            bool videoDisabled = !commandOnlyActive && !Get<bool>("Video");
+            bool audioDisabled = !commandOnlyActive && !Get<bool>("Audio");
+            bool projectUnavailable = !videoDisabled && Get<string>("Profile") == "project"
+                && readProjectColor is not null && displayedProject is null && resolvedProjectProfile is null;
+            command.Text = videoDisabled ? TextResource("NoVideo")
+                : projectUnavailable ? TextResource("ProjectColorPreviewUnavailable") : StalePreview(previousVideoArguments);
+            muxCommand.Text = audioDisabled ? TextResource("NoAudio") : StalePreview(previousAudioArguments);
+        }
+
         private void ShowPreviews(WriterConfiguration c, string colorSpace, bool projectUnavailable = false)
         {
-            if (projectUnavailable)
-            {
-                command.Text = TextResource("ProjectColorPreviewUnavailable");
-                var audioOnly = c with
-                {
-                    VideoEnabled = false
-                };
-                var target = EncodingPlanResolver.ResolveOutputTarget(audioOnly);
-                muxCommand.Text = c.AudioEnabled ? buildPreview(new(audioOnly, media, null, target, length)).Audio : TextResource("NoAudio");
-                return;
-            }
-            var videoPlan = c.VideoEnabled ? EncodingPlanResolver.Resolve(c, media, colorSpace) : null;
-            var outputTarget = videoPlan?.OutputTarget ?? EncodingPlanResolver.ResolveOutputTarget(c);
-            var preview = buildPreview(new(c, media, videoPlan, outputTarget, length));
-            if (!c.VideoEnabled)
-            {
-                command.Text = TextResource("NoVideo");
-            }
-            else
-            {
-                command.Text = preview.Video;
-            }
-
-            if (!c.AudioEnabled)
-            {
-                muxCommand.Text = TextResource("NoAudio");
-                return;
-            }
-            muxCommand.Text = preview.Audio;
+            var previewConfig = projectUnavailable ? c with { VideoEnabled = false } : c;
+            var videoPlan = previewConfig.VideoEnabled ? EncodingPlanResolver.Resolve(previewConfig, media, colorSpace) : null;
+            var outputTarget = videoPlan?.OutputTarget ?? EncodingPlanResolver.ResolveOutputTarget(previewConfig);
+            var preview = buildPreview(new(previewConfig, media, videoPlan, outputTarget, length));
+            previousVideoArguments = previewConfig.VideoEnabled && !string.IsNullOrWhiteSpace(preview.Video) ? preview.Video : null;
+            previousAudioArguments = c.AudioEnabled && !string.IsNullOrWhiteSpace(preview.Audio) ? preview.Audio : null;
+            command.Text = projectUnavailable ? TextResource("ProjectColorPreviewUnavailable")
+                : c.VideoEnabled ? preview.Video : TextResource("NoVideo");
+            muxCommand.Text = c.AudioEnabled ? preview.Audio : TextResource("NoAudio");
         }
         private void RefreshPresets()
         {
@@ -1404,7 +1509,6 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             }
             finally { updating = previous; UpdatePresetAction(); }
         }
-        private static string EncoderLabel(string name) => name.Split('_').Last().ToUpperInvariant();
         private void UpdatePresetAction()
         {
             bool saved = preset.Value is string key && key.StartsWith("user:", StringComparison.Ordinal);

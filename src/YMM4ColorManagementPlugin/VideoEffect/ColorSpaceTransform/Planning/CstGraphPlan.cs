@@ -63,7 +63,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
             var lutWhite = settings.Lut is null ? (double?)null : placementWhite;
             var conditions = new ColorConversionConditions(placementWhite, context.Conditions.GamutPeakNits);
             double? referencePeak = lutWhite;
-            if (!item.PreserveInputEncoding && referencePeak is null)
+            if (referencePeak is null)
             {
                 try
                 {
@@ -79,11 +79,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
 
             FrameColor ResolveTarget()
             {
-                if (item.PreserveInputEncoding)
-                {
-                    return interpreted ?? input ?? throw new NotSupportedException("mapping-input-processing-semantics-unavailable");
-                }
-
                 if (settings.TimelineOutput)
                 {
                     return new RgbFrameColor(context.DrawingColor.Space);
@@ -102,16 +97,6 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.Planning
                     ?? placementWhite;
                 var curve = numericTarget?.Transfer;
                 var nominal = numericTarget is null ? white : NominalPeak(numericTarget) ?? white;
-                if (item.PreserveInputEncoding)
-                {
-                    return curve?.Kind switch
-                    {
-                        TransferFunctionKind.Pq => inputPeak ?? context.TimelineHdrTargetPeakNits ?? context.ProjectOutput?.TargetPeakNits ?? 1000,
-                        TransferFunctionKind.Hlg => nominal,
-                        _ => white,
-                    };
-                }
-
                 return settings.OutputPeak((curve is null ? "icc" : TransferId(curve), white, nominal,
                     context.ProjectOutput?.TargetPeakNits, context.TimelineHdrTargetPeakNits));
             }

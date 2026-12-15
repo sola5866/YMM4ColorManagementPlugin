@@ -12,6 +12,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
         private readonly object gate = new();
         private WriterSavedSnapshot saved = new();
         private bool hasSavedSettings;
+        private bool amfBFrameRecoveryPending;
         private readonly AsyncLocal<WriterSavedSnapshot?> serializing = new();
         private WriterSavedSnapshot SavedValues => serializing.Value ?? saved;
         [JsonProperty("Options")]
@@ -103,6 +104,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
             {
                 var video = saved.Video.Encoders ?? new(StringComparer.Ordinal);
                 var audio = saved.Audio.Encoders ?? new(StringComparer.Ordinal);
+                string amfKey = AmfEncoderSpecs.H264.HistoryKey;
+                amfBFrameRecoveryPending = false;
+                if (video.TryGetValue(amfKey, out var amf) && HasLegacyBFrames(amf))
+                {
+                    video[amfKey] = amf with { BFrames = null };
+                    amfBFrameRecoveryPending = true;
+                }
+
                 foreach (var key in video.Keys.ToArray())
                 {
                     try
@@ -149,6 +158,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 };
                 try
                 {
+                    if (amfBFrameRecoveryPending && saved.Options.VideoEncoder == amfKey)
+                    {
+                        saved = saved with { Options = RecoverBFrameCommand(saved.Options) };
+                    }
+
                     _ = WriterSettingsProjection.Restore(saved.Options, saved.Video, saved.Audio);
                 }
                 catch (Exception e) { saved = saved with { Options = new() }; Recovery("options", e); }
@@ -156,7 +170,18 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 {
                     try
                     {
-                        saved.Presets[key] = ValidatePreset(saved.Presets[key]);
+                        var preset = saved.Presets[key];
+                        if (preset.Options.VideoEncoder == amfKey && HasLegacyBFrames(preset.VideoEncoder))
+                        {
+                            preset = preset with
+                            {
+                                VideoEncoder = preset.VideoEncoder with { BFrames = null },
+                                Options = RecoverBFrameCommand(preset.Options)
+                            };
+                            amfBFrameRecoveryPending = true;
+                        }
+
+                        saved.Presets[key] = ValidatePreset(preset);
                     }
                     catch (Exception e) { saved.Presets.Remove(key); Recovery("preset " + key, e); }
                 }
@@ -164,6 +189,25 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Settings
                 Generation = 0;
             }
         }
+        internal bool TakeAmfBFrameRecoveryNotice()
+        {
+            lock (gate)
+            {
+                bool pending = amfBFrameRecoveryPending;
+                amfBFrameRecoveryPending = false;
+                return pending;
+            }
+        }
+
+        // 旧版が許可した範囲だけを自動に戻す。履歴とコマンドをそろえてから通常の検証を通す。
+        private static bool HasLegacyBFrames(VideoEncoderSettings value)
+            => AmfEncoderSpecs.H264.BFrames.RecoverAsAutomatic(value?.BFrames);
+
+        private static FFmpegWriterOptions RecoverBFrameCommand(FFmpegWriterOptions options)
+            => options.VideoEnabled && options.Commands.Mode == "Commands"
+                ? options with { Commands = options.Commands with { Video = WriterCommands.WithoutBFrames(options.Commands.Video) } }
+                : options;
+
         private static void Recovery(string owner, Exception error)
         {
             try

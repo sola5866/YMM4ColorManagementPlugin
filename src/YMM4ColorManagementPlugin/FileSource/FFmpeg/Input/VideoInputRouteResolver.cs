@@ -80,7 +80,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Routing
         }
         internal VideoInputExecutionResult ExecuteGpuSelection(DecodedFrameSelection selection,
             VideoInputExecutionContext context, ResolvedInputExecutionRoute resolved, D3D11SourceRgbReconstructionOptions? decodedGpuOptions,
-            (long Device, long Queue)? orderedDestination = null, Action<Task>? trackOrderedCleanup = null)
+            (long Device, long Queue)? orderedDestination = null, Action<Task>? trackOrderedCleanup = null,
+            CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             ArgumentNullException.ThrowIfNull(selection);
@@ -93,7 +94,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Routing
             }
 
             return route.ExecuteGpuSelection(selection, resolved.Plan, context, decodedGpuOptions,
-                orderedDestination, trackOrderedCleanup);
+                orderedDestination, trackOrderedCleanup, cancellationToken);
         }
         public void Dispose()
         {

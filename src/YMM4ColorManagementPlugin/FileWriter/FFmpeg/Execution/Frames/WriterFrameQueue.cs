@@ -58,10 +58,27 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Frames
             }
         }
 
-        internal void Retire(Action<T> quarantine)
+        internal void Retire(Action<T> quarantine, Action<long, CancellationToken>? discard = null,
+            CancellationToken completionToken = default)
         {
             Complete();
             List<Exception>? errors = null;
+            // 読み戻し用の配列が送信側で止まっていても、完了点だけを投入順に確認できる。
+            while (discard is not null && submitted.TryPeek(out var oldest))
+            {
+                try
+                {
+                    discard(oldest.Sequence, completionToken);
+                    submitted.Dequeue().Frame.Dispose();
+                }
+                catch (Exception error)
+                {
+                    // 同じキューの完了を証明できなくなった。先頭を含む未回収分を隔離する。
+                    (errors ??= []).Add(error);
+                    break;
+                }
+            }
+
             while (submitted.TryDequeue(out var item))
             {
                 try

@@ -187,7 +187,16 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
                     job.Candidate.IsNative ? FfmpegNativeRuntime.Factory : null, metrics, ownedCancellationToken);
             }
 
-            pipeline.Enqueue(source, bitmap, sequence, repeat, observer);
+            try
+            {
+                pipeline.Enqueue(source, bitmap, sequence, repeat, observer);
+            }
+            catch (Exception error) when (pipeline.WorkerFailure is { } primary && !ReferenceEquals(primary, error))
+            {
+                // 入力面の空き待ち中に隔離が発生しても、送信を停止した一次例外を先に伝える。
+                throw new AggregateException("Writer processing and frame handoff failed.", primary, error);
+            }
+
             encoder!.AcceptInput(sequence);
             sequence++;
         }
@@ -401,10 +410,20 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution
             long inputFrames = metrics is null ? 0 : encoder?.InputFrames ?? 0;
             long outputFrames = metrics is null ? 0 : encoder?.Frames ?? 0;
             int quarantined = metrics is null ? 0 : pipeline?.GpuQuarantinedCount ?? 0;
+            if (metrics is not null)
+            {
+                metrics.NativeAcceptedFrames = encoder?.NativeAcceptedFrames;
+                quarantined += metrics.NativeInitQuarantined ? 1 : 0;
+            }
             TryCleanup(() => pipeline?.Dispose(), failures);
             pipeline = null;
             cleanupPipelineForTests = null;
             TryCleanup(() => encoder?.Dispose(), failures);
+            if (encoder is { NativeQuarantined: true })
+            {
+                // P010 の面群とエンコーダーは一括で隔離する。
+                quarantined++;
+            }
             encoder = null;
             TryCleanup(() => executable?.Dispose(), failures);
             executable = null;

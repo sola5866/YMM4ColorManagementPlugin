@@ -251,6 +251,9 @@ try {
     Test-RejectedArchive 'local-path' 'YMM4ColorManagementPlugin.PluginApi.dll' (
         [Text.Encoding]::Unicode.GetBytes("`0D:\PrivateFixture\sources\test.cs`0")
     ) 'Absolute path in YMM4ColorManagementPlugin.PluginApi.dll'
+    Test-RejectedArchive 'unc-path' 'YMM4ColorManagementPlugin.FileSource.FFmpeg.dll' (
+        [Text.Encoding]::UTF8.GetBytes("`0//fixture-server/private-share/test.cs`0")
+    ) 'Absolute path in YMM4ColorManagementPlugin.FileSource.FFmpeg.dll (UTF-8).'
     $preview = 'YMM4ColorManagementPlugin.Preview.dll'
     # Harmony は改変すると既知バイナリの検査で先に止まるため、同じ埋め込み PE の日本語リソースに混入させる。
     $satellite = 'EmbeddedDependencies.ja-JP.resources.dll'

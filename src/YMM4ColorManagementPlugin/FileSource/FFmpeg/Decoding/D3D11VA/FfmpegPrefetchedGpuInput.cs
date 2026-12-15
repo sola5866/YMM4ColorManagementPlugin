@@ -1,3 +1,4 @@
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submission;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Memory;
 using Vortice.Direct3D11;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Contracts;
@@ -103,7 +104,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                     : input.Texture.Device.QueryInterface<ID3D11Device>();
             }
         }
-        public IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity)
+        public IDecodedGpuInput BorrowForSubmission(ID3D11Device device, nint immediateContextIdentity,
+            ref D3D11CompletionBudget? budget, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(device);
             lock (gate)
@@ -111,7 +113,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                 var input = Require();
                 if (input is IQueuedDecodedGpuInput queued)
                 {
-                    return queued.BorrowForSubmission(device, immediateContextIdentity);
+                    return queued.BorrowForSubmission(device, immediateContextIdentity, ref budget, cancellationToken);
                 }
                 using var actualDevice = input.Texture.Device.QueryInterface<ID3D11Device>();
                 if (actualDevice.NativePointer != device.NativePointer)
@@ -122,6 +124,14 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                 return new Borrow(completed!);
             }
         }
+        public bool CanConfirmAfterConversion(DecodedCopyFenceProof proof)
+        {
+            lock (gate)
+            {
+                return Require() is IQueuedDecodedGpuInput queued && queued.CanConfirmAfterConversion(proof);
+            }
+        }
+
         public void ConfirmCopyCompletion()
         {
             lock (gate)
@@ -132,13 +142,14 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                 }
             }
         }
-        public void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed)
+        public void ConfirmCopyCompletionAfterConversion(DecodedCopyFenceProof completed,
+            D3D11CompletionDeadline? deadline = null, CancellationToken cancellationToken = default)
         {
             lock (gate)
             {
                 if (Require() is IQueuedDecodedGpuInput queued)
                 {
-                    queued.ConfirmCopyCompletionAfterConversion(completed);
+                    queued.ConfirmCopyCompletionAfterConversion(completed, deadline, cancellationToken);
                 }
             }
         }

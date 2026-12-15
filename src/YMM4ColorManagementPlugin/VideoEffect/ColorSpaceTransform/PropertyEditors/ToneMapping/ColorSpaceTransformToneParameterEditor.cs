@@ -33,7 +33,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
             var name = property.Name;
             var range = CstEffect.NumericRange(name);
             var values = CstEditorAvailability.Project(itemProperties, ProjectedPropertyName(name));
-            var effects = itemProperties.Select(item => CstEditorAvailability.MappingBody(item.Item)!).Distinct().ToArray();
+            var effects = itemProperties.Select(item => (CstEffect)item.Item).Distinct().ToArray();
             var slider = editor.Numeric;
             slider.Name = name + "Editor";
             AutomationProperties.SetName(slider, property.GetCustomAttributes(typeof(DisplayAttribute), true)

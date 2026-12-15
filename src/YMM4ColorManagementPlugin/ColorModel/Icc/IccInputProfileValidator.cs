@@ -32,7 +32,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
 
             _ = SdrMatrixTrcIccReader.Read(profile, requireRelativeWhite: false);
         }
-        private static bool HasDeviceToPcsLookup(byte[] profile)
+        internal static bool HasDeviceToPcsLookup(byte[] profile)
             => ReadEnvelope(profile).Keys.Any(k => k.StartsWith("A2B", StringComparison.Ordinal) || k.StartsWith("D2B", StringComparison.Ordinal));
         private static void ValidateLookup(byte[] original, ImageDeviceColorModel model)
         {
@@ -43,7 +43,7 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
             var pcs = Signature(bytes.AsSpan(20));
             if (bytes[8] != 2 || profileClass is not ("mntr" or "scnr" or "prtr") || pcs is not ("XYZ " or "Lab "))
             {
-                throw new NotSupportedException("icc-input-class-version-pcs");
+                throw new IccInputProfileUnsupportedException("icc-input-class-version-pcs");
             }
 
             if (!Enum.IsDefined(model) || Signature(bytes.AsSpan(16)) != (model == ImageDeviceColorModel.Rgb ? "RGB " : "CMYK"))
@@ -53,15 +53,15 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
 
             if (tags.Keys.Any(k => k.StartsWith("D2B", StringComparison.Ordinal) || k is "cicp" or "mHC2"))
             {
-                throw new NotSupportedException("icc-input-direction-or-hdr");
+                throw new IccInputProfileUnsupportedException("icc-input-direction-or-hdr");
             }
             // デバイス値から PCS へ変換するタグは A2B1 を優先し、存在しない場合に A2B0 を使う。
-            var tag = tags.ContainsKey("A2B1") ? "A2B1" : tags.ContainsKey("A2B0") ? "A2B0" : throw new NotSupportedException("icc-device-to-pcs-missing");
+            var tag = tags.ContainsKey("A2B1") ? "A2B1" : tags.ContainsKey("A2B0") ? "A2B0" : throw new IccInputProfileUnsupportedException("icc-device-to-pcs-missing");
             var value = tags[tag];
             var data = bytes.AsSpan(value.Offset, value.Length);
             if (data.Length < 52 || Signature(data) != "mft2" || U32(data[4..]) != 0 || data[8] != (model == ImageDeviceColorModel.Rgb ? 3 : 4) || data[9] != 3 || data[10] < 2 || data[11] != 0)
             {
-                throw new NotSupportedException("icc-input-tag-unsupported");
+                throw new IccInputProfileUnsupportedException("icc-input-tag-unsupported");
             }
 
             var inputEntries = BinaryPrimitives.ReadUInt16BigEndian(data[48..]);

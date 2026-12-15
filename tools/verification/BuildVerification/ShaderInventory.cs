@@ -26,7 +26,8 @@ internal static partial class BuildVerification
             int expected = component switch
             {
                 "Integration" or "VideoEffect.ColorSpaceTransform" => 1,
-                "Rendering.DirectX.Runtime" or "Preview" => 5,
+                "Rendering.DirectX.Runtime" => 6,
+                "Preview" => 5,
                 "FileSource.FFmpeg" => 15,
                 "FileWriter.FFmpeg" => 7,
                 _ => 0,

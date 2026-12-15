@@ -5,15 +5,14 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution
     {
         internal static VideoEncodingRoutePlan ResolveAutomatic(WriterExecutionOrigin origin, ResolvedEncodingPlan plan,
             ResolvedOutputImagePlan image, bool managed)
-        {
-            var candidate = Resolve(origin, plan, image, managed);
-            // 1080p60 は直接入力できるが、長尺の転送時間に安定した改善がない。
-            return candidate.IsNative && plan.Layout.Width != 3840
-                ? new(false, "performance-not-qualified") : candidate;
-        }
+            => ResolveCore(origin, plan, image, managed, automatic: true);
 
         internal static VideoEncodingRoutePlan Resolve(WriterExecutionOrigin origin, ResolvedEncodingPlan plan,
             ResolvedOutputImagePlan image, bool managed)
+            => ResolveCore(origin, plan, image, managed, automatic: false);
+
+        private static VideoEncodingRoutePlan ResolveCore(WriterExecutionOrigin origin, ResolvedEncodingPlan plan,
+            ResolvedOutputImagePlan image, bool managed, bool automatic)
         {
             if (!managed)
             {
@@ -25,8 +24,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution
             }
 
             var c = plan.Configuration;
+            bool amf = plan.Descriptor.Arguments == EncoderArgumentKind.Amf;
+            // コンテナー引数で許可されるのは FastStart のみ。AMF の最終 Mux なら映像の圧縮には影響しない。
+            bool muxFastStart = amf && plan.Finalization.FastStart == FastStartStage.Mux;
             if ((origin & (WriterExecutionOrigin.CommandOnly | WriterExecutionOrigin.AdditionalArguments)) != 0
-                || c.CommandOnly || c.VideoOptions.Length != 0 || c.AudioOptions.Length != 0 || c.ContainerOptions.Length != 0)
+                || c.CommandOnly || c.VideoOptions.Length != 0 || c.AudioOptions.Length != 0
+                || c.ContainerOptions.Length != 0 && !muxFastStart)
             {
                 return new(false, "custom-command");
             }
@@ -38,7 +41,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution
             {
                 return new(false, "container-or-audio");
             }
-            if (!plan.IsHardware || plan.Encoder is not ("hevc_nvenc" or "av1_nvenc"))
+
+            if (!AmfDirectInputPolicy.SupportsEncoder(plan.Descriptor) && !NvencDirectInputPolicy.SupportsEncoder(plan.Descriptor))
             {
                 return new(false, "encoder");
             }
@@ -47,13 +51,9 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution
             {
                 return new(false, "pixel-format");
             }
-            bool supportedSizeAndRate = (plan.Layout.Width, plan.Layout.Height, plan.OutputRate) switch
-            {
-                (3840, 2160, { Numerator: 60, Denominator: 1 }) => true,
-                (3840, 2160, { Numerator: 30, Denominator: 1 }) => c.BFrames is null,
-                (1920, 1080, { Numerator: 60, Denominator: 1 }) => true,
-                _ => false
-            };
+
+            bool supportedSizeAndRate = amf
+                ? AmfDirectInputPolicy.SupportsSizeAndRate(plan) : NvencDirectInputPolicy.SupportsSizeAndRate(plan);
             if (image.RequiresResize || plan.InputRate != plan.OutputRate || !supportedSizeAndRate)
             {
                 return new(false, "geometry-or-rate");
@@ -65,13 +65,17 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution
             {
                 return new(false, "output-color");
             }
-            if (EncoderControl.Speed(c) != "p4" || EncoderControl.Mode(c) != "cq" || c.Crf != 20
-                || c.GopFrames is not null || c.BFrames is not (null or 2 or 4))
-            {
-                return new(false, "encoder-control");
-            }
-            return new(true, "nvenc-candidate");
+
+            return amf ? AmfDirectInputPolicy.ResolveCandidate(c) : NvencDirectInputPolicy.ResolveCandidate(plan, automatic);
         }
+
+        internal static NativeInputReservation EstimateReservation(ResolvedEncodingPlan plan, FrameMemoryBudget? budget, int inputDepth)
+            => plan.Descriptor.Arguments switch
+            {
+                EncoderArgumentKind.Nvenc => NvencDirectInputPolicy.Estimate(plan, budget, inputDepth),
+                EncoderArgumentKind.Amf => AmfDirectInputPolicy.Estimate(plan, budget, inputDepth),
+                _ => throw new NotSupportedException("No direct input reservation for this encoder.")
+            };
 
         internal static VideoEncodingRoutePlan ResolveDevice(VideoEncodingRoutePlan candidate, NativeEncodingCapabilities capabilities)
             => !candidate.IsNative ? candidate : capabilities switch
@@ -81,7 +85,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Planning.Resolution
                 { IsWarp: true } => new(false, "software-adapter"),
                 { SupportsP010: false } => new(false, "p010-unavailable"),
                 { SufficientMemory: false } => new(false, "insufficient-memory"),
-                _ => new(true, "nvenc-p010")
+                _ => candidate with { Reason = candidate.Vendor == GpuVendor.Amd ? "amf-p010" : "nvenc-p010" }
             };
     }
 }

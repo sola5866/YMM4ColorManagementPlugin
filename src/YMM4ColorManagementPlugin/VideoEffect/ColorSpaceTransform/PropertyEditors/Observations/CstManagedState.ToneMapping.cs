@@ -15,20 +15,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
     {
         internal bool AutomaticTone => EnableToneMapping && UseAutomaticToneMapping;
         internal bool RgbClipTone => ToneMapping == ColorSpaceTransformToneMappingMode.Clip;
-        internal double ResolveClipOutputPeak(ColorEffectProject? project)
-        {
-            if (!AutomaticTone)
-            {
-                return ClippingLuminanceNits;
-            }
 
-            if (PreserveInputEncoding)
-            {
-                return ResolveObservedMappingPeak(project);
-            }
-
-            return ResolveEditorOutputPeak();
-        }
         private double AutomaticValue(int index, double manual)
         {
             if (!AutomaticTone)
@@ -40,7 +27,7 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
             {
                 try
                 {
-                    return index == 1 ? ResolveClipOutputPeak(EditorOutputContext) : manual;
+                    return index == 1 ? ResolveEditorOutputPeak() : manual;
                 }
                 catch (ArgumentException) { return double.NaN; }
             }
@@ -129,10 +116,8 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
                 return plan.ManualRequest() ?? throw new InvalidOperationException("cst-manual-tone-unavailable");
             }
 
-            return plan.AutomaticRequest(ReadOutputPeak,
+            return plan.AutomaticRequest(ResolveEditorOutputPeak,
                 () => ResolveAutomaticInputPeak(input ?? ObservedInput, projectInputWhiteNits: ObservedProjectInputWhite));
-
-            double ReadOutputPeak() => RgbClipTone ? ResolveClipOutputPeak(EditorOutputContext) : ResolveEditorOutputPeak();
         }
 
         internal bool TryGetAcceptedTone(TimelineSourceUsage usage, out MobiusToneMappingPlan? tone, ColorEffectProject? observationProject = null)
@@ -182,26 +167,9 @@ namespace YMM4ColorManagementPlugin.VideoEffect.ColorSpaceTransform.PropertyEdit
             }
         }
 
-        private double ResolveObservedMappingPeak(ColorEffectProject? project)
-        {
-            var input = ObservedInput;
-            var encoding = input.Processing ?? input.Current ?? throw new ArgumentException("cst-auto-peak-unavailable");
-            return encoding.TransferId switch
-            {
-                "pq" => input.ReferencePeakNits ?? project?.TimelineHdrTargetPeakNits ?? project?.HdrPeakNits ?? 1000,
-                "hlg" => encoding.NominalPeakNits,
-                _ => encoding.ReferenceWhiteNits,
-            };
-        }
-
         private ColorEffectProject? EditorOutputContext => UseTimelineOutput ? TimelineOutputContext : ObservedProjectContext;
         private double ResolveEditorOutputPeak()
         {
-            if (PreserveInputEncoding)
-            {
-                return ResolveObservedMappingPeak(EditorOutputContext);
-            }
-
             var context = EditorOutputContext ?? throw new ArgumentException("cst-auto-peak-unavailable");
             var plan = Planning;
             if (plan.TimelineOutput)

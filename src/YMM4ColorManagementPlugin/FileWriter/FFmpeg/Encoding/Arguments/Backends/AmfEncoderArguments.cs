@@ -2,10 +2,11 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments.Backend
 {
     internal static class AmfEncoderArguments
     {
-        internal static void Append(List<string> arguments, WriterConfiguration configuration, string quality, string bitrate, bool hevc)
+        internal static void Apply(WriterConfiguration configuration, Action<string, string> setOption)
         {
             string mode = EncoderControl.Mode(configuration);
-            arguments.AddRange(["-quality", EncoderControl.Speed(configuration), "-rc", mode == "vbr" ? "vbr_peak" : mode]);
+            setOption("quality", EncoderControl.Speed(configuration));
+            setOption("rc", mode == "vbr" ? "vbr_peak" : mode);
             // CQP では各フレーム種別の量子化値を揃える。-qp_b は出力コーデックに応じて追加する。
             if (mode == "cqp")
             {
@@ -14,10 +15,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments.Backend
                     throw new FormatException("AMF QP must be an integer from 0 to 51.");
                 }
 
-                arguments.AddRange(["-qp_i", quality, "-qp_p", quality]);
+                string quality = configuration.Crf.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                setOption("qp_i", quality);
+                setOption("qp_p", quality);
                 if (configuration.Codec is "libx264" or "av1")
                 {
-                    arguments.AddRange(["-qp_b", quality]);
+                    setOption("qp_b", quality);
                 }
             }
         }

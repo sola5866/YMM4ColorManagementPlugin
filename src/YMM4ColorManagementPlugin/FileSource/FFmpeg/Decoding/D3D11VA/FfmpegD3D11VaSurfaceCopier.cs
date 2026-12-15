@@ -1,3 +1,4 @@
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submission;
 // D3D11VAの復号表面から対応するGPU入力形式を安全にコピーする。
 using System.IO;
 using FFmpeg.AutoGen;
@@ -113,7 +114,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11
                     handedOff = true;
                     return input;
                 }
-                pending.WaitForCompletion(timeout);
+                pending.WaitForCompletion(new D3D11CompletionDeadline(timeout));
                 copyState = D3D11VaCopyState.CompletionConfirmed;
                 observeState?.Invoke(copyState);
                 RecordCompletedCopy(pending.CopiedByteCount);

@@ -1,7 +1,6 @@
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Memory;
 // D3D11のコマンド投入とデバイス単位の資源管理を担う。
 using System.Runtime.InteropServices;
-using System.Diagnostics;
 using Vortice.Direct3D11;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Diagnostics;
 
@@ -39,6 +38,14 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
             }
             return false;
         }
+    }
+
+    // 完了マーカーの投入に成功し、要求側だけが待機をやめた。資源はマーカーの回収まで保持する。
+    internal sealed class D3D11WaitCanceledException(D3D11PendingCanonicalCompletion pending,
+        OperationCanceledException cancellation)
+        : OperationCanceledException("The submitted GPU conversion is retiring.", cancellation, cancellation.CancellationToken)
+    {
+        internal D3D11PendingCanonicalCompletion Pending { get; } = pending;
     }
 
     internal sealed class D3D11DeviceSubmissionOwner : IDisposable
@@ -153,11 +160,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
         internal D3D11SubmissionState RecordSubmitAndWait(
             Action<ID3D11DeviceContext> record,
             Action<D3D11SubmissionState> observeState,
-            TimeSpan timeout,
+            D3D11CompletionBudget timeout,
             D3D11PendingCanonicalCompletion? pendingCompletion = null, Action? beforeCompletionWait = null,
-            Func<bool>? enqueueConsumer = null)
+            Func<bool>? enqueueConsumer = null, CancellationToken cancellationToken = default)
             => RecordSubmitCore(record, observeState, waitForCompletion: true, timeout,
-                pendingCompletion, beforeCompletionWait, enqueueConsumer);
+                pendingCompletion, beforeCompletionWait, enqueueConsumer, cancellationToken);
 
         internal void FailNextCompletionForTests(Exception error) =>
             Interlocked.Exchange(
@@ -182,12 +189,12 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
             Action<ID3D11DeviceContext> record,
             Action<D3D11SubmissionState>? observeState,
             bool waitForCompletion,
-            TimeSpan timeout,
+            D3D11CompletionBudget timeout,
             D3D11PendingCanonicalCompletion? pendingCompletion = null, Action? beforeCompletionWait = null,
-            Func<bool>? enqueueConsumer = null)
+            Func<bool>? enqueueConsumer = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(record);
-            if (waitForCompletion && timeout <= TimeSpan.Zero)
+            if (waitForCompletion && timeout.Timeout <= TimeSpan.Zero)
             {
                 throw new ArgumentOutOfRangeException(nameof(timeout));
             }
@@ -203,6 +210,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
                         "The D3D11 device generation is stopped after an unconfirmed submission.",
                         new InvalidOperationException("D3D11 submission is stopped."));
                 }
+                cancellationToken.ThrowIfCancellationRequested();
                 var state = D3D11SubmissionState.BeforeCommandRecording;
                 PublishState(state, observeState);
                 var deferredContext = idleDeferredContext ?? Device.CreateDeferredContext();
@@ -228,6 +236,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
                         throw new InvalidOperationException("The D3D11 deferred context returned no command list.");
                     }
 
+                    cancellationToken.ThrowIfCancellationRequested();
                     pendingCompletion?.Begin();
                     try
                     {
@@ -271,24 +280,33 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
                     {
                         try
                         {
-                            // コマンドと正規化出力の完了マーカーは既に発行済み。
-                            // 先行する処理は固有の期限で完了を待ち、この段のタイムアウト計測はその後に始める。
-                            beforeCompletionWait?.Invoke();
+                            if (beforeCompletionWait is not null)
+                            {
+                                timeout = timeout with { Started = timeout.Start(pendingCompletion) };
+                                beforeCompletionWait();
+                            }
                             if (enqueueConsumer?.Invoke() == true)
                             {
                                 completed = true;
                                 return state;
                             }
 
+                            var deadline = timeout.Start(pendingCompletion);
                             if (pendingCompletion is null)
                             {
-                                WaitForCompletion(timeout);
+                                WaitForCompletion(deadline, cancellationToken);
                             }
                             else
                             {
-                                pendingCompletion.Wait(timeout,
-                                    Interlocked.Exchange(ref nextCompletionFailureForTests, null));
+                                pendingCompletion.Wait(deadline,
+                                    Interlocked.Exchange(ref nextCompletionFailureForTests, null), cancellationToken);
                             }
+                        }
+                        catch (OperationCanceledException error) when (pendingCompletion is not null
+                            && cancellationToken.IsCancellationRequested && error.CancellationToken == cancellationToken)
+                        {
+                            pendingCompletion.Abandon();
+                            throw new D3D11WaitCanceledException(pendingCompletion, error);
                         }
                         catch (Exception error)
                         {
@@ -329,7 +347,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
             }
         }
 
-        private void WaitForCompletion(TimeSpan timeout)
+        private void WaitForCompletion(D3D11CompletionDeadline deadline, CancellationToken cancellationToken)
         {
             var waitTrace = GpuWaitProbe.Begin("canonical-conversion");
             var injectedFailure = Interlocked.Exchange(ref nextCompletionFailureForTests, null);
@@ -342,25 +360,15 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
             immediateContext.End(query);
             immediateContext.Flush();
             waitTrace?.Submitted();
-            var deadline = Environment.TickCount64 + checked((long)timeout.TotalMilliseconds);
-            while (Environment.TickCount64 < deadline)
+            deadline.Wait(Poll, false, cancellationToken, waitTrace,
+                "The G2 D3D11 producer completion marker did not complete in time.");
+
+            bool Poll()
             {
-                var pollStart = Stopwatch.GetTimestamp();
-                var ready = immediateContext.GetData(
-                        query, AsyncGetDataFlags.DoNotFlush, out int complete)
-                    && complete != 0;
-                waitTrace?.Polled(pollStart, Stopwatch.GetTimestamp(), ready);
-                if (ready)
-                {
-                    waitTrace?.Emit("complete");
-                    return;
-                }
-                var sleepStart = Stopwatch.GetTimestamp();
-                Thread.Sleep(1);
-                waitTrace?.Slept(sleepStart, Stopwatch.GetTimestamp());
+                var ready = immediateContext.GetData(query, AsyncGetDataFlags.DoNotFlush, out int complete);
+                Device.DeviceRemovedReason.CheckError();
+                return ready && complete != 0;
             }
-            waitTrace?.Emit("timeout");
-            throw new TimeoutException("The G2 D3D11 producer completion marker did not complete in time.");
         }
 
         private void PublishState(

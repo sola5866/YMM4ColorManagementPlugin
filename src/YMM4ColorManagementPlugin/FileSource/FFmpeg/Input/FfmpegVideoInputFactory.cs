@@ -4,6 +4,8 @@ using YMM4ColorManagementPlugin.FileSource.FFmpeg.Publication.Contracts;
 using Vortice.Direct2D1;
 using YukkuriMovieMaker.Commons;
 using System.IO;
+using System.Diagnostics;
+using FFmpeg.AutoGen;
 using YukkuriMovieMaker.Plugin;
 using YukkuriMovieMaker.Plugin.FileSource;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Planning;
@@ -13,6 +15,7 @@ using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Session;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Diagnostics;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Routing;
+using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.D3D11;
 
 namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
 {
@@ -69,8 +72,33 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             return null;
         }
 
+        private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(10);
+
+        private sealed class ActivationTrace
+        {
+            internal string? InitialBackend { get; set; }
+            internal FfmpegObservationFailure? InitialObservationFailure { get; set; }
+            internal bool SoftwareReopened { get; set; }
+            internal List<ActivationAttempt> Attempts { get; } = [];
+        }
+
+        private sealed class ActivationAttempt(FfmpegOpenMode mode)
+        {
+            public string Mode { get; } = mode.ToString();
+            public string? Backend { get; set; }
+            public string? Tiling { get; set; }
+            public string? NativeOperation { get; set; }
+            public int? NativeResult { get; set; }
+            public string? Sharing { get; set; }
+            public long? SharedAdapterLuid { get; set; }
+            public string? SharedHandleType { get; set; }
+            public string Stage { get; set; } = "open";
+            public string? Detail { get; set; }
+        }
+
         internal static Action? BeforeSourceWrapperCreationForTests;
         internal static Action? BeforeFileOpenForTests;
+        internal static Action? BeforeVulkanSharingForTests;
 
         internal const string ActivationDiagnosticsEnvironmentVariable =
             "YMM4_VIDEO_INPUT_ACTIVATION_DIAGNOSTICS";
@@ -94,11 +122,12 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             ArgumentNullException.ThrowIfNull(creation);
             creation.CancellationToken.ThrowIfCancellationRequested();
             failure = FfmpegVideoInputCreationFailure.None;
+            var trace = new ActivationTrace();
             var eligibilityFailure = GetEligibilityFailure(devices, filePath);
             if (eligibilityFailure.Stage != FfmpegVideoInputCreationStage.None)
             {
                 failure = eligibilityFailure;
-                ReportActivation("rejected", filePath, failure);
+                ReportActivation("rejected", filePath, failure, trace);
                 return null;
             }
 
@@ -107,62 +136,117 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             try
             {
                 BeforeFileOpenForTests?.Invoke();
+                var started = Stopwatch.GetTimestamp();
                 var displayAdapter = GetDisplayAdapter(devices.DeviceContext);
-                var candidate = FfmpegOpenCandidate.TryOpen(
-                    filePath, runtimeRoot, out var openFailure, out var openFailureDetail,
-                    cancellationToken: creation.CancellationToken, trackLateCleanup: creation.TrackCleanup,
-                    memoryHost: memoryHost, displayAdapter: displayAdapter);
-                if (candidate is null)
+                FfmpegOpenCandidate? candidate;
+                DecodedSourceObservation? observation;
+                var mode = FfmpegOpenMode.Default;
+                var limitVulkanRetries = false;
+                while (true)
                 {
-                    failure = new(FfmpegVideoInputCreationStage.CandidateOpen,
-                        OpenFailure: openFailure,
-                        Detail: openFailureDetail);
-                    ReportActivation("rejected", filePath, failure);
-                    ThrowTerminalOpenFailure(openFailure, creation.CancellationToken);
-                    return null;
-                }
-                ownership.OwnCandidate(candidate);
-
-                var observed = FfmpegCandidateObserver.TryObserve(
-                    candidate, out var observation, out var observationFailure, creation.CancellationToken);
-                candidate.ThrowMemoryFailure();
-                if ((candidate.IsHardwareConfigured || candidate.IsVulkanProResConfigured)
-                    && (!observed || observation is null
-                        || (candidate.IsHardwareConfigured && !candidate.HasObservedHardwareFrame)
-                        || (!observation.ColorEvidence.IsOpaque
-                            && DecodedStorageIdentity.GetStraightAlphaBitDepth(observation.Storage.Storage) == 0)
-                        || SourceRgbReconstructionPlanner.ValidateStorage(observation.Storage)
-                            != CanonicalPlanFailure.None))
-                {
-                    var software = FfmpegOpenCandidate.TryOpen(
-                        filePath, runtimeRoot, out openFailure, out openFailureDetail,
-                        cancellationToken: creation.CancellationToken, trackLateCleanup: creation.TrackCleanup, forceSoftware: true, memoryHost: memoryHost);
-                    if (software is null)
+                    var timeout = Remaining();
+                    var attempt = new ActivationAttempt(mode);
+                    trace.Attempts.Add(attempt);
+                    candidate = FfmpegOpenCandidate.TryOpen(
+                        filePath, runtimeRoot, out var openFailure, out var openDetail,
+                        cancellationToken: creation.CancellationToken, timeout: timeout, trackLateCleanup: creation.TrackCleanup,
+                        mode: mode, memoryHost: memoryHost, displayAdapter: displayAdapter);
+                    if (candidate is null)
                     {
-                        failure = new(FfmpegVideoInputCreationStage.CandidateOpen,
-                            OpenFailure: openFailure, Detail: openFailureDetail);
-                        ReportActivation("rejected", filePath, failure);
+                        attempt.Detail = $"{openFailure}:{openDetail}";
                         ThrowTerminalOpenFailure(openFailure, creation.CancellationToken);
+                        if (mode == FfmpegOpenMode.VulkanLinear)
+                        {
+                            mode = FfmpegOpenMode.Software;
+                            continue;
+                        }
+                        failure = new(FfmpegVideoInputCreationStage.CandidateOpen, OpenFailure: openFailure, Detail: openDetail);
+                        ReportActivation("rejected", filePath, failure, trace);
                         return null;
                     }
-                    ownership.OwnCandidate(software);
-                    candidate = software;
-                    observed = FfmpegCandidateObserver.TryObserve(
-                        candidate, out observation, out observationFailure, creation.CancellationToken);
-                }
-                if (!observed || observation is null)
-                {
-                    failure = new(FfmpegVideoInputCreationStage.SourceObservation,
-                        ObservationFailure: observationFailure);
-                    ReportActivation("rejected", filePath, failure);
-                    return null;
+
+                    ownership.OwnCandidate(candidate);
+                    trace.SoftwareReopened = mode == FfmpegOpenMode.Software;
+                    var vulkan = candidate.IsVulkanProResConfigured;
+                    limitVulkanRetries |= vulkan;
+                    attempt.Backend = vulkan ? "Vulkan" : candidate.IsHardwareConfigured ? "D3D11VA" : "Cpu";
+                    attempt.Stage = "observation";
+                    Exception? sharingError = null;
+                    var observed = FfmpegCandidateObserver.TryObserve(candidate, out observation, out var observationFailure,
+                        out var nativeError, creation.CancellationToken, Remaining(),
+                        prepareVulkan: (frame, source) =>
+                        {
+                            attempt.Tiling = frame.IsLinear ? "Linear" : "Optimal";
+                            if (IsUnsupportedHardwareObservation(source))
+                            {
+                                return;
+                            }
+                            try
+                            {
+                                if (mode == FfmpegOpenMode.VulkanLinear && !frame.IsLinear)
+                                {
+                                    throw new NotSupportedException("FFmpeg did not allocate linear Vulkan frames.");
+                                }
+                                BeforeVulkanSharingForTests?.Invoke();
+                                ownership.GetOrCreateRoutes(devices.DeviceContext).Route.PrepareVulkanSharing(frame);
+                                attempt.Sharing = "prepared";
+                                // PrepareVulkanSharing は両 API の LUID と3面の取込を検査済み。
+                                attempt.SharedAdapterLuid = displayAdapter.Luid;
+                                attempt.SharedHandleType = "D3D11_TEXTURE_NT";
+                            }
+                            catch (Exception error)
+                            {
+                                sharingError = error;
+                                attempt.Stage = "sharing";
+                                attempt.Sharing = "failed";
+                                attempt.Detail = FormatExceptionDetail(error);
+                            }
+                        });
+                    candidate.ThrowMemoryFailure();
+                    _ = Remaining();
+                    attempt.NativeOperation = nativeError?.Operation.ToString();
+                    attempt.NativeResult = nativeError?.NativeResult;
+                    attempt.Detail ??= observationFailure.ToString();
+                    if (sharingError is not null && IsTerminalSharingFailure(sharingError))
+                    {
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(sharingError);
+                    }
+
+                    if ((vulkan || candidate.IsHardwareConfigured)
+                        && (!observed || observation is null || sharingError is not null
+                            || (candidate.IsHardwareConfigured && !candidate.HasObservedHardwareFrame)
+                            || IsUnsupportedHardwareObservation(observation)))
+                    {
+                        if (vulkan)
+                        {
+                            ThrowIfDisplayDeviceLost(devices.DeviceContext);
+                        }
+                        trace.InitialBackend ??= attempt.Backend;
+                        trace.InitialObservationFailure ??= observationFailure;
+                        // 前の候補と共有準備を回収してから、同じ期限・台帳を使って開き直す。
+                        ownership.ReleaseCandidate();
+                        mode = vulkan && ShouldRetryLinear(mode, nativeError)
+                            ? FfmpegOpenMode.VulkanLinear
+                            : FfmpegOpenMode.Software;
+                        continue;
+                    }
+
+                    if (!observed || observation is null)
+                    {
+                        failure = new(FfmpegVideoInputCreationStage.SourceObservation,
+                            ObservationFailure: observationFailure, Detail: attempt.Detail);
+                        ReportActivation("rejected", filePath, failure, trace);
+                        return null;
+                    }
+                    attempt.Stage = "accepted";
+                    break;
                 }
 
                 var storageFailure = SourceRgbReconstructionPlanner.ValidateStorage(observation.Storage);
                 if (storageFailure != CanonicalPlanFailure.None)
                 {
                     failure = new(FfmpegVideoInputCreationStage.CanonicalPlanning, PlanFailure: storageFailure);
-                    ReportActivation("rejected", filePath, failure);
+                    ReportActivation("rejected", filePath, failure, trace);
                     return null;
                 }
                 if (standardOutput)
@@ -173,7 +257,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                     if (!preparation.TryPrepare(observation.Storage, observation.ColorEvidence, out _, out var colorFailure))
                     {
                         failure = new(FfmpegVideoInputCreationStage.CanonicalPlanning, PlanFailure: colorFailure, Detail: "standalone-source-color-unresolved");
-                        ReportActivation("rejected", filePath, failure);
+                        ReportActivation("rejected", filePath, failure, trace);
                         return null;
                     }
                 }
@@ -192,21 +276,15 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                         devices.DeviceContext,
                         ownership.TakeDecodeSession(),
                         filePath,
-                        creation);
+                        creation,
+                        ownership.TakePreparedRoutes());
                     ownership.OwnInputSession(source);
                     creation.TrackCleanup(source.Completion);
                 }
-                catch (InputMemoryLimitException error)
-                {
-                    failure = new(FfmpegVideoInputCreationStage.ResourceLimit, OpenFailure: FfmpegOpenFailure.ResourceLimit, Detail: error.Message);
-                    ReportActivation("rejected", filePath, failure);
-                    throw;
-                }
-                catch (Exception exception)
+                catch (Exception exception) when (exception is not (InputMemoryLimitException or OperationCanceledException))
                 {
                     failure = new(FfmpegVideoInputCreationStage.SourceCreation,
                         Detail: FormatExceptionDetail(exception));
-                    ReportActivation("rejected", filePath, failure);
                     throw;
                 }
                 creation.CancellationToken.ThrowIfCancellationRequested();
@@ -218,22 +296,79 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                     typeof(FfmpegVideoSource).FullName
                         ?? "YMM4ColorManagementPlugin.FileSource.FFmpeg.FfmpegVideoSource",
                     VideoInputResourceInventory.CaptureCurrent().LiveSources);
-                ReportActivation("accepted", filePath, failure, decodeBackend);
+                ReportActivation("accepted", filePath, failure, trace, decodeBackend);
                 return ownership.TakeCompletedSource();
+
+                TimeSpan Remaining()
+                {
+                    creation.CancellationToken.ThrowIfCancellationRequested();
+                    if (!limitVulkanRetries)
+                    {
+                        return OpenTimeout;
+                    }
+                    // 既存の開く時間・観測時間を上限とし、その枠内で ProRes の候補を開き直す。
+                    var remaining = OpenTimeout + OpenTimeout - Stopwatch.GetElapsedTime(started);
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        throw new TimeoutException("FFmpeg ProRes activation exceeded its deadline.");
+                    }
+                    return remaining < OpenTimeout ? remaining : OpenTimeout;
+                }
+            }
+            catch (OperationCanceledException) when (creation.CancellationToken.IsCancellationRequested)
+            {
+                failure = new(FfmpegVideoInputCreationStage.CandidateOpen, OpenFailure: FfmpegOpenFailure.Cancelled);
+                ReportActivation("rejected", filePath, failure, trace);
+                throw;
             }
             catch (InputMemoryLimitException error)
             {
                 failure = new(FfmpegVideoInputCreationStage.ResourceLimit, OpenFailure: FfmpegOpenFailure.ResourceLimit, Detail: error.Message);
-                ReportActivation("rejected", filePath, failure);
+                ReportActivation("rejected", filePath, failure, trace);
+                throw;
+            }
+            catch (TimeoutException error)
+            {
+                failure = new(FfmpegVideoInputCreationStage.CandidateOpen, OpenFailure: FfmpegOpenFailure.TimedOut, Detail: FormatExceptionDetail(error));
+                ReportActivation("rejected", filePath, failure, trace);
                 throw;
             }
             catch (Exception exception)
             {
-                failure = new(FfmpegVideoInputCreationStage.UnexpectedFailure,
-                    Detail: FormatExceptionDetail(exception));
-                ReportActivation("rejected", filePath, failure);
+                if (failure.Stage == FfmpegVideoInputCreationStage.None)
+                {
+                    failure = new(FfmpegVideoInputCreationStage.UnexpectedFailure,
+                        Detail: FormatExceptionDetail(exception));
+                }
+                ReportActivation("rejected", filePath, failure, trace);
                 throw;
             }
+        }
+
+        internal static bool ShouldRetryLinear(FfmpegOpenMode mode, FfmpegObservationError? error) =>
+            mode == FfmpegOpenMode.Default && error is
+            {
+                Operation: FfmpegObservationOperation.SendPacket or FfmpegObservationOperation.ReceiveFrame,
+                CorruptPacket: false,
+            } native && native.NativeResult == ffmpeg.AVERROR(ffmpeg.ENOMEM);
+
+        private static bool IsUnsupportedHardwareObservation(DecodedSourceObservation source) =>
+            !source.ColorEvidence.IsOpaque && DecodedStorageIdentity.GetStraightAlphaBitDepth(source.Storage.Storage) == 0
+            || SourceRgbReconstructionPlanner.ValidateStorage(source.Storage) != CanonicalPlanFailure.None;
+
+        private static bool IsTerminalSharingFailure(Exception error) =>
+            error is OperationCanceledException or TimeoutException
+            || FfmpegVideoInputSession.IsMemoryCapacityFailure(error)
+            || D3D11SourceRgbVideoInputRoute.IsVulkanSharingDeviceLoss(error)
+            || error.InnerException is { } inner && IsTerminalSharingFailure(inner);
+
+        private static void ThrowIfDisplayDeviceLost(ID2D1DeviceContext context)
+        {
+            using var d2d = context.Device;
+            using var d2d2 = d2d.QueryInterface<ID2D1Device2>();
+            using var dxgi = d2d2.DxgiDevice;
+            using var device = dxgi.QueryInterface<Vortice.Direct3D11.ID3D11Device>();
+            device.DeviceRemovedReason.CheckError();
         }
 
         private static void ThrowTerminalOpenFailure(FfmpegOpenFailure failure, CancellationToken cancellation)
@@ -288,7 +423,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
         private static void ReportActivation(
             string result,
             string filePath,
-            FfmpegVideoInputCreationFailure failure, string? decodeBackend = null)
+            FfmpegVideoInputCreationFailure failure, ActivationTrace trace, string? decodeBackend = null)
         {
             if (VideoInputRuntimeDiagnostics.IsEnabled)
             {
@@ -300,7 +435,11 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                     processId = Environment.ProcessId,
                     sourceIdentity = VideoInputRuntimeDiagnostics.NormalizeSourcePath(filePath),
                     result,
+                    initialBackend = trace.InitialBackend,
+                    initialObservationFailure = trace.InitialObservationFailure?.ToString(),
+                    softwareReopened = trace.SoftwareReopened,
                     decodeBackend,
+                    attempts = trace.Attempts,
                     stage = failure.Stage.ToString(),
                     openFailure = failure.OpenFailure.ToString(),
                     observationFailure = failure.ObservationFailure.ToString(),
@@ -321,6 +460,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                     "YMM4 Video Input activation: "
                     + $"result={result};stage={failure.Stage};open={failure.OpenFailure};"
                     + $"observation={failure.ObservationFailure};plan={failure.PlanFailure};"
+                    + $"initial={trace.InitialBackend};initialObservation={trace.InitialObservationFailure};softwareReopened={trace.SoftwareReopened};"
+                    + $"attempts={string.Join(',', trace.Attempts.Select(attempt => $"{attempt.Mode}/{attempt.Backend}/{attempt.Tiling}/{attempt.Stage}/{attempt.NativeOperation}/{attempt.NativeResult}/{attempt.Sharing}"))};"
                     + $"detail={failure.Detail};decoder={decodeBackend};file={Path.GetFileName(filePath)}");
             }
             catch
@@ -346,14 +487,27 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             private FfmpegDecodeSession? decodeSession;
             private FfmpegVideoInputSession? inputSession;
             private FfmpegVideoSource? source;
+            private VideoInputRouteResolver? routes;
 
-            internal void OwnCandidate(FfmpegOpenCandidate value)
+            internal void OwnCandidate(FfmpegOpenCandidate value) => candidate = value;
+
+            internal VideoInputRouteResolver GetOrCreateRoutes(ID2D1DeviceContext context) =>
+                routes ??= VideoInputRouteResolver.ResolveCurrent(context, memoryHost: creation.ResourceMemory);
+
+            internal VideoInputRouteResolver? TakePreparedRoutes()
             {
-                var old = candidate;
-                candidate = value;
+                var prepared = routes;
+                routes = null;
+                return prepared;
+            }
+
+            internal void ReleaseCandidate()
+            {
+                var old = TakeCandidate();
                 try
                 {
-                    old?.Dispose();
+                    try { TakePreparedRoutes()?.Dispose(); }
+                    finally { old.Dispose(); }
                 }
                 catch (Exception error) { creation.TrackCleanup(Task.FromException(error)); throw; }
             }
@@ -403,6 +557,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                 Free(() => source?.Dispose());
                 Free(() => inputSession?.Dispose());
                 Free(() => decodeSession?.Dispose());
+                Free(() => routes?.Dispose());
                 Free(() => candidate?.Dispose());
                 if (decodeSession is not null)
                 {

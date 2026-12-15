@@ -35,7 +35,7 @@ internal static partial class BuildVerification
             ("All product artifacts match their dependency and manifest contracts", ProductArtifacts),
             ("Participants use only public SDK types and members", PublicSdkReferences),
             ("Current product artifacts contain no retired LittleCMS native imports", NoRetiredNativeImports),
-            ("All 12 YMM4 entry types have the expected public identity and constructor", EntryTypes),
+            ("All 10 YMM4 entry types have the expected public identity and constructor", EntryTypes),
             ("Product assemblies have no embedded adapters or providers", NoEmbeddedAdapters),
             ("Required shaders, LUTs, ICC, presets and Harmony are embedded and readable", RequiredResources),
             ("Shader inventory records embedded DXBC profiles, sizes and hashes", WriteShaderInventory),

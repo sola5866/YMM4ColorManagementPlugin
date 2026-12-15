@@ -22,26 +22,28 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
                 "-video_size",$"{plan.Layout.Width}x{plan.Layout.Height}","-framerate",plan.OutputRate.ToString(),
                 "-color_range",plan.ColorRange,"-colorspace",plan.ColorMatrix,
                 "-color_primaries",primaries,"-color_trc",transfer,"-i","pipe:0","-map","0:v:0","-an","-c:v",plan.Encoder};
-            if (c.EncodingMode == "software")
+            switch (plan.Descriptor.Arguments)
             {
-                SoftwareEncoderArguments.Append(args, c, quality, bitrate);
-            }
-            else if (plan.Encoder.EndsWith("_nvenc", StringComparison.Ordinal))
-            {
-                NvencEncoderArguments.Append(args, c, quality, bitrate);
-            }
-            else if (plan.Encoder.EndsWith("_qsv", StringComparison.Ordinal))
-            {
-                QsvEncoderArguments.Append(args, c, quality, bitrate);
-            }
-            else if (plan.Encoder.EndsWith("_amf", StringComparison.Ordinal))
-            {
-                AmfEncoderArguments.Append(args, c, quality, bitrate, hevc);
+                case EncoderArgumentKind.Software:
+                    SoftwareEncoderArguments.Append(args, c, quality, bitrate);
+                    break;
+                case EncoderArgumentKind.Nvenc:
+                    NvencEncoderArguments.Append(args, c, quality, bitrate);
+                    break;
+                case EncoderArgumentKind.Qsv:
+                    QsvEncoderArguments.Append(args, c, quality, bitrate);
+                    break;
+                case EncoderArgumentKind.Amf:
+                    AmfEncoderArguments.Apply(c, (name, value) => args.AddRange(["-" + name, value]));
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(plan.Descriptor.Arguments));
             }
 
-            if (EncoderControl.Mode(c) is "vbr" or "cbr")
+            string mode = EncoderControl.Mode(c);
+            if (mode is "vbr" or "cbr")
             {
-                args.AddRange(["-b:v", bitrate, "-maxrate", (EncoderControl.Mode(c) == "cbr" ? c.VideoBitrate : c.MaximumVideoBitrate).ToString(CultureInfo.InvariantCulture), "-bufsize", (c.VbvBufferBits ?? c.VideoBitrate * 2).ToString(CultureInfo.InvariantCulture)]);
+                args.AddRange(["-b:v", bitrate, "-maxrate", (mode == "cbr" ? c.VideoBitrate : c.MaximumVideoBitrate).ToString(CultureInfo.InvariantCulture), "-bufsize", (c.VbvBufferBits ?? c.VideoBitrate * 2).ToString(CultureInfo.InvariantCulture)]);
             }
 
             if (c.GopFrames is { } gop)
@@ -54,24 +56,19 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
                 args.AddRange(["-bf", bf.ToString(CultureInfo.InvariantCulture)]);
             }
 
-            string encoderProfile = plan.Encoder switch
-            {
-                "av1_nvenc" => "0",
-                "vp9_qsv" => c.BitDepth == 10 ? "profile2" : "profile0",
-                _ => plan.Profile
-            };
-            args.AddRange(["-pix_fmt","+"+plan.OutputPixelFormat,"-profile:v",encoderProfile,
+            args.AddRange(["-pix_fmt","+"+plan.OutputPixelFormat,"-profile:v",plan.FfmpegProfile,
                 "-color_primaries",primaries,"-color_trc",transfer,"-colorspace",plan.ColorMatrix,"-color_range",plan.ColorRange]);
             if (plan.Layout.PixelFormat == "yuv420")
             {
                 args.AddRange(["-chroma_sample_location", plan.Layout.ChromaLocation]);
             }
 
-            if (BitstreamFilter(plan) is { } filter)
+            if (plan.Finalization.EncodeFilter is { } filter)
             {
                 args.AddRange(["-bsf:v", filter]);
             }
-            if (c.EncodingMode == "software" && !EncoderControl.Modern(c.Codec))
+
+            if (!plan.IsHardware && !plan.Codec.IsModern)
             {
                 string matrix = plan.Layout.Matrix;
                 string parameters = "range=" + (hevc ? plan.Layout.Range : plan.ColorRange) + ":colorprim=" + primaries + ":transfer=" + transfer + ":colormatrix=" + matrix;
@@ -95,41 +92,12 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Encoding.Arguments
 
                 args.AddRange([hevc ? "-x265-params" : "-x264-params", parameters]);
             }
-            var finalization = OutputFinalizationPlan.Create(c, plan.OutputTarget);
+
+            var finalization = plan.Finalization;
             MuxArgumentBuilder.AppendMp4Options(args, plan.OutputRate, finalization.RequiresMux ? plan.Media.SampleRate : null,
-                fastStart: !finalization.RequiresMux && plan.OutputTarget.FastStartEnabled);
+                fastStart: finalization.FastStart == FastStartStage.Encode);
             args.AddRange(["-f", "mp4", output]);
             return args.AsReadOnly();
-        }
-
-        internal static string? BitstreamFilter(ResolvedEncodingPlan plan)
-        {
-            string codec = plan.Configuration.Codec;
-            if (plan.IsHardware && plan.Layout.PixelFormat == "yuv420" && !EncoderControl.Modern(codec))
-            {
-                return (plan.IsHevc ? "hevc_metadata" : "h264_metadata") + "=chroma_sample_loc_type=0";
-            }
-
-            if (codec == "vp9")
-            {
-                return "vp9_metadata=color_space=" + (plan.DeliveryMatrix == "bt2020nc" ? "bt2020" : "bt709") + ":color_range=" + plan.ColorRange;
-            }
-            if (codec != "av1")
-            {
-                return null;
-            }
-
-            int primary = plan.DeliveryPrimaries == "bt2020" ? 9 : 1;
-            int trc = plan.DeliveryTransfer switch
-            {
-                "smpte2084" => 16,
-                "arib-std-b67" => 18,
-                "iec61966-2-1" => 13,
-                "bt2020-10" => 14,
-                _ => 1
-            };
-            return $"av1_metadata=color_primaries={primary}:transfer_characteristics={trc}:matrix_coefficients={(plan.DeliveryMatrix == "bt2020nc" ? 9 : 1)}:color_range={plan.ColorRange}"
-                + (plan.Layout.PixelFormat == "yuv420" ? ":chroma_sample_position=vertical" : "");
         }
     }
 }

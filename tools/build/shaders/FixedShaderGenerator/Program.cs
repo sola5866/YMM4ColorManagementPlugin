@@ -16,6 +16,7 @@ if (args is ["analytic", var analyticDirectory])
     ShaderBytecodeOutput.Compile(Path.Combine(analyticDirectory, "EncodedValidation.cso"),
         FixedComputeSources.EncodedValidationSource, "EncodedValidation.hlsl", "Transform", "cs_5_0");
     FixedGraphCompiler.Compile(Path.Combine(analyticDirectory, "FixedGraph.cso"));
+    FixedGraphCompiler.CompileIccDecode(Path.Combine(analyticDirectory, "IccDecode.cso"));
     return;
 }
 

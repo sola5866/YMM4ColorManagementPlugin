@@ -28,11 +28,12 @@ dotnet build YMM4ColorManagementPlugin.slnx -c Release "-p:YMM4DirPath=$env:YMM4
 ### ビルド時に動く補助ツールと生成物
 
 - `tools/build/shaders/SourceShaderGenerator` は FFmpeg 動画入力、単体 CST、プレビュー、タイムライン背景用のシェーダーを生成します。CST の生成時に組み込みの色定義を検証します。
-- `FixedShaderGenerator` は共通グラフの色変換、固定のコピーと検査、単体 Writer の色変換、リサイズ、パッキング用のシェーダーをコンパイルします。生成したバイトコードは各配布 DLL に埋め込みます。
+- `tools/build/shaders/FixedShaderGenerator` は共通グラフの色変換、固定のコピーと検査、単体 Writer の色変換、リサイズ、パッキング用のシェーダーをコンパイルします。生成したバイトコードは各配布 DLL に埋め込みます。
+- `tools/build/tone-luts/ToneLutPacker` は YMM4 互換トーンマッピング（`Ymm4Hlg`、`Ymm4Pq`）の `.cube` から `.rgba16f` の LUT を生成し、`VideoEffect.ColorSpaceTransform` と `Rendering.DirectX.Runtime` に埋め込みます。
 - 作業色への変換とプレビューの復号には [実行時にコンパイルする演算](../architecture/overview.md#シェーダーをコンパイルする時点)があります。Release 検査で、`Rendering.DirectX.Runtime` に埋め込んだ `TransferFunctions.hlsli` と `GraphTransfers.hlsli` が生成元と一致すること、廃止した作業色用バイトコードが配布 DLL に残っていないことを確認します。
 - `tools/build/Write-PluginArtifactManifest.ps1` は全製品のビルド後に各 DLL と参照した SDK の名前、版、SHA-256 を記録します。同梱プラグイン 5 本のマニフェスト（スキーマ 4）には `pluginApi` と `renderingDirectX` の両方が必要です。
 - **ビルド成果物**: 各プロジェクトの `bin/Release/` に出力されます（ここから `.ymme` を作成する手順は[配布物の作成と再検査](packaging-and-deployment.md)を参照）。
-- **埋め込み ICC の再生成**: 製品に埋め込む BT.2020 リニア ICC の生成スクリプトは [generate_bt2020_linear_icc.py](../../../tools/asset-generation/generate_bt2020_linear_icc.py) にあります。確認用に実行する場合は、上書きを避けるため `--output` で一時出力先を指定してください。
+- **埋め込み ICC の再生成**: 製品に埋め込む BT.2020 リニア ICC の生成スクリプトは [generate_bt2020_linear_icc.py](../../../tools/asset-generation/generate_bt2020_linear_icc.py) にあります。Windows では `--lcms-library` で Little CMS ライブラリのパスを指定してください。確認用に実行する場合は、上書きを避けるため `--output` で一時出力先を指定してください。
 
 ## 定義を追加したときにシェーダーの増加を調べる
 
@@ -54,8 +55,8 @@ dotnet format style YMM4ColorManagementPlugin.slnx --verify-no-changes --no-rest
 `Test-Release.ps1` が確認する範囲は次のとおりです。
 
 1. ソリューションから製品 11 プロジェクトとビルド補助 3 プロジェクトを Release ビルドします。
-2. `BuildVerification` を単独ビルドして実行します。公開型、YMM4 入口 12 型、参照方向、配布マニフェスト、必須リソース、日英の RESX 6 組を検査します。同梱プラグイン 5 本はそれぞれ公開 SDK 2 本だけを製品内で参照し、全製品に旧アダプターが残っていないことを確認します。ビルドと同じ `YMM4DirPath` の DLL を静的に読み取り、Harmony パッチ対象のシグネチャと、動的に解決する対象の起点も照合します。ゲートの出力は `artifacts/test-build/` に作成します。YMM4 の起動や GPU は不要です。
-3. 一時ディレクトリに正常な `.ymme` と、動画入力、静止画入力、CST、[Writer](packaging-and-deployment.md#writer-の単体配置)、[Preview](packaging-and-deployment.md#preview-の単体配置) それぞれの単体配置を作成します。パッケージのコピーを使い、各プラグインから中核への直接参照、余分なファイル、架空の非公開 URL、秘密鍵ヘッダー、絶対パス、Preview に埋め込んだ日本語リソース DLL 内のダミー値を拒否することを確かめます。混入を検出した作成先に配布物が残らないことも確認し、一時ファイルを削除します。
+2. `BuildVerification` を単独ビルドして実行します。公開型、YMM4 入口 10 型、参照方向、配布マニフェスト、必須リソース、日英の RESX 6 組を検査します。同梱プラグイン 5 本はそれぞれ公開 SDK 2 本だけを製品内で参照し、全製品に旧アダプターが残っていないことを確認します。ビルドと同じ `YMM4DirPath` の DLL を静的に読み取り、Harmony パッチ対象のシグネチャと、動的に解決する対象の起点も照合します。ゲートの出力は `artifacts/test-build/` に作成します。YMM4 の起動や GPU は不要です。
+3. 一時ディレクトリに正常な `.ymme` と、`Core`・`Standalone`・`Managed` および動画入力、静止画入力、CST、[Writer](packaging-and-deployment.md#writer-の単体配置)、[Preview](packaging-and-deployment.md#preview-の単体配置) それぞれの単体配置を作成します。パッケージや配置のコピーを使い、各プラグインから中核への直接参照、必須 SDK・文書・リソースの欠損、余分なファイルやネストされた DLL、架空の非公開 URL、秘密鍵ヘッダー、絶対パス・UNC パス、Preview に埋め込んだ日本語リソース DLL 内のダミー値を拒否することを確かめます。混入を検出した作成先に配布物が残らないことも確認し、一時ファイルを削除します。
 
 ## Writer の実行試験
 

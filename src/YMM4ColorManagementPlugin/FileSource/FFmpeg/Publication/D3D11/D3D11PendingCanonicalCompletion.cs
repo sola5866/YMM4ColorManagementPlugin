@@ -1,6 +1,5 @@
 // GPUへ投入したCanonical変換の完了待ちと結果の所有権を管理する。
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.IO;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Memory;
 using System.Runtime.InteropServices;
@@ -14,7 +13,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
     // GPU の完了またはデバイスの削除を確認するまで、別の COM 参照を保持する。
     internal sealed partial class D3D11PendingCanonicalCompletion : IDisposable
     {
-        private static readonly TimeSpan FastFencePollWindow = TimeSpan.FromMilliseconds(8);
         private static readonly ConcurrentDictionary<long, D3D11PendingCanonicalCompletion> Pending = new();
         private static long nextId;
         private static long fenceCompletions;
@@ -34,6 +32,9 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
         internal bool IsUsableOnConsumer => !Completion.IsCompleted || CompletedSuccessfully;
         private IQueuedDecodedGpuInput? inputCopy;
         private nint inputCopyTexture;
+
+        private DecodedCopyFenceProof CopyProof => new(sharedDevice, FenceValue, inputCopyTexture);
+        internal bool HasPendingMergedCopy => markerSubmitted && inputCopy?.CanConfirmAfterConversion(CopyProof) == true;
 
         internal void RetainInputCopy(IQueuedDecodedGpuInput input, ID3D11Texture2D texture)
         {
@@ -194,64 +195,38 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
         internal ulong GetSubmittedValue(DeviceResources producer) =>
             ReferenceEquals(producer, sharedDevice) && markerSubmitted ? FenceValue : 0;
 
-        internal void Wait(TimeSpan timeout, Exception? injectedFailure)
+        internal void Wait(TimeSpan timeout, Exception? injectedFailure) =>
+            Wait(new D3D11CompletionDeadline(timeout), injectedFailure, default);
+
+        internal void Wait(D3D11CompletionDeadline deadline, Exception? injectedFailure, CancellationToken cancellationToken)
         {
             if (injectedFailure is not null)
             {
                 throw injectedFailure;
             }
 
-            var deadline = Environment.TickCount64 + checked((long)timeout.TotalMilliseconds);
-            var waitStart = Stopwatch.GetTimestamp();
-            var spin = new SpinWait();
-            while (Environment.TickCount64 < deadline)
+            deadline.Wait(Poll, sharedDevice.SupportsFence, cancellationToken, waitTrace,
+                "The D3D11 source RGB conversion did not complete in time.");
+            ConfirmCompletion(deadline, cancellationToken);
+            if (sharedDevice.SupportsFence)
             {
-                var pollStart = waitTrace is null ? 0 : Stopwatch.GetTimestamp();
-                var value = sharedDevice.CompletedValue;
-                if (value == ulong.MaxValue || sharedDevice.IsDeviceRemoved())
-                {
-                    throw new IOException("The D3D11 conversion device was removed.");
-                }
-
-                var ready = MarkerCompleted(value);
-                waitTrace?.Polled(pollStart, Stopwatch.GetTimestamp(), ready);
-                if (ready)
-                {
-                    ConfirmCompletion();
-                    if (sharedDevice.SupportsFence)
-                    {
-                        Interlocked.Increment(ref fenceCompletions);
-                    }
-                    else
-                    {
-                        Interlocked.Increment(ref queryCompletions);
-                    }
-
-                    waitTrace?.Emit("complete");
-                    return;
-                }
-
-                var pauseStart = waitTrace is null ? 0 : Stopwatch.GetTimestamp();
-                PauseBeforeCompletionPoll(ref spin, waitStart, sharedDevice.SupportsFence);
-                waitTrace?.Slept(pauseStart, Stopwatch.GetTimestamp());
-            }
-
-            waitTrace?.Emit("timeout");
-            throw new TimeoutException("The D3D11 source RGB conversion did not complete in time.");
-        }
-
-        internal static void PauseBeforeCompletionPoll(ref SpinWait spin, long waitStart, bool usesFence)
-        {
-            // Windows の Sleep(1) はタイマー分解能によって約 16 ms 待つことがある。
-            // フェンスは短時間だけ実行権を譲りながら確認し、長引く待機とクエリはスリープする。
-            if (usesFence && Stopwatch.GetElapsedTime(waitStart) < FastFencePollWindow)
-            {
-                spin.SpinOnce(sleep1Threshold: -1);
+                Interlocked.Increment(ref fenceCompletions);
             }
             else
             {
-                Thread.Sleep(1);
+                Interlocked.Increment(ref queryCompletions);
             }
+        }
+
+        private bool Poll()
+        {
+            var value = sharedDevice.CompletedValue;
+            if (value == ulong.MaxValue || sharedDevice.IsDeviceRemoved())
+            {
+                throw new IOException("The D3D11 conversion device was removed.");
+            }
+
+            return MarkerCompleted(value);
         }
 
         internal void Abandon()
@@ -323,9 +298,9 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.Submis
             }
         }
 
-        private void ConfirmCompletion()
+        private void ConfirmCompletion(D3D11CompletionDeadline? deadline = null, CancellationToken cancellationToken = default)
         {
-            inputCopy?.ConfirmCopyCompletionAfterConversion(new(sharedDevice, FenceValue, inputCopyTexture));
+            inputCopy?.ConfirmCopyCompletionAfterConversion(CopyProof, deadline, cancellationToken);
             Volatile.Write(ref completionConfirmed, true);
         }
 

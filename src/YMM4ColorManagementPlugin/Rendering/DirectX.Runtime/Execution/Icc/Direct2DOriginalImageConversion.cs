@@ -8,10 +8,12 @@ using Vortice.Mathematics;
 #if YMM4_IMAGE_INPUT
 using YMM4ColorManagementPlugin.FileSource.WIC.Execution.Retirement;
 using YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts;
+using YMM4ColorManagementPlugin.FileSource.WIC.Planning.Icc;
 using AlphaMode = YMM4ColorManagementPlugin.FileSource.WIC.Decoding.Contracts.AlphaMode;
 #else
 using YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Retirement;
 using YMM4ColorManagementPlugin.PluginApi.FileSource;
+using YMM4ColorManagementPlugin.ColorModel.Icc;
 using AlphaMode = YMM4ColorManagementPlugin.PluginApi.Frames.AlphaMode;
 #endif
 using NativeAlpha = Vortice.DCommon.AlphaMode;
@@ -145,10 +147,18 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Icc
             dc.RenderingControls = controls;
             var count = checked(d.Width * d.Height);
             var color = new float[checked(count * 4)];
-            var mask = applyIcc ? new float[color.Length] : null;
+            var matrix = applyIcc && d.Model == ImageDeviceColorModel.Rgb && !IccInputProfileValidator.HasDeviceToPcsLookup(d.Profile)
+                ? SdrMatrixTrcIccReader.Read(d.Profile, requireRelativeWhite: false)
+                : null;
+            var useLookup = applyIcc && matrix is null;
+            var mask = useLookup ? new float[color.Length] : null;
             var input = samples.Span;
             var alpha = separateAlpha.Span;
-            if (!applyIcc && d.Model == ImageDeviceColorModel.Rgb && d.SampleAlpha is AlphaMode.Straight or AlphaMode.Opaque)
+            if (matrix is not null)
+            {
+                ExpandMatrixRgb(input, color, d.SampleAlpha, matrix, boundedSrgb || brushSrgb, cancellation);
+            }
+            else if (!applyIcc && d.Model == ImageDeviceColorModel.Rgb && d.SampleAlpha is AlphaMode.Straight or AlphaMode.Opaque)
             {
                 ExpandUnprofiledRgb(input, color, d.SampleAlpha, cancellation);
             }
@@ -228,7 +238,7 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Icc
                 BitmapForTests?.Invoke("target", target);
                 return target;
             }
-            if (!applyIcc)
+            if (!useLookup)
             {
                 var uploaded = Upload(color);
                 ProbeForTests?.Invoke("uploaded");
@@ -238,7 +248,7 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Icc
                     Draw(target, uploaded, "standard-drawn");
                     Output = target;
 #if !YMM4_IMAGE_INPUT
-                    if (d.Model == ImageDeviceColorModel.Rgb && d.SampleAlpha is AlphaMode.Straight or AlphaMode.Opaque)
+                    if (!icc && d.Model == ImageDeviceColorModel.Rgb && d.SampleAlpha is AlphaMode.Straight or AlphaMode.Opaque)
                     {
                         standardRgbInput = uploaded;
                     }
@@ -313,6 +323,50 @@ namespace YMM4ColorManagementPlugin.Rendering.DirectX.Execution.Icc
             Output = output;
             cancellation.ThrowIfCancellationRequested();
         }
+
+        private static void ExpandMatrixRgb(ReadOnlySpan<ushort> input, Span<float> output, AlphaMode sampleAlpha,
+            SdrRgbColorTransform transform, bool toSrgb, CancellationToken cancellation)
+        {
+            // 原画の展開時にグラフと同じ曲線と行列を評価し、別のマスク面や中間描画を作らない。
+            var matrix = transform.GetLinearMatrix(toSrgb);
+            var red = transform.Curves[0];
+            var green = transform.Curves[1];
+            var blue = transform.Curves[2];
+            for (var offset = 0; offset < input.Length; offset += 4)
+            {
+                if ((offset & 16383) == 0)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                }
+
+                var alpha = sampleAlpha == AlphaMode.Opaque ? 1 : input[offset + 3] / 65535d;
+                if (alpha == 0)
+                {
+                    continue;
+                }
+
+                double denominator = sampleAlpha == AlphaMode.Premultiplied ? input[offset + 3] : 65535d;
+                var rgb = matrix.Transform(red.Evaluate(Math.Min(1, input[offset] / denominator)),
+                    green.Evaluate(Math.Min(1, input[offset + 1] / denominator)),
+                    blue.Evaluate(Math.Min(1, input[offset + 2] / denominator)));
+                if (toSrgb)
+                {
+                    rgb = (EncodeSrgb(rgb.X), EncodeSrgb(rgb.Y), EncodeSrgb(rgb.Z));
+                }
+
+                output[offset] = (float)(rgb.X * alpha);
+                output[offset + 1] = (float)(rgb.Y * alpha);
+                output[offset + 2] = (float)(rgb.Z * alpha);
+                output[offset + 3] = (float)alpha;
+            }
+
+            static double EncodeSrgb(double linear)
+            {
+                linear = Math.Clamp(linear, 0, 1);
+                return linear <= .0031308 ? 12.92 * linear : 1.055 * Math.Pow(linear, 1.0 / 2.4) - .055;
+            }
+        }
+
         // ゼロ初期化済みの FP32 配列は引き続き呼び出し元が所有する。
         internal static void ExpandUnprofiledRgb(ReadOnlySpan<ushort> input, Span<float> output, AlphaMode alpha, CancellationToken cancellation)
         {

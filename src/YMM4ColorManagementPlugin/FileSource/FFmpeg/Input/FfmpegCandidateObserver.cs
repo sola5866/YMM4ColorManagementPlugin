@@ -3,7 +3,6 @@ using YMM4ColorManagementPlugin.FileSource.FFmpeg.Execution.Memory;
 // FFmpegの候補フレームを観測し、入力採用に必要な情報を集める。
 using FFmpeg.AutoGen;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.Vulkan;
-using System.IO;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Contracts;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Gpu.D3D11;
 using YMM4ColorManagementPlugin.FileSource.FFmpeg.Decoding.Runtime;
@@ -19,25 +18,57 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
         InvalidTiming,
     }
 
+    internal enum FfmpegObservationOperation
+    {
+        ReadPacket,
+        SendPacket,
+        ReceiveFrame,
+        FlushDecoder,
+    }
+
+    internal readonly record struct FfmpegObservationError(FfmpegObservationOperation Operation, int NativeResult, bool CorruptPacket);
+
     internal static unsafe class FfmpegCandidateObserver
     {
         private static readonly TimeSpan NativeOperationTimeout = TimeSpan.FromSeconds(10);
 
+        internal static Action? BeforeObservationForTests;
+        internal static Func<FfmpegOpenMode, FfmpegObservationError?>? VulkanErrorForTests;
+
         internal static bool TryObserve(
             FfmpegOpenCandidate candidate,
             out DecodedSourceObservation? observation,
-            out FfmpegObservationFailure failure, CancellationToken cancellationToken = default)
+            out FfmpegObservationFailure failure, CancellationToken cancellationToken = default) =>
+            TryObserve(candidate, out observation, out failure, out _, cancellationToken);
+
+        internal static bool TryObserve(
+            FfmpegOpenCandidate candidate,
+            out DecodedSourceObservation? observation,
+            out FfmpegObservationFailure failure,
+            out FfmpegObservationError? nativeError,
+            CancellationToken cancellationToken = default,
+            TimeSpan? timeout = null,
+            Action<FfmpegVulkanFrame, DecodedSourceObservation>? prepareVulkan = null)
         {
             ArgumentNullException.ThrowIfNull(candidate);
             cancellationToken.ThrowIfCancellationRequested();
             var resources = candidate.BorrowDecodeResourcesForObservation();
             observation = null;
             failure = FfmpegObservationFailure.None;
+            nativeError = null;
             try
             {
+                BeforeObservationForTests?.Invoke();
+                cancellationToken.ThrowIfCancellationRequested();
                 resources.AllocateFrameWorkspace();
-                resources.Interrupt.BeginRequest(cancellationToken, NativeOperationTimeout);
-                if (!TryReceiveFirstFrame(resources))
+                resources.Interrupt.BeginRequest(cancellationToken, timeout ?? NativeOperationTimeout);
+                if (resources.IsVulkanProResConfigured && VulkanErrorForTests?.Invoke(candidate.Mode) is { } injected)
+                {
+                    throw new NativeObservationException(injected);
+                }
+                var received = TryReceiveFirstFrame(resources, cancellationToken);
+                ThrowIfInterrupted(resources, cancellationToken);
+                if (!received)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     failure = FfmpegObservationFailure.NoDecodedFrame;
@@ -61,7 +92,6 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                 }
                 var colorEvidence = FfmpegFrameContractMapper.CreateColorEvidence(resources, resources.Frame);
                 var hardwareAdapterLuid = FfmpegD3D11VaDecoder.GetAdapterLuid(resources.Frame);
-                resources.UnrefDecodedFrame();
                 observation = new DecodedSourceObservation(
                     storage,
                     colorEvidence,
@@ -69,11 +99,25 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                     durationTicks,
                     geometry,
                     hardwareAdapterLuid);
+                if (resources.IsVulkanProResConfigured && prepareVulkan is not null)
+                {
+                    using var frame = FfmpegVulkanFrame.Retain(resources.Frame);
+                    prepareVulkan(frame, observation);
+                }
+                resources.UnrefDecodedFrame();
                 return true;
             }
             catch (InputMemoryLimitException) { throw; }
             catch (OutOfMemoryException) { throw; }
             catch (OperationCanceledException) { throw; }
+            catch (TimeoutException) { throw; }
+            catch (NativeObservationException error)
+            {
+                ThrowIfInterrupted(resources, cancellationToken);
+                failure = FfmpegObservationFailure.DecodeFailed;
+                nativeError = error.Observation;
+                return false;
+            }
             catch
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -90,34 +134,37 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             }
         }
 
-        private static bool TryReceiveFirstFrame(FfmpegDecodeResources resources)
+        private static bool TryReceiveFirstFrame(FfmpegDecodeResources resources, CancellationToken cancellationToken)
         {
             var packet = resources.Packet;
+            var corrupt = false;
             while (true)
             {
+                ThrowIfInterrupted(resources, cancellationToken);
                 var read = ffmpeg.av_read_frame(resources.Format, packet);
                 if (read < 0)
                 {
                     if (read != ffmpeg.AVERROR_EOF)
                     {
-                        throw new InvalidDataException("FFmpeg packet read failed.");
+                        throw new NativeObservationException(new(FfmpegObservationOperation.ReadPacket, read, corrupt));
                     }
 
                     while (true)
                     {
                         var flush = ffmpeg.avcodec_send_packet(resources.Decoder, null);
                         resources.ThrowMemoryFailure();
+                        ThrowIfInterrupted(resources, cancellationToken);
                         if (flush >= 0 || flush == ffmpeg.AVERROR_EOF)
                         {
-                            return ReceiveOne(resources);
+                            return ReceiveOne(resources, corrupt);
                         }
 
                         if (flush != ffmpeg.AVERROR(ffmpeg.EAGAIN))
                         {
-                            return false;
+                            throw new NativeObservationException(new(FfmpegObservationOperation.FlushDecoder, flush, corrupt));
                         }
 
-                        if (ReceiveOne(resources))
+                        if (ReceiveOne(resources, corrupt))
                         {
                             return true;
                         }
@@ -130,10 +177,12 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                         continue;
                     }
 
+                    corrupt |= (packet->flags & ffmpeg.AV_PKT_FLAG_CORRUPT) != 0;
                     while (true)
                     {
                         var sent = ffmpeg.avcodec_send_packet(resources.Decoder, packet);
                         resources.ThrowMemoryFailure();
+                        ThrowIfInterrupted(resources, cancellationToken);
                         if (sent >= 0)
                         {
                             resources.TrackSubmittedPacket(packet);
@@ -141,15 +190,15 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                         }
                         if (sent != ffmpeg.AVERROR(ffmpeg.EAGAIN))
                         {
-                            throw new InvalidDataException("FFmpeg packet submission failed.");
+                            throw new NativeObservationException(new(FfmpegObservationOperation.SendPacket, sent, corrupt));
                         }
 
-                        if (ReceiveOne(resources))
+                        if (ReceiveOne(resources, corrupt))
                         {
                             return true;
                         }
                     }
-                    if (ReceiveOne(resources))
+                    if (ReceiveOne(resources, corrupt))
                     {
                         return true;
                     }
@@ -161,7 +210,7 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
             }
         }
 
-        private static bool ReceiveOne(FfmpegDecodeResources resources)
+        private static bool ReceiveOne(FfmpegDecodeResources resources, bool corrupt)
         {
             var received = ffmpeg.avcodec_receive_frame(resources.Decoder, resources.Frame);
             resources.ThrowMemoryFailure();
@@ -175,7 +224,21 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.Opening
                 return false;
             }
 
-            throw new InvalidDataException("FFmpeg frame receive failed.");
+            throw new NativeObservationException(new(FfmpegObservationOperation.ReceiveFrame, received, corrupt));
+        }
+
+        private static void ThrowIfInterrupted(FfmpegDecodeResources resources, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (resources.Interrupt.ShouldInterrupt())
+            {
+                throw new TimeoutException("FFmpeg first-frame observation exceeded its deadline.");
+            }
+        }
+
+        private sealed class NativeObservationException(FfmpegObservationError observation) : Exception
+        {
+            internal FfmpegObservationError Observation { get; } = observation;
         }
     }
 }

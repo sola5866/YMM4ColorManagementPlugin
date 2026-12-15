@@ -33,12 +33,13 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
         internal void ConvertAndWait(D3D11DeviceSubmissionOwner owner,
             ID3D11Texture2D input, DecodedGpuSurfaceViews views,
             ID3D11Texture2D output, int width, int height, D3D11SourceRgbReconstructionOptions options,
-            TimeSpan timeout, Action<D3D11SubmissionState> observe,
+            D3D11CompletionBudget timeout, Action<D3D11SubmissionState> observe,
             Action<ID3D11DeviceContext>? beforeDispatchForTests = null,
             Action<ID3D11DeviceContext>? afterDispatchForTests = null, Action? beforeCompletionWait = null, InputMemoryShare? outputMemory = null, InputMemoryShare? inputMemory = null,
             ID3D11UnorderedAccessView? outputView = null, bool validatePixels = false,
             D3D11ColorEncodingDispatch.ValidatedOutput? validatedOutput = null,
-            Func<D3D11PendingCanonicalCompletion, Func<bool>?>? prepareCompletion = null)
+            Func<D3D11PendingCanonicalCompletion, Func<bool>?>? prepareCompletion = null,
+            CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
             if (options.OutputWidth != width || options.OutputHeight != height)
@@ -65,7 +66,8 @@ namespace YMM4ColorManagementPlugin.FileSource.FFmpeg.SourceRgb.Gpu.D3D11.InputF
                 sources, resources, timeout, observe, constants.Buffer,
                 context => { constants.Update(context, in shaderOptions); beforeDispatchForTests?.Invoke(context); },
                 afterDispatchForTests, workspace, beforeCompletionWait, [constants.Memory, outputMemory, inputMemory],
-                validatePixels: validatePixels, outputView: outputView, validatedOutput: validatedOutput, prepareCompletion: prepareCompletion);
+                validatePixels: validatePixels, outputView: outputView, validatedOutput: validatedOutput, prepareCompletion: prepareCompletion,
+                cancellationToken: cancellationToken);
         }
 
         public void Dispose()

@@ -31,8 +31,14 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
             var value = RgbToCanonical.Transform(Curves[0].Evaluate(r), Curves[1].Evaluate(g), Curves[2].Evaluate(b));
             return (value.X, value.Y, value.Z);
         }
-        private static Matrix3x3 Bt2020ToXyz => RgbPrimaryMatrix.CreateRgbToXyz(
+        private static readonly Matrix3x3 Bt2020ToXyz = RgbPrimaryMatrix.CreateRgbToXyz(
             new(.708, .292), new(.170, .797), new(.131, .046), new(.3127, .3290));
+        private static readonly Matrix3x3 SrgbToXyz = RgbPrimaryMatrix.CreateRgbToXyz(
+            new(.64, .33), new(.30, .60), new(.15, .06), new(.3127, .3290));
+        private static readonly Matrix3x3 Bt2020ToSrgb = SrgbToXyz.Inverse() * Bt2020ToXyz;
+
+        internal Matrix3x3 GetLinearMatrix(bool toSrgb) => toSrgb ? Bt2020ToSrgb * RgbToCanonical : RgbToCanonical;
+
         // プロファイルの行列は PCS D50 に順応済みなので、ここでは D50 から BT.2020 の D65 へ順応する。
         internal static Matrix3x3 PcsD50ToBt2020
         {
@@ -47,9 +53,8 @@ namespace YMM4ColorManagementPlugin.ColorModel.Icc
         }
         internal static SdrRgbColorTransform Srgb()
         {
-            var source = RgbPrimaryMatrix.CreateRgbToXyz(new(.64, .33), new(.30, .60), new(.15, .06), new(.3127, .3290));
             var curve = SdrRgbToneCurve.Srgb();
-            return new(Bt2020ToXyz.Inverse() * source, curve, curve, curve);
+            return new(Bt2020ToXyz.Inverse() * SrgbToXyz, curve, curve, curve);
         }
     }
 }

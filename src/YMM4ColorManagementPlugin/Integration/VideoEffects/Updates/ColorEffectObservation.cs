@@ -41,8 +41,14 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Updates
                 var snapshot = Snapshot(input.Project);
                 var state = input.ColorState;
                 var interpretation = state.InputInterpretation.ResolveProjectBasis(snapshot.Context);
-                return new(snapshot.Display, Input(interpretation, input.Definitions, state.ProcessingEncoding,
-                    state.ProcessingSemantics, input.IccProfile), input.Project.InputSdrWhiteNits);
+                var singleDescription = input.IccColor is { } icc
+                    ? Input(interpretation, input.Definitions, iccProfile: icc.Profile)
+                    : Input(interpretation, input.Definitions, state.ProcessingEncoding, state.ProcessingSemantics);
+                if (input.IccColor?.Luminance.ReferenceWhiteNits is { } inputWhite)
+                {
+                    singleDescription = WithIccWhite(singleDescription, inputWhite);
+                }
+                return new(snapshot.Display, singleDescription, input.Project.InputSdrWhiteNits);
             }
 
             // 表情など複数の対象が同じ設定を共有するときは、適用順に依存しない形で共通値を求める。
@@ -53,9 +59,25 @@ namespace YMM4ColorManagementPlugin.Integration.VideoEffects.Updates
                 .ResolveProjectBasis(Snapshot(input.Project).Context)));
             double? white = ordered.All(input => input.Project.InputSdrWhiteNits == first.Project.InputSdrWhiteNits)
                 ? first.Project.InputSdrWhiteNits : null;
-            var mixedIcc = ordered.Any(input => !Equals(input.IccProfile, first.IccProfile));
-            return new(Snapshot(first.Project).Display, Input(merged, first.Definitions, merged.CurrentEncoding,
-                merged.CurrentSemantics, mixedIcc ? null : first.IccProfile, mixedIcc), white);
+            var profile = first.IccColor?.Profile;
+            var mixedIcc = ordered.Any(input => !Equals(input.IccColor?.Profile, profile));
+            var description = Input(merged, first.Definitions, merged.CurrentEncoding,
+                merged.CurrentSemantics, mixedIcc ? null : profile, mixedIcc);
+            if (!mixedIcc && profile is not null && first.IccColor?.Luminance.ReferenceWhiteNits is { } firstWhite
+                && ordered.All(input => input.IccColor?.Luminance.ReferenceWhiteNits == firstWhite))
+            {
+                description = WithIccWhite(description, firstWhite);
+            }
+            return new(Snapshot(first.Project).Display, description, white);
+        }
+
+        private static ColorEffectInput WithIccWhite(ColorEffectInput input, double whiteNits)
+        {
+            return input with
+            {
+                Availability = ColorEffectInputAvailability.Available,
+                Current = new(null, "icc", "icc", null, null, double.NaN, whiteNits, whiteNits, null, null)
+            };
         }
 
         private static ProjectSnapshot Snapshot(ProjectColorContext project)

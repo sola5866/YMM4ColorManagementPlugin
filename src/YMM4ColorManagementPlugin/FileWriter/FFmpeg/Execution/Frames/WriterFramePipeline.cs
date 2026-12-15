@@ -62,7 +62,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Frames
         internal WriterFramePipeline(int readbackDepth, PackedFramePool pool, Action<T, long> submit,
             Action<T, long, byte[], CancellationToken> read, Action<T> quarantine, Action<PackedFrame, int> send,
             CancellationToken cancellation, TimeSpan? shutdownTimeout = null, Action? stopSender = null,
-            Action? completeSender = null)
+            Action? completeSender = null, Action<long, CancellationToken>? discard = null)
         {
             if (readbackDepth is < 1 or > 3)
             {
@@ -81,17 +81,27 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Frames
                 sender = Start(() => SendFrames(send, completeSender));
                 gpu = Start(() =>
                 {
+                    // 送信停止後も、進行中の読み戻しと投入済み面の完了確認には共通の猶予を与える。
+                    using var retirement = discard is null ? null : new CancellationTokenSource();
+                    using var registration = retirement is null ? default :
+                        stopToken.Register(() => retirement.CancelAfter(TimeSpan.FromSeconds(5)));
+                    var completionToken = retirement?.Token ?? stopToken;
                     try
                     {
                         input.Process(submit, item =>
                         {
                             var bytes = pool.Rent(stopToken);
-                            read(item.Frame, item.Sequence, bytes, stopToken);
+                            read(item.Frame, item.Sequence, bytes, completionToken);
                             return new(item.Sequence, item.RepeatCount, bytes.Length, bytes);
                         }, frame => output.Add(frame, stopToken), stopToken);
                     }
+                    catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+                    {
+                        // 送信側は停止済み。入力コピーや音声処理へ取消を伝播させない。
+                    }
                     catch (Exception error)
                     {
+                        discard = null;
                         Fail(error);
                         // GPU 異常時も、すでに書き込み中のパイプを停止して一次例外を伝える。
                         stopSender?.Invoke();
@@ -99,7 +109,7 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Frames
                     finally
                     {
                         output.CompleteAdding();
-                        input.Retire(quarantine);
+                        input.Retire(quarantine, discard, completionToken);
                     }
                 });
                 Completion = Task.WhenAll(gpu, sender);
@@ -165,6 +175,8 @@ namespace YMM4ColorManagementPlugin.FileWriter.FFmpeg.Execution.Frames
 
             stop.Cancel();
         }
+
+        internal Exception? Failure => Volatile.Read(ref failure)?.SourceException;
 
         internal void ThrowIfFaulted()
         {

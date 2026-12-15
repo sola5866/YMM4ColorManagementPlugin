@@ -42,7 +42,7 @@ public static class ColorConnection
 }
 ```
 
-戻されたセッションは呼び出し側が所有します。`GetFeatureStatus(ColorFeature feature)` で機能ごとの利用可否を確認でき、色変換ノードは `session.Transforms.CreateGraphTransform()` で作成できます。利用を終えたら変換ノード、ソースへの接続、セッションの順に破棄します。デバイスやコンテキストを作り直した場合は、新しい描画環境で接続し直します。
+戻されたセッションは呼び出し側が所有します。ホストの `host.GetFeatureStatus(ColorFeature feature)` で機能ごとの利用可否を確認でき、色変換ノードは `session.Transforms.CreateGraphTransform()` で作成できます。利用を終えたら変換ノード、ソースへの接続、セッションの順に破棄します。デバイスやコンテキストを作り直した場合は、新しい描画環境で接続し直します。
 
 ## 用途別ガイド
 
