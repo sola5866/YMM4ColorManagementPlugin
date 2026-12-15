@@ -39,14 +39,17 @@ YouTubeやニコニコの配信で使う形式にはだいたい対応してい�
 	- BT.709
 	- BT.2020
 	- BT.601 (読み込みのみ)
-- 静止画 (読み込みのみ)
-	- PNG / JPEG / TIFF / BMP（埋め込み RGB / CMYK ICC プロファイル対応）
 - コーデック
 	- H.264
 	- HEVC
 	- VP9
 	- AV1
 	- Apple ProRes (読み込みのみ)
+- 静止画 (読み込みのみ、埋め込み RGB / CMYK ICC プロファイル対応)
+	- PNG
+	- JPEG
+	- TIFF
+	- BMP
 - Log映像 (読み込みのみ、［カラースペース変換］や外部LUT等による手動設定が必要)
 	- S-Log3 / S-Gamut3, S-Gamut3.Cine
 	- Apple Log / BT.2020
